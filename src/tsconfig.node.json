@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": ".",
+    "outDir": "../dist",
+    "tsBuildInfoFile": "../dist/.tsbuildinfo-node",
+    "lib": ["ES2024"],
+    "types": ["node"]
+  },
+  "include": ["cli/**/*.ts", "node/**/*.ts"],
+  "references": [{ "path": "./core" }]
+}

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# secrets and keys
+.env
+.env.*
+*.key
+*.pem
+keys/
+
+# local run state: ledgers, signed transactions, local evidence.
+# A pack meant for publication is exported to evidence/ on purpose and is tracked.
+.wontpay/
+*.log

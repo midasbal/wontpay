@@ -1,0 +1,40 @@
+{
+  "name": "wontpay",
+  "version": "0.0.0",
+  "private": true,
+  "description": "See what the Pharos node would decide for your sponsor policy before you deploy or fund it.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/midasbal/wontpay.git"
+  },
+  "bin": {
+    "wontpay": "dist/cli/main.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/core/index.d.ts",
+      "default": "./dist/core/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/**/.tsbuildinfo*"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "test": "node --test \"test/unit/**/*.test.ts\"",
+    "test:live": "node --test \"test/live/**/*.test.ts\"",
+    "lint": "biome ci . && tsc -p test/tsconfig.json",
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
+  }
+}

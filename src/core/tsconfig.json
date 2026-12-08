@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": ".",
+    "outDir": "../../dist/core",
+    "tsBuildInfoFile": "../../dist/core/.tsbuildinfo",
+    // Browser safe: no Node types, so any Node import or global fails to compile.
+    "lib": ["ES2024", "DOM"],
+    "types": []
+  },
+  "include": ["**/*.ts"]
+}

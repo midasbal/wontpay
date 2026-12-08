@@ -18,8 +18,8 @@ export interface Fixture {
   endpointHost: string;
   retrievedAt: string;
   blocks: { number: string; hash: string }[];
-  /** `txHash` for an `explain` recording; `scenario` for `check` and `snapshot`. */
-  subject: { name: string; txHash: string; scenario?: string; block?: string };
+  /** `txHash` for `explain`, `scenario` for `check` and `snapshot`, `pack` for `verify`. */
+  subject: { name: string; txHash: string; scenario?: string; block?: string; pack?: string };
   exchanges: { method: string; params: unknown[]; response: RpcResponse }[];
 }
 
@@ -33,7 +33,7 @@ export function loadFixture(name: string): Fixture {
 }
 
 export const transactionFixtures: string[] = fixtureNames.filter(
-  (name) => !/^(check|snapshot)-|^ordinary-tx$/.test(name),
+  (name) => !/^(check|snapshot|verify)-|^ordinary-tx$/.test(name),
 );
 
 export function loadSuite(path: string): Suite {

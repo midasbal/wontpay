@@ -18,9 +18,6 @@ function markers(step: StepReport): string {
     step.feeFormsDisagree ? 'fee forms disagree' : '',
     step.order === 'depends' ? 'depends on earlier steps' : '',
     step.order === 'unknown' ? 'order unknown' : '',
-    step.admission.some((c) => c.status === 'fail' && c.name === 'sender account exists')
-      ? 'rule not verified by us'
-      : '',
   ].filter(Boolean);
   return found.length > 0 ? `! ${found.join(', ')}` : '';
 }

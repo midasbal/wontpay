@@ -4,6 +4,7 @@
  *   node scripts/record-fixtures.ts <name>=<txHash> [...]          one `explain`
  *   node scripts/record-fixtures.ts <name>=<scenario.yaml>[@block]  one `check`
  *   node scripts/record-fixtures.ts snapshot-<name>=<scenario.yaml> one `snapshot`
+ *   node scripts/record-fixtures.ts verify-<name>=<packDir>         one `verify`, printed as the CLI does
  *   node scripts/record-fixtures.ts --extend <name> [...]           add requests a newer version makes
  *
  * It runs the command against the endpoint and stores every request and response, with provenance.
@@ -12,6 +13,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { numberToHex } from 'viem';
+import { run } from '../src/cli/run.ts';
 import {
   ATLANTIC,
   check,
@@ -35,6 +37,7 @@ interface Subject {
   txHash?: string;
   scenario?: string;
   block?: string;
+  pack?: string;
 }
 
 const root = join(import.meta.dirname, '..');
@@ -53,6 +56,16 @@ async function blockProvenance(number: bigint) {
 async function perform(subject: Subject, transport: Transport): Promise<string> {
   const rpc = createRpc({ transport });
   try {
+    if (subject.pack) {
+      const code = await run(['verify', join(root, subject.pack), '--no-color'], {
+        out: (text) => process.stdout.write(text),
+        err: (text) => process.stderr.write(text),
+        env: {},
+        color: false,
+        rpc,
+      });
+      return `verify exit ${code}`;
+    }
     if (subject.txHash) {
       const story = await explain(rpc, subject.txHash);
       return `${story.outcome}, paid by ${story.paidBy}`;
@@ -97,6 +110,7 @@ function subjectOf(argument: string): Subject {
   const [name, target] = argument.split('=');
   if (!name || !target) throw new Error(`expected <name>=<txHash or scenario>, got ${argument}`);
   if (target.startsWith('0x')) return { name, txHash: target };
+  if (name.startsWith('verify-')) return { name, pack: target };
   const [scenario, block] = target.split('@');
   return { name, scenario: scenario as string, ...(block ? { block } : {}) };
 }

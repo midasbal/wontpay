@@ -1,20 +1,11 @@
-import {
-  type Address,
-  encodeFunctionData,
-  formatUnits,
-  type Hex,
-  isHex,
-  numberToHex,
-  pad,
-  parseAbi,
-} from 'viem';
+import { type Address, formatUnits, type Hex, isHex } from 'viem';
 import { ATLANTIC } from './chain.ts';
-import { CannotJudgeError, InputError, WontpayError } from './errors.ts';
-import { type Classification, classify } from './outcome/classify.ts';
-import type { BlockTx, Outcome, Payer } from './outcome/types.ts';
-import { checkVault, type VaultCheck } from './outcome/vault.ts';
-import { readCall } from './rpc/call.ts';
-import { address, array, hex, type Json, object, quantity } from './rpc/parse.ts';
+import { CannotJudgeError, InputError } from './errors.ts';
+import { attempt, attribute, loadSponsored } from './outcome/attribute.ts';
+import type { Classification } from './outcome/classify.ts';
+import type { Outcome, Payer } from './outcome/types.ts';
+import type { VaultCheck } from './outcome/vault.ts';
+import { address, array, type Json } from './rpc/parse.ts';
 import type { Rpc } from './rpc/rpc.ts';
 import {
   checkHistory,
@@ -23,14 +14,6 @@ import {
   selfTest,
 } from './rpc/self-test.ts';
 import { type Replay, replay } from './simulate/replay.ts';
-import {
-  fromRpcTransaction,
-  recoverSender,
-  SPONSORED_TX_TYPE,
-  sponsoredTxHash,
-} from './tx/sponsored.ts';
-
-const registryAbi = parseAbi(['function lockedBalanceOf(address) view returns (uint256)']);
 
 export interface Explanation {
   txHash: Hex;
@@ -73,47 +56,10 @@ export async function explain(
     throw new InputError('A transaction hash is 0x followed by 64 hex characters.');
   }
   const hash = txHash.toLowerCase() as Hex;
-
-  const found = await rpc.result('eth_getTransactionByHash', [hash]);
-  if (found === null) {
-    throw new CannotJudgeError(
-      'The endpoint knows no transaction with this hash. A rejected transaction is never included and leaves no record, so this can be a rejection or a wrong hash.',
-    );
-  }
-  const json = object(found, 'transaction');
-  if (json.type !== SPONSORED_TX_TYPE) {
-    throw new InputError(
-      `This is a type ${String(json.type)} transaction, not a sponsored (0x53) one. wontpay explains only sponsored transactions.`,
-    );
-  }
-  if (json.blockNumber === null) {
-    throw new CannotJudgeError('The transaction is pending: it has not been included yet.');
-  }
-  const number = quantity(json.blockNumber, 'block number');
-  const at = numberToHex(number);
-  const before = numberToHex(number - 1n);
-
-  const receipt = object(await rpc.result('eth_getTransactionReceipt', [hash]), 'receipt');
-  const header = object(await rpc.result('eth_getBlockByNumber', [at, true]), 'block');
-  const receipts = array(await rpc.result('eth_getBlockReceipts', [at]), 'block receipts').map(
-    (entry) => object(entry, 'receipt'),
-  );
-  if (header.hash !== receipt.blockHash) {
-    throw new CannotJudgeError('The block changed while it was being read. Try again.');
-  }
-  const block = joinBlock(array(header.transactions, 'transactions'), receipts);
-  const subject = block.find((tx) => tx.hash === hash);
-  if (!subject?.payer)
-    throw new CannotJudgeError('The block data does not contain the transaction.');
-
-  // The endpoint's fields must reproduce the hash and the signature must recover the sender.
-  const tx = fromRpcTransaction(json);
-  if (sponsoredTxHash(tx) !== hash || (await recoverSender(tx)) !== subject.from) {
-    throw new CannotJudgeError('The endpoint returned fields that do not match the transaction.');
-  }
+  const loaded = await loadSponsored(rpc, hash);
+  const { tx, number, receipt, block, subject } = loaded;
 
   const chainId = options.chainId ?? ATLANTIC.chainId;
-  const earlier = block.filter((t) => t.from === subject.from && t.index < subject.index).length;
   // The self-test decides what may be believed. It never decides whether there is a verdict.
   const simulation = await attempt(() =>
     selfTest(rpc, {
@@ -127,7 +73,7 @@ export async function explain(
     checkHistory(rpc, {
       account: subject.from,
       blockNumber: number - 1n,
-      nonce: tx.nonce - BigInt(earlier),
+      nonce: tx.nonce - BigInt(loaded.earlierBySender),
     }),
   );
   const checks: SelfTestCheck[] = [
@@ -144,51 +90,7 @@ export async function explain(
   };
   const historyServed = history.value?.passed === true;
 
-  const balanceAt = async (blockTag: Hex) =>
-    quantity(await rpc.result('eth_getBalance', [subject.from, blockTag]), 'balance');
-  const vaultAt = async (blockTag: Hex) => {
-    const data = encodeFunctionData({
-      abi: registryAbi,
-      functionName: 'lockedBalanceOf',
-      args: [tx.payer],
-    });
-    const call = { to: ATLANTIC.sponsorRegistry, data };
-    const got = readCall(await rpc.request('eth_call', [call, blockTag]));
-    if (got.kind !== 'ok') throw new CannotJudgeError('The sponsor vault balance cannot be read.');
-    return quantity(got.data, 'vault balance');
-  };
-  const balance = historyServed
-    ? { before: await balanceAt(before), after: await balanceAt(at) }
-    : null;
-  // The vault is a cross-check: failing to read it does not take the verdict away.
-  const vault = historyServed
-    ? (await attempt(async () => ({ before: await vaultAt(before), after: await vaultAt(at) })))
-        .value
-    : null;
-  const code = hex(await rpc.result('eth_getCode', [subject.from, before]), 'code');
-
-  const verdict = classify({ subject, block, balance, senderHasCode: code !== '0x' });
-  const registryTopic = pad(tx.payer).toLowerCase();
-  const vaultCheck = vault
-    ? checkVault({
-        payer: tx.payer,
-        before: vault.before,
-        after: vault.after,
-        block,
-        subject: hash,
-        subjectChargedToVault:
-          verdict.paidBy === 'undetermined'
-            ? null
-            : verdict.paidBy === 'sponsor' || subject.from === tx.payer,
-        registryEvents: receipts
-          .flatMap((r) => array(r.logs, 'logs') as Json[])
-          .filter(
-            (log) =>
-              String(log.address).toLowerCase() === ATLANTIC.sponsorRegistry &&
-              String((log.topics as unknown[])[1]).toLowerCase() === registryTopic,
-          ).length,
-      })
-    : null;
+  const { balance, vault, vaultCheck, verdict } = await attribute(rpc, loaded, historyServed);
 
   let simulated: Replay | null = null;
   let replayOmitted: string | null = null;
@@ -243,39 +145,6 @@ export async function explain(
     caveats,
     selfTest: report,
   };
-}
-
-/** A failed endpoint call becomes a reason; anything else is a bug and is thrown. */
-async function attempt<T>(
-  action: () => Promise<T>,
-): Promise<{ value: T; error: '' } | { value: null; error: string }> {
-  try {
-    return { value: await action(), error: '' };
-  } catch (error) {
-    if (!(error instanceof WontpayError)) throw error;
-    return { value: null, error: error.message };
-  }
-}
-
-function joinBlock(transactions: unknown[], receipts: Json[]): BlockTx[] {
-  const byHash = new Map(receipts.map((r) => [String(r.transactionHash), r]));
-  return transactions.map((entry) => {
-    const tx = object(entry, 'transaction');
-    const receipt = object(byHash.get(String(tx.hash)), 'receipt for every transaction');
-    return {
-      hash: hex(tx.hash, 'hash'),
-      index: Number(quantity(tx.transactionIndex, 'index')),
-      type: String(tx.type),
-      from: address(tx.from, 'from'),
-      to: tx.to === null ? null : address(tx.to, 'to'),
-      value: quantity(tx.value, 'value'),
-      status: quantity(receipt.status, 'status') === 1n ? 1 : 0,
-      gasUsed: quantity(receipt.gasUsed, 'gas used'),
-      price: quantity(receipt.effectiveGasPrice, 'gas price'),
-      logCount: array(receipt.logs, 'logs').length,
-      payer: tx.type === SPONSORED_TX_TYPE ? address(tx.payer, 'payer') : null,
-    };
-  });
 }
 
 export function formatAmount(wei: bigint): string {

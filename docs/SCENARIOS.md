@@ -73,7 +73,6 @@ is never printed back.
 | `fee forms disagree` | the node says different things for the two ways of writing the fee |
 | `depends on earlier steps` | sent on its own, this step would get another answer |
 | `order unknown` | earlier steps may change the answer and it could not be established |
-| `rule not verified by us` | rejected on a rule we have taken from others |
 | `????` | undetermined: not a pass and not a failure |
 
 `willPay` is asked directly when the sponsored simulation reverts, when `maxFeePerGas` is above the
@@ -94,7 +93,7 @@ every step involved, taken alone. Otherwise the step is `undetermined`.
 
 | Rule | Source | Does the node's simulation enforce it? |
 |---|---|---|
-| the sender account exists | reported by others, not reproduced by us | no |
+| the sender account exists | observed on chain: `errcode: 80004` ([rehearsal](../evidence/rehearsal/faucet-sponsor/attribution.md), step 4); not in the specification | no |
 | `maxFeePerGas` covers the base fee and the tip | specification | no |
 | `maxFeePerGas` within the vault's `max_gasprice` | specification | yes, in the `maxFeePerGas` form |
 | no pending withdrawal | specification | not established |

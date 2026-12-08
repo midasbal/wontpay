@@ -1,0 +1,121 @@
+/**
+ * The documents of a run. They are plain JSON: every integer is a decimal string, so that what is
+ * hashed, stored and compared is the same thing everywhere.
+ */
+import type { Address, Hex } from 'viem';
+import type { Outcome, Payer } from '../outcome/types.ts';
+import type { CheckMethod } from '../suite/check.ts';
+import type { QuotaView } from '../suite/types.ts';
+
+export type Dec = string;
+
+export interface Prediction {
+  outcome: Outcome;
+  payer: Payer;
+  method: CheckMethod;
+  /** null when the scenario has no quota view or the change could not be established. */
+  quotaChange: Dec | null;
+}
+
+export interface PlanStep {
+  index: number;
+  name: string;
+  from: string;
+  sender: Address;
+  to: Address;
+  value: Dec;
+  data: Hex;
+  payerData: Hex;
+  gas: Dec;
+  maxFeePerGas: Dec;
+  maxPriorityFeePerGas: Dec;
+  nonce: Dec;
+  expect: { outcome: Outcome; payer: Payer | null; quota: Dec | null };
+  prediction: Prediction;
+}
+
+/** What is committed on chain, together with the snapshot taken at the same block. */
+export interface Plan {
+  schemaVersion: 1;
+  kind: 'wontpay-plan';
+  name: string;
+  source: string;
+  chainId: Dec;
+  sponsor: Address;
+  usesNonce: boolean;
+  quota: QuotaView | null;
+  waterLevel: { maxTxPerBlock: Dec; maxTxGas: Dec } | null;
+  accounts: Record<string, Address>;
+  committer: Address;
+  committerNonce: Dec;
+  predictedAtBlock: Dec;
+  steps: PlanStep[];
+}
+
+export interface PlainSnapshot {
+  block: { number: Dec; hash: Hex; timestamp: Dec; baseFee: Dec };
+  [key: string]: unknown;
+}
+
+export interface Observation {
+  included: boolean;
+  outcome: Outcome;
+  paidBy: Payer;
+  decidedBy: 'receipt' | 'balances' | 'not-included';
+  /** The blocks the "before" and "after" values were read at: N-1 and N when included. */
+  blocks: { before: Dec; after: Dec };
+  receipt: {
+    blockNumber: Dec;
+    blockHash: Hex;
+    transactionIndex: number;
+    status: number;
+    gasUsed: Dec;
+    effectiveGasPrice: Dec;
+    /** Repeats the transaction. It is not who was charged. */
+    payer: Address;
+    logs: number;
+  } | null;
+  senderBalance: { before: Dec; after: Dec } | null;
+  /** The sponsor's locked balance. null when the transaction was not included. */
+  vault: { before: Dec; after: Dec; reconciliation: string } | null;
+  quota: { before: Dec; after: Dec } | 'unreadable' | null;
+}
+
+export interface Send {
+  /** null when the answer never arrived, so the transaction may or may not have been sent. */
+  accepted: boolean | null;
+  error: string | null;
+}
+
+export interface CommitmentRecord {
+  /** keccak256 of the canonical JSON of the plan and the snapshot. */
+  hash: Hex;
+  txHash: Hex;
+  raw: Hex;
+  blockNumber: Dec;
+  transactionIndex: number;
+  gasUsed: Dec;
+  effectiveGasPrice: Dec;
+}
+
+export interface PackStep {
+  index: number;
+  txHash: Hex;
+  /** Only for included transactions: signed bytes that are not on chain could still be sent. */
+  raw: Hex | null;
+  /** The node's answer right before signing. Not part of the commitment. */
+  beforeSigning: { block: Dec; outcome: Outcome; method: CheckMethod; detail: string };
+  send: Send;
+  observed: Observation;
+  differences: string[];
+}
+
+export interface PackIndex {
+  schemaVersion: 1;
+  kind: 'wontpay-evidence';
+  runId: string;
+  endpointHost: string;
+  status: 'complete' | 'stopped';
+  stoppedBecause: string | null;
+  steps: { index: number; file: string | null; result: 'confirmed' | 'mismatch' | 'not-run' }[];
+}

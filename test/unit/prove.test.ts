@@ -1,0 +1,164 @@
+// `prove` and `verify` end to end against a CONSTRUCTED chain (test/helpers/chain.ts).
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { constructedChain } from '../helpers/chain.ts';
+import { FUNDED, KEYS, workspace } from '../helpers/run.ts';
+
+const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
+
+test('a run commits, sends, attributes and exports a pack that verifies', async (t) => {
+  const { prove, pack, cli, written } = workspace(t);
+  const chain = constructedChain(FUNDED);
+  const ran = await cli(prove, chain.rpc, 'yes');
+  assert.equal(ran.code, 0, ran.out + ran.err);
+  assert.match(ran.out, /All 3 steps matched their committed predictions/);
+  // Commitment first, then one transaction per step.
+  assert.equal(chain.sent.length, 4);
+  assert.ok(chain.sent[0]?.startsWith('0x02'));
+
+  const third = json(join(pack, 'steps/03.json'));
+  assert.equal(third.observed.outcome, 'rejected');
+  assert.equal(third.raw, null, 'signed bytes that are not on chain are not published');
+  assert.equal(json(join(pack, 'steps/02.json')).observed.paidBy, 'sender');
+
+  const checked = await cli(['verify', pack], chain.rpc);
+  assert.equal(checked.code, 0, checked.out);
+  assert.match(checked.out, /^VERIFIED/);
+
+  for (const text of [ran.out, ran.err, checked.out, ...written()]) {
+    for (const key of Object.values(KEYS)) assert.ok(!text.includes(key.slice(2)));
+  }
+});
+
+test('verify fails when a pack is edited, wherever it is edited', async (t) => {
+  const { prove, pack, cli } = workspace(t);
+  const chain = constructedChain(FUNDED);
+  assert.equal((await cli(prove, chain.rpc, 'yes')).code, 0);
+
+  const edits: [string, (text: string) => string, RegExp][] = [
+    ['steps/02.json', (s) => s.replace('"paidBy": "sender"', '"paidBy": "sponsor"'), /paidBy/],
+    ['plan.json', (s) => s.replace('"gas": "60001"', '"gas": "60002"'), /hash to 0x/],
+    ['snapshot-before.json', (s) => s.replace(/"balance": "\d+"/, '"balance": "1"'), /balance/],
+    ['attribution.md', (s) => s.replace('sender pays', 'sponsor pays'), /attribution\.md/],
+    ['pack.json', (s) => s.replace('"confirmed"', '"mismatch"'), /pack\.json/],
+    [
+      'steps/01.json',
+      (s) => s.replace(/"txHash": "0x[0-9a-f]{64}"/, `"txHash": "0x${'9'.repeat(64)}"`),
+      /has no sponsored transaction/,
+    ],
+  ];
+  for (const [file, edit, expected] of edits) {
+    const path = join(pack, file);
+    const original = readFileSync(path, 'utf8');
+    const edited = edit(original);
+    assert.notEqual(edited, original, file);
+    writeFileSync(path, edited);
+    const got = await cli(['verify', pack], chain.rpc);
+    assert.equal(got.code, 1, `${file}\n${got.out}`);
+    assert.match(got.out, /^FAILED/);
+    assert.match(got.out, expected);
+    writeFileSync(path, original);
+  }
+});
+
+test('nothing is signed without a confirmation, or for charged steps without the flag', async (t) => {
+  const { prove, runsDir, cli } = workspace(t);
+  const chain = constructedChain(FUNDED);
+  const declined = await cli(prove, chain.rpc, 'no');
+  assert.equal(declined.code, 5);
+  assert.match(declined.out, /sender at most/);
+
+  const without = await cli(
+    prove.filter((a) => a !== '--allow-charged'),
+    chain.rpc,
+    'yes',
+  );
+  assert.equal(without.code, 5);
+  assert.match(without.err, /--allow-charged/);
+  assert.equal(chain.sent.length, 0);
+  assert.throws(() => readdirSync(runsDir), /ENOENT/);
+});
+
+test('another chain is refused', async (t) => {
+  const { prove, cli } = workspace(t);
+  const chain = constructedChain(FUNDED, { chainId: 1672n });
+  const got = await cli([...prove, '--yes'], chain.rpc);
+  assert.equal(got.code, 3);
+  assert.equal(chain.sent.length, 0);
+});
+
+test('the spend cap stops before a send that could exceed it', async (t) => {
+  const { prove, cli } = workspace(t);
+  const chain = constructedChain(FUNDED);
+  // Enough for the commitment (at most 720,000 wei), not for the refused step after it
+  // (about 1,000,000 wei more).
+  const got = await cli([...prove, '--yes', '--max-spend', '800_000'], chain.rpc);
+  assert.equal(got.code, 5, got.out);
+  assert.match(got.out, /spend cap would be exceeded/);
+  assert.equal(chain.sent.length, 2, 'commitment and the sponsored step only');
+});
+
+/** The run folder a first, interrupted attempt left behind. */
+const runOf = (runsDir: string) => join(runsDir, readdirSync(runsDir)[0] as string);
+
+for (const where of ['lost-before', 'lost-after'] as const) {
+  test(`constructed interruption ${where} the broadcast: no step is signed twice`, async (t) => {
+    const { prove, runsDir, keys, pack, cli } = workspace(t);
+    let sends = 0;
+    // The third send is step 2.
+    const chain = constructedChain(FUNDED, {
+      onSend: () => (++sends === 3 ? where : undefined),
+    });
+    await assert.rejects(cli([...prove, '--yes'], chain.rpc), /constructed interruption/);
+    const runDir = runOf(runsDir);
+    const stored = json(join(runDir, 'ledger.json')).steps[1];
+    assert.ok(stored.raw, 'the signed transaction was stored before the broadcast');
+    assert.equal(stored.send, null);
+
+    const resume = ['prove', '--resume', runDir, '--yes', ...keys, '--pack', pack];
+    if (where === 'lost-before') {
+      // A new run must not start beside it, and resume alone sends nothing.
+      const fresh = await cli([...prove, '--yes'], chain.rpc);
+      assert.equal(fresh.code, 5);
+      assert.match(fresh.err, /fate is unknown/);
+      const waiting = await cli(resume, chain.rpc);
+      assert.equal(waiting.code, 3, waiting.out);
+      assert.match(waiting.out, /--rebroadcast/);
+      assert.equal(chain.sent.length, 2);
+      resume.push('--rebroadcast');
+    }
+    const done = await cli(resume, chain.rpc);
+    assert.equal(done.code, 0, done.out + done.err);
+    // The commitment and three steps, each sent once, and step 2 with the bytes stored first.
+    assert.equal(chain.sent.length, 4);
+    assert.equal(new Set(chain.sent).size, 4);
+    assert.equal(chain.sent[2], stored.raw);
+    assert.equal(json(join(pack, 'steps/02.json')).txHash, stored.txHash);
+    assert.equal((await cli(['verify', pack], chain.rpc)).code, 0);
+  });
+}
+
+test('a mismatch stops the run and is kept in the pack', async (t) => {
+  const { prove, pack, cli } = workspace(t);
+  const chain = constructedChain(FUNDED, {
+    // Constructed: the sponsor's quota is gone by the time step 1 is included.
+    onSend: (raw) => {
+      if (raw.startsWith('0x53')) chain.drain();
+      return undefined;
+    },
+  });
+  const got = await cli([...prove, '--yes'], chain.rpc);
+  assert.equal(got.code, 1, got.out);
+  assert.match(
+    got.out,
+    /did not match its prediction: outcome: predicted success, on chain refused/,
+  );
+  assert.equal(chain.sent.length, 2, 'nothing after the mismatch');
+  assert.equal(json(join(pack, 'pack.json')).status, 'stopped');
+
+  const checked = await cli(['verify', pack], chain.rpc);
+  assert.equal(checked.code, 1);
+  assert.match(checked.out, /matches the chain\. At least one step did NOT go as predicted/);
+});

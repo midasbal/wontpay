@@ -1,5 +1,8 @@
-/** `input`: the request is wrong. `cannot-judge`: no verdict is possible. `rpc`: the endpoint failed. */
-export type ErrorKind = 'input' | 'cannot-judge' | 'rpc';
+/**
+ * `input`: the request is wrong. `cannot-judge`: no verdict is possible. `rpc`: the endpoint failed.
+ * `refused`: wontpay will not send, to protect funds or quota.
+ */
+export type ErrorKind = 'input' | 'cannot-judge' | 'rpc' | 'refused';
 
 export class WontpayError extends Error {
   readonly kind: ErrorKind;
@@ -20,6 +23,12 @@ export class InputError extends WontpayError {
 export class CannotJudgeError extends WontpayError {
   constructor(message: string) {
     super('cannot-judge', message);
+  }
+}
+
+export class RefusedError extends WontpayError {
+  constructor(message: string) {
+    super('refused', message);
   }
 }
 

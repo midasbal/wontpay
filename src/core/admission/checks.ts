@@ -1,7 +1,8 @@
 /**
  * The rules that decide inclusion. The node's simulation enforces only some of them (vault price,
  * water level, value balance), so they are checked here. All are in the specification except that
- * the sender must exist, which others report and we have not reproduced.
+ * the sender must exist: the node rejected a never-funded sender on a real send with
+ * `errcode: 80004 INVALID_ACCOUNT_ADDRESS` (evidence/rehearsal/faucet-sponsor, step 4).
  */
 import { formatUnits } from 'viem';
 import { ATLANTIC } from '../chain.ts';

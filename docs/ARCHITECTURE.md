@@ -1,6 +1,7 @@
 # wontpay architecture
 
-Status: M1 and M2 are built (`explain`, `check`, `snapshot`). For anything later, read "will do".
+Status: M1 to M3 are built (`explain`, `check`, `snapshot`, `prove`, `verify`, `key new`). For anything
+later, read "will do".
 Protocol statements come from read-only experiments on Pharos Atlantic (chain 688689); anything not
 yet confirmed is marked **unverified**.
 
@@ -24,12 +25,13 @@ test/fixtures/  recorded chain data
 test/helpers/   fixture loading and replay
 test/scenarios/ scenario files used only by tests
 scenarios/      bundled scenario files
+evidence/       evidence packs of real runs
 contracts/      the sequence driver (never deployed)
 scripts/        fixture recorder, driver compiler
 docs/
 ```
 
-Added when needed: `evidence/` (published packs, M4), `site/` (M7, imports the built core).
+Added when needed: `site/` (M7, imports the built core).
 
 ## Module boundaries
 
@@ -65,8 +67,7 @@ Plain functions over an `Rpc` value, so a browser bundle keeps only what it impo
 are plain data. Chain quantities are `bigint`.
 
 ```ts
-import { createRpc, explain, parseSuite, check, snapshot } from 'wontpay';
-// verify arrives with M3
+import { createRpc, explain, parseSuite, check, snapshot, prove, resume, verify } from 'wontpay';
 
 const rpc = createRpc({ url });
 const story = await explain(rpc, txHash);
@@ -74,9 +75,11 @@ const suite = parseSuite(yamlText, { accounts });
 const report = await check(rpc, suite, { selfTestPayer, block });
 const before = await snapshot(rpc, suite);
 
-// Node only, from M3
-import { envSigners, fileLedger } from 'wontpay/node';
-await prove(rpc, suite, { signers: envSigners(envFile), ledger: fileLedger(runDir), confirm });
+// Node only
+import { envSigners, fileLedger, readPack, writePack } from 'wontpay/node';
+const signers = envSigners(['.env'], { user: 'WONTPAY_PRIVATE_KEY' });
+const result = await prove(rpc, suite, { signers, ledger: fileLedger(runDir), runId, confirm });
+const proven = await verify(rpc, readPack(packDir));
 ```
 
 One vocabulary for predicted and observed results:
@@ -91,7 +94,7 @@ judgement carries the observations behind it, its method (`sponsored-gas-price`,
 `sponsored-max-fee`, `direct-will-pay`, `ordered-will-pay`, `admission`, `body-only`, `receipt`,
 `balances`) and its caveats.
 
-`wontpay/node` is added to `exports` when it has content. The CLI is reached through `bin` only and
+The CLI is reached through `bin` only and
 is not an importable API.
 
 ## CLI
@@ -100,14 +103,17 @@ is not an importable API.
 wontpay explain <txHash> [--payer <address>]
 wontpay check <suite>... [--account <name=address>]... [--block <number>] [--payer <address>]
 wontpay snapshot <suite>... [--account <name=address>]... [--out <file>]
-wontpay prove <suite>... [--allow-charged] [--yes] [--env-file <path>] [--resume <runDir>]
+wontpay prove <suite>... [--key <name=VARIABLE>]... [--key-file <path>]... [--allow-charged]
+              [--max-spend <amount>] [--committer <name>] [--pack <dir>] [--yes]
+wontpay prove --resume <runDir> [--rebroadcast]
 wontpay verify <packDir>
-wontpay key new [--env-file <path>]
+wontpay key new [--key-file <path>] [--name <VARIABLE>]
 ```
 
 Global: `--rpc <url>` (or `WONTPAY_RPC_URL`), `--json`, `--no-color`, `--help`, `--version`.
 Arguments are parsed with `node:util` `parseArgs`. `--payer` chooses the funded sponsor the
-endpoint self-test borrows. Scenario files are described in [SCENARIOS.md](SCENARIOS.md).
+endpoint self-test borrows. Scenario files are described in [SCENARIOS.md](SCENARIOS.md), sending
+and evidence in [PROVE.md](PROVE.md).
 
 ## Data flow
 
@@ -166,26 +172,30 @@ same state, once carrying state. Its carried answer is used only while the isola
 the node on every step so far. Where they do not, or the call fails, a step after a possible write
 is `undetermined`. A step that differs from its stand-alone answer is marked as depending on order.
 
-**prove**
+**prove** (details in [PROVE.md](PROVE.md))
 
-1. Run `check`. Show worst-case cost and quota reservation, and ask for confirmation.
-2. Snapshot accounts and quotas.
-3. Send the commitment: a plain self-paid transaction carrying the hash of the canonical JSON
-   (sorted keys, integers as decimal strings) of the expectations and snapshot.
-4. For each step: simulate again, sign, write the signed transaction to the ledger, broadcast, wait
-   for the receipt, attribute, read quotas, compare. Stop on the first mismatch.
-5. Export the evidence pack.
+1. Run `check` and take the snapshot at the same block. Reads pinned to a block are remembered, so
+   the two do not ask twice. Refuse unless every step passes; refuse charged steps without a flag.
+2. Build the plan: resolved fees and nonces, expectations and predictions. Show likely and maximum
+   cost, ask.
+3. Commitment: the committer (first sender that can) sends itself a type 2 transaction, value 0,
+   data = keccak256 of the canonical JSON (sorted keys, integers as decimal strings) of the plan
+   and snapshot.
+4. For each step: simulate again, check the nonce and the spend cap, sign, **store, then**
+   broadcast, wait, observe, compare. Stop on the first mismatch.
+5. Export the pack, also after a stop.
 
-Safety: refuses any chain ID but 688689; refuses steps expected to be refused and charged unless
-`--allow-charged`. On resume, a signed step is looked up by hash. A new transaction is never signed
-for it, and the stored bytes are rebroadcast only on explicit request.
+A stored signed step is only ever looked up by hash. `--rebroadcast` sends the stored bytes; nothing
+is signed again. One lock file per run; a new run is refused while an earlier one for the same
+account has a transaction of unknown fate.
 
 **verify**
 
-1. Load the pack and recompute the commitment hash. Check that the commitment transaction carries
-   it and was mined before the first test.
-2. Re-derive each transaction's outcome and payer from chain data.
-3. Report every difference. Needs no key.
+Recompute the commitment hash and compare it with the transaction's data; require it to be mined
+before every step; decode each step's bytes and compare with the plan; run the same observation
+code `prove` ran, and the same snapshot code, at the same blocks; regenerate the write-up. Report
+every difference. Needs no key. Because the write-up is compared byte for byte, changing it needs a
+new pack schema version.
 
 ## RPC: pacing and errors
 
@@ -215,11 +225,12 @@ newer state is caught.
 
 ## Keys
 
-- A private key is read only by one module in `src/node`, called only on the signing path of
-  `prove`. `key new` writes one without reading any.
+- A private key is read only by one module in `src/node`, called only by `prove`. `key new` writes
+  one without reading any. Only the variables named by `--key` are kept from a file.
 - `core` receives a `Signer` (`address`, `signHash`) and never the key.
 - Keys are never printed, logged, put in errors, ledgers, packs or fixtures.
-- Env files readable by group or others are refused.
+- Key files readable by group or others are refused. The flag is `--key-file`: Node intercepts
+  `--env-file` even after the script name (**observed** on 26.14.0).
 - A signed, unsent transaction can be broadcast by anyone holding it, so ledgers stay in the
   ignored `.wontpay/` folder.
 - RPC URLs may embed API keys. Output, fixtures and packs record the host only.
@@ -237,7 +248,7 @@ newer state is caught.
 | 0 | completed, all expectations met |
 | 1 | an expectation or verification failed |
 | 2 | usage or input error |
-| 3 | cannot judge: result undetermined, or `check` could not trust the endpoint |
+| 3 | cannot judge: result undetermined or pending, or `check` could not trust the endpoint |
 | 4 | RPC or network failure |
 | 5 | refused to send for safety |
 
@@ -262,7 +273,7 @@ never by hand:
   "endpointHost": "...",
   "retrievedAt": "<ISO 8601>",
   "blocks": [{ "number": "...", "hash": "0x..." }],
-  "subject": { "name": "...", "txHash": "0x..." },   // or "scenario" and "block" for check
+  "subject": { "name": "...", "txHash": "0x..." },   // or "scenario", "block"; or "pack" for verify
   "exchanges": [{ "method": "...", "params": [], "response": {} }]
 }
 ```
@@ -275,6 +286,8 @@ never by hand:
   recorded and fetches only the missing requests, noting `extendedAt`.
 - A case the chain has not produced is not fabricated as a fixture. Pure functions are tested with
   plain inputs that are clearly not chain data.
+- The send loop and its interruptions are tested against a small constructed chain in
+  `test/helpers/chain.ts`, which says so; recorded data cannot accept a transaction.
 
 ## Coding standards
 
@@ -296,7 +309,7 @@ never by hand:
 | `typescript` 7.0.2 | dev | build and type check | now |
 | `@biomejs/biome` 2.6.10 | dev | lint and format in one tool | now |
 | `@types/node` 24.19.4 | dev | types for the lowest supported Node, so newer APIs fail to compile | now |
-| `viem` 2.58.10 | runtime | keccak, RLP, ABI, signature recovery. It has **no `0x53` type**: the 14-field layout, both signing digests, canonical-form and signature range checks are our own code on top. Signing (M3) is **unverified** | now |
+| `viem` 2.58.10 | runtime | keccak, RLP, ABI, signature recovery. It has **no `0x53` type**: the 14-field layout, both signing digests, canonical-form and signature range checks are our own code on top. Signing reproduces the specification vector byte for byte and the node accepted the signatures | now |
 | `yaml` 2.9.1 | runtime | scenario files, with line and column for every error; works in a browser | now |
 | `solc` 0.8.39 | dev now; runtime from M5, loaded only to compile | a test proves the embedded driver bytes come from its source. Its `tmp` dependency is overridden to 0.2.7 (advisory in 0.2.6) | now |
 
@@ -305,8 +318,10 @@ No test framework, argument parser or logger: Node covers them.
 ## Open points
 
 - Support for Node 24 is declared but **unverified**; development uses Node 26.
-- Whether the node's admission rejects a sender that does not exist is **unverified**. A send from
-  a never-funded key would settle it and costs nothing if it is rejected.
+- A sender that does not exist is rejected at send time with `errcode: 80004
+  INVALID_ACCOUNT_ADDRESS` (**observed**, one send). The specification does not state the rule.
+- The challenge's A, B and C roles need several funded senders. Only one funded sender has run
+  through `prove` on chain.
 - Whether the node's simulation refuses a vault with a pending withdrawal is **unverified**: the one
   real case found was also below the water level.
 - A policy that keeps transient storage would see it carried between steps of an ordered replay.

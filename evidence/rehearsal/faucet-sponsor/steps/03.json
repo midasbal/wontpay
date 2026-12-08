@@ -1,0 +1,49 @@
+{
+  "index": 3,
+  "txHash": "0x6c75598f3a54afdd23bdcbbf7471a7c7e23873e10787c2b9a7ea32a5862325d9",
+  "raw": "0x53f884830a823107843b9aca00843b9aca0083e4e1c094ddb104e537a4a5ed29d302e55a3abe7f9ff8f4798080c0940873e89858d3b08da1b7bd63a8846a12ffdb13568001a08da6b28612a37379dc8df6b12cec46519c319ec0c4a060b975cc19799562497da010bced6bea22cd83e33c5d2b522c9649ab55ec2078dd397a3482877072baa6a1",
+  "beforeSigning": {
+    "block": "34181411",
+    "outcome": "refused",
+    "method": "sponsored-gas-price",
+    "detail": "reverts, while the call alone succeeds"
+  },
+  "send": {
+    "accepted": true,
+    "error": null
+  },
+  "observed": {
+    "included": true,
+    "outcome": "refused",
+    "paidBy": "sender",
+    "decidedBy": "balances",
+    "blocks": {
+      "before": "34181417",
+      "after": "34181418"
+    },
+    "receipt": {
+      "blockNumber": "34181418",
+      "blockHash": "0x955a322b5e3f1737497760635db1bd18f870b492a08ccc2a927dcd2c5a0ab557",
+      "transactionIndex": 1,
+      "status": 0,
+      "gasUsed": "31000",
+      "effectiveGasPrice": "1000000000",
+      "payer": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+      "logs": 0
+    },
+    "senderBalance": {
+      "before": "9846006000000000",
+      "after": "9815006000000000"
+    },
+    "vault": {
+      "before": "999998143895000000000",
+      "after": "999998143895000000000",
+      "reconciliation": "matches"
+    },
+    "quota": {
+      "before": "9900000000000000",
+      "after": "9900000000000000"
+    }
+  },
+  "differences": []
+}

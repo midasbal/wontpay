@@ -1,0 +1,35 @@
+{
+  "source": "scenarios/faucet-quota-order.yaml",
+  "name": "FaucetSponsor quota across ordered requests",
+  "chainId": "688689",
+  "block": {
+    "number": "34181450",
+    "hash": "0xcec80473933ebb3cc6b6d653f616d8755f56d543f1844eff045c7450d3dbced1",
+    "timestamp": "1796723500",
+    "baseFee": "1000000000"
+  },
+  "sponsor": {
+    "address": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+    "codeHash": "0xf63f2ab87d2d87abee67ac97aee26a1a5b16d47d5768a936dda02a6330bde564",
+    "implementation": "0x00000000000000000000000026851c8d750ba93156cde8c84c5aabe46e45f585",
+    "vault": {
+      "payer": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+      "locked": "999998143895000000000",
+      "maxGasPrice": "20000000000",
+      "pendingWithdrawal": {
+        "amount": "0",
+        "claimableAtBlock": "0"
+      }
+    }
+  },
+  "accounts": {
+    "user": {
+      "address": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "exists": true,
+      "balance": "9815006000000000",
+      "nonce": "8",
+      "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+      "quota": "9900000000000000"
+    }
+  }
+}

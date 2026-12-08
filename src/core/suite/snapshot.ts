@@ -28,14 +28,19 @@ export interface Snapshot {
   accounts: Record<string, AccountState & { quota: bigint | 'unreadable' | null }>;
 }
 
-export async function snapshot(rpc: Rpc, suite: Suite): Promise<Snapshot> {
+export async function snapshot(
+  rpc: Rpc,
+  suite: Suite,
+  options: { block?: bigint } = {},
+): Promise<Snapshot> {
   const chainId = quantity(await rpc.result('eth_chainId', []), 'chain id');
   if (chainId !== suite.chainId) {
     throw new CannotJudgeError(
       `The endpoint is on chain ${chainId}; the scenario is for ${suite.chainId}.`,
     );
   }
-  const header = object(await rpc.result('eth_getBlockByNumber', ['latest', false]), 'block');
+  const tag = options.block === undefined ? 'latest' : numberToHex(options.block);
+  const header = object(await rpc.result('eth_getBlockByNumber', [tag, false]), 'block');
   const block = {
     number: quantity(header.number, 'block number'),
     hash: hex(header.hash, 'block hash'),

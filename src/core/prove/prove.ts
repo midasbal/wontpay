@@ -1,0 +1,260 @@
+/**
+ * `prove`: check, show what sending can cost, ask, commit to the predictions on chain, send, and
+ * export the evidence. `resume` picks a stored run up again.
+ */
+import type { Address } from 'viem';
+import { EMPTY_CODE_HASH } from '../admission/state.ts';
+import { ATLANTIC } from '../chain.ts';
+import { willPayCalldata } from '../context/payment-context.ts';
+import { InputError, RefusedError } from '../errors.ts';
+import { type PackFiles, packFiles } from '../evidence/pack.ts';
+import { commitmentHash, toPlain } from '../evidence/plain.ts';
+import type { PackStep, PlainSnapshot, Plan } from '../evidence/types.ts';
+import { attempt } from '../outcome/attribute.ts';
+import { memoRpc } from '../rpc/memo.ts';
+import { quantity } from '../rpc/parse.ts';
+import type { Rpc } from '../rpc/rpc.ts';
+import { requireSelfTest } from '../rpc/self-test.ts';
+import { type CheckReport, check } from '../suite/check.ts';
+import { snapshot } from '../suite/snapshot.ts';
+import type { Suite } from '../suite/types.ts';
+import { buildPlan, type StepCost, stepCost, suiteOf } from './plan.ts';
+import { continueRun } from './run.ts';
+import type { LedgerState, RunOptions, Stop } from './types.ts';
+
+export interface PlanSummary {
+  plan: Plan;
+  report: CheckReport;
+  steps: StepCost[];
+  commitment: { expected: bigint; worst: bigint };
+  /** By account name, if every transaction of that account cost the most it could. */
+  worst: Record<string, bigint>;
+  sponsorWorst: bigint;
+  /** What the senders are likely to pay in all, if the predictions hold. */
+  expected: bigint;
+}
+
+export interface ProveOptions extends RunOptions {
+  runId: string;
+  confirm: (summary: PlanSummary) => Promise<boolean>;
+  allowCharged?: boolean;
+  /** Account name that sends the commitment; default: the first sender able to. */
+  committer?: string;
+  selfTestPayer?: Address;
+}
+
+export interface ProveResult {
+  /** null when every step matched its committed prediction. */
+  stopped: Stop | null;
+  /** null when nothing reached the chain. */
+  files: PackFiles | null;
+  state: LedgerState;
+}
+
+function requireAtlantic(chainId: bigint): void {
+  if (chainId !== ATLANTIC.chainId) {
+    throw new RefusedError(
+      `wontpay sends only on Pharos Atlantic (chain ${ATLANTIC.chainId}), not on chain ${chainId}.`,
+    );
+  }
+}
+
+/** Everything that stops a run before any request is made or after the check. */
+function requireSigners(suite: Suite, options: ProveOptions): void {
+  for (const step of suite.steps) {
+    const signer = options.signers[step.from];
+    if (!signer) {
+      throw new RefusedError(
+        `Step "${step.name}" is sent by ${step.from}, which has no key. Map one with --key ${step.from}=<VARIABLE>.`,
+      );
+    }
+    if (signer.address !== suite.accounts[step.from]) {
+      throw new InputError(`The key for ${step.from} does not belong to its address.`);
+    }
+  }
+}
+
+function requireSendable(report: CheckReport, allowCharged: boolean): void {
+  const wrong = report.steps.filter(
+    (s) => s.result !== 'pass' || s.expect.outcome === 'undetermined',
+  );
+  if (wrong.length > 0) {
+    const list = wrong.map(
+      (s) => `"${s.name}": ${s.mismatches.join('; ') || 'no definite expectation'}`,
+    );
+    throw new RefusedError(`check does not pass, so nothing is sent. ${list.join(' | ')}`);
+  }
+  const charged = report.steps.filter((s) => s.outcome === 'refused');
+  if (charged.length > 0 && !allowCharged) {
+    throw new RefusedError(
+      `${charged.length} step(s) are expected to be refused, and a refused sender pays: ${charged.map((s) => `"${s.name}"`).join(', ')}. Add --allow-charged to send them.`,
+    );
+  }
+}
+
+/** The commitment costs gas, so its sender must exist and hold something. */
+function chooseCommitter(suite: Suite, report: CheckReport, options: ProveOptions): Address {
+  const able = (name: string) => {
+    const account = report.accounts[name];
+    const price = 2n * report.block.baseFee;
+    return (
+      account !== undefined &&
+      account.exists === true &&
+      account.codeHash === EMPTY_CODE_HASH &&
+      account.balance >= 100_000n * price &&
+      options.signers[name] !== undefined
+    );
+  };
+  const name = options.committer ?? suite.steps.map((s) => s.from).find(able);
+  if (name === undefined || !able(name)) {
+    throw new RefusedError(
+      'No account can send the commitment: it needs a key, an activated account without code, and some PHRS. Name one with --committer.',
+    );
+  }
+  return report.accounts[name]?.address as Address;
+}
+
+/** A gas estimate of `willPay` itself, as a guide to what a refused sender is charged. */
+async function refusalGas(rpc: Rpc, plan: Plan): Promise<(string | null)[]> {
+  const estimates: (string | null)[] = [];
+  for (const step of plan.steps) {
+    if (step.prediction.outcome !== 'refused') {
+      estimates.push(null);
+      continue;
+    }
+    const data = willPayCalldata({
+      chainId: BigInt(plan.chainId),
+      sender: step.sender,
+      nonce: BigInt(step.nonce),
+      gasLimit: BigInt(step.gas),
+      maxFeePerGas: BigInt(step.maxFeePerGas),
+      maxPriorityFeePerGas: BigInt(step.maxPriorityFeePerGas),
+      calls: [{ to: step.to, value: BigInt(step.value), data: step.data }],
+      payerData: step.payerData,
+    });
+    const params = [{ from: step.sender, to: plan.sponsor, data }, 'latest'];
+    const response = await rpc.request('eth_estimateGas', params);
+    estimates.push('result' in response ? `${quantity(response.result, 'gas estimate')}` : null);
+  }
+  return estimates;
+}
+
+function summarizePlan(state: LedgerState, report: CheckReport): PlanSummary {
+  const { plan, commitmentFees, refusedGas } = state;
+  const price = BigInt(commitmentFees.maxFeePerGas);
+  const gas = BigInt(commitmentFees.gas);
+  const commitment = { expected: gas * report.block.baseFee, worst: gas * price };
+  const steps = plan.steps.map((step, i) => {
+    const estimate = refusedGas[i];
+    return stepCost(step, estimate ? BigInt(estimate) : null);
+  });
+  const worst: Record<string, bigint> = {};
+  for (const [name, address] of Object.entries(plan.accounts)) {
+    const own = plan.steps.reduce(
+      (sum, step, i) => (step.sender === address ? sum + (steps[i]?.senderWorst ?? 0n) : sum),
+      address === plan.committer ? commitment.worst : 0n,
+    );
+    if (own > 0n || plan.steps.some((s) => s.sender === address)) worst[name] = own;
+  }
+  return {
+    plan,
+    report,
+    steps,
+    commitment,
+    worst,
+    sponsorWorst: steps.reduce((sum, cost) => sum + cost.sponsorWorst, 0n),
+    expected: steps.reduce((sum, cost) => sum + cost.expected, commitment.expected),
+  };
+}
+
+export async function prove(rpc: Rpc, suite: Suite, options: ProveOptions): Promise<ProveResult> {
+  requireAtlantic(suite.chainId);
+  requireSigners(suite, options);
+
+  // The predictions and the snapshot are read at the same block.
+  const reads = memoRpc(rpc);
+  const report = await check(reads, suite, {
+    ...(options.selfTestPayer === undefined ? {} : { selfTestPayer: options.selfTestPayer }),
+  });
+  requireSendable(report, options.allowCharged === true);
+  const before = toPlain<PlainSnapshot>(
+    await snapshot(reads, suite, { block: report.block.number }),
+  );
+  const committer = chooseCommitter(suite, report, options);
+  const plan = toPlain<Plan>(buildPlan(suite, report, committer));
+  const hash = commitmentHash(plan, before);
+  const call = { from: committer, to: committer, data: hash, value: '0x0' };
+  const estimate = quantity(await rpc.result('eth_estimateGas', [call, 'latest']), 'gas estimate');
+
+  const state: LedgerState = {
+    schemaVersion: 1,
+    kind: 'wontpay-ledger',
+    runId: options.runId,
+    endpointHost: rpc.host,
+    plan,
+    snapshot: before,
+    hash,
+    // A margin on gas and price, so the commitment does not get stuck. Unused gas is not charged.
+    commitmentFees: {
+      gas: `${(estimate * 12n) / 10n}`,
+      maxFeePerGas: `${2n * report.block.baseFee}`,
+    },
+    refusedGas: await refusalGas(rpc, plan),
+    commitment: null,
+    steps: plan.steps.map(() => null),
+  };
+  if (!(await options.confirm(summarizePlan(state, report)))) {
+    throw new RefusedError('Not confirmed. Nothing was signed or sent.');
+  }
+  options.ledger.save(state);
+  return finish(rpc, state, await continueRun(rpc, state, options));
+}
+
+export async function resume(rpc: Rpc, options: RunOptions): Promise<ProveResult> {
+  const state = options.ledger.load();
+  requireAtlantic(BigInt(state.plan.chainId));
+  // Simulation is trusted again before anything else is signed.
+  await requireSelfTest(rpc, { chainId: BigInt(state.plan.chainId) });
+  return finish(rpc, state, await continueRun(rpc, state, options));
+}
+
+async function finish(rpc: Rpc, state: LedgerState, stopped: Stop | null): Promise<ProveResult> {
+  const { commitment, plan } = state;
+  if (!commitment?.included) return { stopped, files: null, state };
+  const after = await attempt(() => snapshot(rpc, suiteOf(plan)));
+  const steps = state.steps.flatMap((entry, i): PackStep[] => {
+    if (!entry?.observed || !entry.send) return [];
+    const { txHash, raw, beforeSigning, send, observed, differences } = entry;
+    return [
+      {
+        index: i + 1,
+        txHash,
+        raw: observed.included ? raw : null,
+        beforeSigning,
+        send,
+        observed,
+        differences,
+      },
+    ];
+  });
+  const { blockNumber, transactionIndex, gasUsed, effectiveGasPrice } = commitment.included;
+  const files = packFiles({
+    runId: state.runId,
+    endpointHost: state.endpointHost,
+    plan,
+    before: state.snapshot,
+    after: after.value ? toPlain<PlainSnapshot>(after.value) : null,
+    commitment: {
+      hash: state.hash,
+      txHash: commitment.txHash,
+      raw: commitment.raw,
+      blockNumber,
+      transactionIndex,
+      gasUsed,
+      effectiveGasPrice,
+    },
+    steps,
+    stoppedBecause: stopped?.reason ?? null,
+  });
+  return { stopped, files, state };
+}

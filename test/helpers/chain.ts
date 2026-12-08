@@ -1,0 +1,314 @@
+/**
+ * A CONSTRUCTED chain, for the send loop and its failure cases. None of this is chain data.
+ *
+ * It models only what `prove` and `verify` ask: one sponsor with a quota per sender that reserves
+ * gas x price, a refused sender charged 31,000 gas, and a node that rejects a sender that does not
+ * exist. One block per transaction.
+ */
+import {
+  type Address,
+  decodeFunctionData,
+  encodeFunctionResult,
+  getAddress,
+  type Hex,
+  keccak256,
+  numberToHex,
+  pad,
+  parseAbi,
+  parseTransaction,
+  recoverTransactionAddress,
+  stringToHex,
+  type TransactionSerialized,
+} from 'viem';
+import {
+  createRpc,
+  parseSponsoredTx,
+  type RpcResponse,
+  recoverSender,
+  sponsorAbi,
+  type Transport,
+} from '../../src/core/index.ts';
+import { DRIVER_CODE } from '../../src/core/simulate/driver-code.ts';
+import { driverAbi } from '../../src/core/simulate/sequence.ts';
+
+export const SPONSOR: Address = '0x2222222222222222222222222222222222222222';
+const REGISTRY = '0x6971878d08a820dcd2ac83a879752788ade4f6c5';
+const BASE_FEE = 10n;
+const REFUSAL_GAS = 31_000n;
+const quotaAbi = parseAbi(['function allowanceOf(address) view returns (uint256, uint256)']);
+
+interface Account {
+  balance: bigint;
+  nonce: bigint;
+  quota: bigint;
+}
+
+interface State {
+  accounts: Map<string, Account>;
+  vault: bigint;
+}
+
+interface Mined {
+  tx: Record<string, unknown>;
+  receipt: Record<string, unknown>;
+}
+
+const word = (value: bigint) => pad(numberToHex(value));
+const reverted: RpcResponse = { error: { code: 3, message: 'execution reverted' } };
+const ok = (result: unknown): RpcResponse => ({ result });
+const copy = (state: State): State => ({
+  vault: state.vault,
+  accounts: new Map([...state.accounts].map(([k, v]) => [k, { ...v }])),
+});
+
+export interface Options {
+  chainId?: bigint;
+  /** Called on every send. 'lost-before' and 'lost-after' simulate the process dying there. */
+  onSend?: (raw: Hex) => 'lost-before' | 'lost-after' | undefined;
+}
+
+export function constructedChain(
+  funded: Record<string, { balance: bigint; quota: bigint }>,
+  options: Options = {},
+) {
+  const start: State = { vault: 10n ** 21n, accounts: new Map() };
+  for (const [address, { balance, quota }] of Object.entries(funded)) {
+    start.accounts.set(address.toLowerCase(), { balance, quota, nonce: 0n });
+  }
+  /** State after block n, and the transaction in it. Block 100 is the first. */
+  const states: State[] = [start];
+  const mined = new Map<number, Mined>();
+  const byHash = new Map<string, Mined>();
+  const sent: Hex[] = [];
+  const FIRST = 100;
+  const head = () => FIRST + states.length - 1;
+  const numberOf = (tag: unknown) =>
+    tag === 'latest' || tag === 'pending' ? head() : Number(tag as Hex);
+  const stateAt = (tag: unknown) =>
+    states[Math.max(0, Math.min(numberOf(tag) - FIRST, states.length - 1))] as State;
+  const account = (state: State, address: string): Account =>
+    state.accounts.get(address.toLowerCase()) ?? { balance: 0n, nonce: 0n, quota: 10n ** 9n };
+  const exists = (state: State, address: string) => state.accounts.has(address.toLowerCase());
+  const blockHash = (n: number) => keccak256(stringToHex(`block ${n}`));
+
+  function block(n: number, full: boolean) {
+    const entry = mined.get(n);
+    return {
+      number: numberToHex(n),
+      hash: blockHash(n),
+      timestamp: numberToHex(n),
+      baseFeePerGas: numberToHex(BASE_FEE),
+      transactions: entry ? [full ? entry.tx : entry.tx.hash] : [],
+    };
+  }
+
+  function mine(hash: Hex, from: Address, state: State, tx: object, receipt: object) {
+    const n = head() + 1;
+    const common = { blockNumber: numberToHex(n), transactionIndex: '0x0' };
+    const entry = {
+      tx: { ...tx, ...common, hash, from: from.toLowerCase() },
+      receipt: { ...receipt, ...common, transactionHash: hash, blockHash: blockHash(n) },
+    };
+    states.push(state);
+    mined.set(n, entry);
+    byHash.set(hash, entry);
+  }
+
+  async function send(raw: Hex): Promise<RpcResponse> {
+    const hash = keccak256(raw);
+    const state = copy(stateAt('latest'));
+    if (!raw.startsWith('0x53')) {
+      const tx = parseTransaction(raw);
+      const from = await recoverTransactionAddress({
+        serializedTransaction: raw as TransactionSerialized,
+      });
+      const sender = { ...account(state, from) };
+      sender.balance -= 21_512n * BASE_FEE;
+      sender.nonce += 1n;
+      state.accounts.set(from.toLowerCase(), sender);
+      mine(
+        hash,
+        from,
+        state,
+        {
+          type: '0x2',
+          to: tx.to,
+          value: '0x0',
+          input: tx.data,
+          nonce: numberToHex(tx.nonce ?? 0),
+        },
+        {
+          status: '0x1',
+          gasUsed: numberToHex(21_512),
+          effectiveGasPrice: numberToHex(BASE_FEE),
+          logs: [],
+        },
+      );
+      return ok(hash);
+    }
+    const tx = parseSponsoredTx(raw);
+    const from = await recoverSender(tx);
+    if (!exists(state, from)) {
+      return { error: { code: -32000, message: 'constructed: sender account not found' } };
+    }
+    const sender = account(state, from);
+    const approved = tx.gas * BASE_FEE <= sender.quota;
+    const gasUsed = approved ? 40_000n : REFUSAL_GAS;
+    sender.nonce += 1n;
+    if (approved) {
+      sender.quota -= tx.gas * BASE_FEE;
+      state.vault -= gasUsed * BASE_FEE;
+    } else {
+      sender.balance -= gasUsed * BASE_FEE;
+    }
+    mine(
+      hash,
+      from,
+      state,
+      {
+        type: '0x53',
+        to: tx.to,
+        value: numberToHex(tx.value),
+        input: tx.data,
+        nonce: numberToHex(tx.nonce),
+        gas: numberToHex(tx.gas),
+        chainId: numberToHex(tx.chainId),
+        maxFeePerGas: numberToHex(tx.maxFeePerGas),
+        maxPriorityFeePerGas: numberToHex(tx.maxPriorityFeePerGas),
+        accessList: [],
+        payer: tx.payer,
+        payerData: tx.payerData,
+        v: numberToHex(tx.yParity),
+        r: numberToHex(tx.r),
+        s: numberToHex(tx.s),
+      },
+      {
+        status: approved ? '0x1' : '0x0',
+        gasUsed: numberToHex(gasUsed),
+        effectiveGasPrice: numberToHex(BASE_FEE),
+        logs: approved ? [{ address: tx.payer, topics: [word(1n)], data: '0x' }] : [],
+        payer: getAddress(tx.payer),
+      },
+    );
+    return ok(hash);
+  }
+
+  function driver(data: Hex, tag: unknown): RpcResponse {
+    const [steps, carry] = decodeFunctionData({ abi: driverAbi, data }).args;
+    let state = copy(stateAt(tag));
+    const results = steps.map((step) => {
+      const own = carry ? state : copy(stateAt(tag));
+      const sender = { ...account(own, step.sender) };
+      const [ctx] = decodeFunctionData({ abi: sponsorAbi, data: step.willPay }).args;
+      const before = sender.quota;
+      const approved = ctx.gasLimit * BASE_FEE <= sender.quota;
+      if (approved) sender.quota -= ctx.gasLimit * BASE_FEE;
+      own.accounts.set(step.sender.toLowerCase(), sender);
+      state = own;
+      return {
+        approved,
+        bodyOk: approved,
+        quotaBefore: `${word(before)}${word(0n).slice(2)}` as Hex,
+        quotaAfter: `${word(sender.quota)}${word(0n).slice(2)}` as Hex,
+      };
+    });
+    return ok(encodeFunctionResult({ abi: driverAbi, functionName: 'run', result: results }));
+  }
+
+  function call(params: readonly unknown[]): RpcResponse {
+    const request = params[0] as Record<string, string>;
+    const overrides = params[2] as Record<string, { code?: Hex }> | undefined;
+    const code = Object.values(overrides ?? {})[0]?.code;
+    if (code === DRIVER_CODE) return driver(request.data as Hex, params[1]);
+    if (code?.startsWith('0x43')) return ok(word(BigInt(numberOf(params[1]))));
+    if (code) return code.startsWith('0x600060') ? reverted : ok(word(1n));
+    const state = stateAt(params[1]);
+    if (request.payer) {
+      const gas = BigInt(request.gas as Hex);
+      // The maxFeePerGas form with no tip runs at price zero, like the real node.
+      const price = request.gasPrice ? BASE_FEE : 0n;
+      return gas * price <= account(state, request.from as string).quota ? ok('0x') : reverted;
+    }
+    if (request.to?.toLowerCase() === REGISTRY) {
+      return request.data?.startsWith('0x59355736')
+        ? ok(word(state.vault))
+        : ok(`${word(0n)}${word(0n).slice(2)}`);
+    }
+    if (request.to === SPONSOR && request.data?.startsWith('0x1e0cf379')) {
+      const [ctx] = decodeFunctionData({ abi: sponsorAbi, data: request.data as Hex }).args;
+      const approved = ctx.gasLimit * BASE_FEE <= account(state, ctx.sender).quota;
+      return ok(word(approved ? 1n : 0n));
+    }
+    if (request.to === SPONSOR) {
+      const [owner] = decodeFunctionData({ abi: quotaAbi, data: request.data as Hex }).args;
+      return ok(`${word(account(state, owner as string).quota)}${word(7n).slice(2)}`);
+    }
+    return ok('0x');
+  }
+
+  const transport: Transport = {
+    host: 'constructed.invalid',
+    async send(method, params) {
+      const [first, second] = params as [string, unknown];
+      switch (method) {
+        case 'eth_chainId':
+          return ok(numberToHex(options.chainId ?? 688689n));
+        case 'eth_blockNumber':
+          return ok(numberToHex(head()));
+        case 'eth_getBlockByNumber':
+          return ok(block(numberOf(first), second === true));
+        case 'eth_getProof': {
+          const state = stateAt(params[2]);
+          const { balance, nonce } = account(state, first);
+          return ok({
+            balance: numberToHex(balance),
+            nonce: numberToHex(nonce),
+            codeHash: keccak256('0x'),
+            isExist: exists(state, first),
+          });
+        }
+        case 'eth_getBalance':
+          return ok(numberToHex(account(stateAt(second), first).balance));
+        case 'eth_getTransactionCount':
+          return ok(numberToHex(account(stateAt(second), first).nonce));
+        case 'eth_getCode':
+          return ok('0x');
+        case 'eth_getStorageAt':
+          return ok(word(0n));
+        case 'eth_createAccessList':
+          return { error: { code: -32601, message: 'constructed: not offered' } };
+        case 'eth_estimateGas': {
+          // A large figure for willPay, so that a spend cap can fall between the two.
+          const to = (params[0] as { to?: string }).to;
+          return ok(numberToHex(to === SPONSOR ? 100_000 : 30_000));
+        }
+        case 'eth_call':
+          return call(params);
+        case 'eth_sendRawTransaction': {
+          const raw = first as Hex;
+          const lost = options.onSend?.(raw);
+          if (lost === 'lost-before') throw new Error('constructed interruption');
+          sent.push(raw);
+          const response = await send(raw);
+          if (lost === 'lost-after') throw new Error('constructed interruption');
+          return response;
+        }
+        case 'eth_getTransactionByHash':
+          return ok(byHash.get(first)?.tx ?? null);
+        case 'eth_getTransactionReceipt':
+          return ok(byHash.get(first)?.receipt ?? null);
+        case 'eth_getBlockReceipts': {
+          const entry = mined.get(numberOf(first));
+          return ok(entry ? [entry.receipt] : []);
+        }
+        default:
+          throw new Error(`constructed chain has no ${method}`);
+      }
+    },
+  };
+  /** Empties every quota in the latest state, as another transaction might. */
+  const drain = () => {
+    for (const entry of stateAt('latest').accounts.values()) entry.quota = 0n;
+  };
+  return { rpc: createRpc({ transport }), sent, drain };
+}

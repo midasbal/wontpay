@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { privateKeyToAccount } from 'viem/accounts';
+import { envSigners } from '../../src/node/index.ts';
+import { root } from '../helpers/fixtures.ts';
+import { KEYS, workspace } from '../helpers/run.ts';
+
+test('key new writes mode 600, prints the address and never the key', async (t) => {
+  const { dir, cli } = workspace(t);
+  const file = join(dir, 'fresh.env');
+  const { code, out, err } = await cli(['key', 'new', '--key-file', file, '--name', 'FRESH']);
+  assert.equal(code, 0);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  const key = /^FRESH=(0x[0-9a-f]{64})$/m.exec(readFileSync(file, 'utf8'))?.[1] as `0x${string}`;
+  assert.ok(out.includes(privateKeyToAccount(key).address));
+  assert.ok(!`${out}${err}`.includes(key.slice(2)));
+
+  const again = await cli(['key', 'new', '--key-file', file]);
+  assert.equal(again.code, 2);
+  assert.match(again.err, /already exists/);
+});
+
+test('an env file that others can read is refused', async (t) => {
+  const { envFile, prove, cli } = workspace(t);
+  chmodSync(envFile, 0o640);
+  const { code, err } = await cli(prove);
+  assert.equal(code, 5);
+  assert.match(err, /readable by others \(mode 640\)/);
+});
+
+test('key errors never repeat the key', async (t) => {
+  const { dir, envFile, scenario, cli } = workspace(t);
+  const bare = KEYS.user.slice(2);
+  // A key pasted where a variable name belongs.
+  for (const pasted of [KEYS.user, bare]) {
+    const got = await cli(['prove', scenario, '--key-file', envFile, '--key', `user=${pasted}`]);
+    assert.equal(got.code, 2);
+    assert.ok(!`${got.out}${got.err}`.includes(bare));
+  }
+  const broken = join(dir, 'broken.env');
+  writeFileSync(broken, `K=${KEYS.user}ff\n`, { mode: 0o600 });
+  assert.throws(
+    () => envSigners([broken], { user: 'K' }),
+    (error: Error) => !error.message.includes(bare) && /not a private key/.test(error.message),
+  );
+});
+
+test('no flag is called --env-file: Node would read that argument itself', (t) => {
+  const { dir } = workspace(t);
+  // A real process, because the interception happens before any of our code runs.
+  const main = join(root, 'src', 'cli', 'main.ts');
+  const file = join(dir, 'not-there-yet.env');
+  const got = spawnSync(process.execPath, [main, 'key', 'new', '--key-file', file]);
+  assert.equal(got.status, 0, got.stderr.toString());
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+});

@@ -19,6 +19,15 @@ export interface ParseOptions {
 
 type Fields = Map<string, Node | null>;
 
+/** wei, "<n> gwei" or "<n> PHRS", in wei; null when the text is none of these. */
+export function parseAmount(text: string): bigint | null {
+  const match = /^(\d[\d_]*)(\.\d+)?\s*(wei|gwei|PHRS)?$/.exec(text);
+  const unit = match?.[3] ?? 'wei';
+  if (!match || (unit === 'wei' && match[2])) return null;
+  const number = `${match[1]?.replaceAll('_', '')}${match[2] ?? ''}`;
+  return parseUnits(number, unit === 'wei' ? 0 : unit === 'gwei' ? 9 : 18);
+}
+
 class Reader {
   readonly problems: string[] = [];
   private readonly source: string;
@@ -85,16 +94,12 @@ class Reader {
     return '0x';
   }
 
-  /** wei, "<n> gwei" or "<n> PHRS". */
   amount(node: Node | null | undefined, what: string, text = this.text(node, what)) {
     if (text === undefined) return undefined;
-    const match = /^(\d[\d_]*)(\.\d+)?\s*(wei|gwei|PHRS)?$/.exec(text);
-    const unit = match?.[3] ?? 'wei';
-    if (!match || (unit === 'wei' && match[2])) {
-      return this.fail(node, `${what} must be wei, "<n> gwei" or "<n> ${ATLANTIC.symbol}"`);
-    }
-    const number = `${match[1]?.replaceAll('_', '')}${match[2] ?? ''}`;
-    return parseUnits(number, unit === 'wei' ? 0 : unit === 'gwei' ? 9 : 18);
+    return (
+      parseAmount(text) ??
+      this.fail(node, `${what} must be wei, "<n> gwei" or "<n> ${ATLANTIC.symbol}"`)
+    );
   }
 
   fee(node: Node | null | undefined, what: string, fallback: Fee): Fee {

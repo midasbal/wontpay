@@ -20,9 +20,22 @@ export {
   CapabilityError,
   type ErrorKind,
   InputError,
+  RefusedError,
   RpcError,
   WontpayError,
 } from './errors.ts';
+export { type PackContent, type PackFiles, packFiles } from './evidence/pack.ts';
+export { canonical, commitmentHash } from './evidence/plain.ts';
+export type {
+  CommitmentRecord,
+  Observation,
+  PackIndex,
+  PackStep,
+  Plan,
+  PlanStep,
+  Prediction,
+} from './evidence/types.ts';
+export { type VerifiedStep, type VerifyReport, verify } from './evidence/verify.ts';
 export {
   type ExplainOptions,
   type Explanation,
@@ -33,6 +46,16 @@ export {
 export { type Classification, classify } from './outcome/classify.ts';
 export type { BlockTx, Outcome, Payer } from './outcome/types.ts';
 export { checkVault, type VaultCheck } from './outcome/vault.ts';
+export type { StepCost } from './prove/plan.ts';
+export {
+  type PlanSummary,
+  type ProveOptions,
+  type ProveResult,
+  prove,
+  resume,
+} from './prove/prove.ts';
+export { spent } from './prove/run.ts';
+export type { Ledger, LedgerState, ProveEvent, RunOptions, Stop } from './prove/types.ts';
 export { type CallResult, readCall } from './rpc/call.ts';
 export { createRpc, type Rpc, type RpcOptions } from './rpc/rpc.ts';
 export {
@@ -54,9 +77,10 @@ export {
   check,
   type StepReport,
 } from './suite/check.ts';
-export { type ParseOptions, parseSuite } from './suite/parse.ts';
+export { type ParseOptions, parseAmount, parseSuite } from './suite/parse.ts';
 export { type Snapshot, snapshot } from './suite/snapshot.ts';
 export type { Fee, QuotaExpectation, QuotaView, Suite, SuiteStep } from './suite/types.ts';
+export { type Signature, type Signer, signPlainTx, signSponsoredTx } from './tx/signer.ts';
 export {
   fromRpcTransaction,
   parseSponsoredTx,

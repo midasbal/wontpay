@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "kind": "wontpay-plan",
+  "name": "FaucetSponsor pre-send checks",
+  "source": "scenarios/faucet-sponsor.yaml",
+  "chainId": "688689",
+  "sponsor": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+  "usesNonce": false,
+  "quota": {
+    "target": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+    "abi": [
+      {
+        "name": "allowanceOf",
+        "type": "function",
+        "stateMutability": "view",
+        "inputs": [
+          {
+            "type": "address"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "uint256",
+            "name": "remaining"
+          },
+          {
+            "type": "uint256",
+            "name": "period"
+          }
+        ]
+      }
+    ],
+    "functionName": "allowanceOf",
+    "field": 0,
+    "words": 2
+  },
+  "waterLevel": null,
+  "accounts": {
+    "user": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+    "unfunded": "0x5347cc5e9D8B5C09651E045F8511cFF034d80131"
+  },
+  "committer": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+  "committerNonce": "4",
+  "predictedAtBlock": "34181233",
+  "steps": [
+    {
+      "index": 1,
+      "name": "within the allowance",
+      "from": "user",
+      "sender": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "to": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "value": "0",
+      "data": "0x",
+      "payerData": "0x",
+      "gas": "100000",
+      "maxFeePerGas": "1000000000",
+      "maxPriorityFeePerGas": "0",
+      "nonce": "5",
+      "expect": {
+        "outcome": "success",
+        "payer": "sponsor",
+        "quota": "-100000000000000"
+      },
+      "prediction": {
+        "outcome": "success",
+        "payer": "sponsor",
+        "method": "sponsored-gas-price",
+        "quotaChange": "-100000000000000"
+      }
+    },
+    {
+      "index": 2,
+      "name": "over the allowance, no tip",
+      "from": "user",
+      "sender": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "to": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "value": "0",
+      "data": "0x",
+      "payerData": "0x",
+      "gas": "12000000",
+      "maxFeePerGas": "1000000000",
+      "maxPriorityFeePerGas": "0",
+      "nonce": "6",
+      "expect": {
+        "outcome": "refused",
+        "payer": "sender",
+        "quota": "0"
+      },
+      "prediction": {
+        "outcome": "refused",
+        "payer": "sender",
+        "method": "sponsored-gas-price",
+        "quotaChange": "0"
+      }
+    },
+    {
+      "index": 3,
+      "name": "over the allowance at any price",
+      "from": "user",
+      "sender": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "to": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "value": "0",
+      "data": "0x",
+      "payerData": "0x",
+      "gas": "15000000",
+      "maxFeePerGas": "1000000000",
+      "maxPriorityFeePerGas": "1000000000",
+      "nonce": "7",
+      "expect": {
+        "outcome": "refused",
+        "payer": "sender",
+        "quota": "0"
+      },
+      "prediction": {
+        "outcome": "refused",
+        "payer": "sender",
+        "method": "sponsored-gas-price",
+        "quotaChange": "0"
+      }
+    },
+    {
+      "index": 4,
+      "name": "sender that does not exist",
+      "from": "unfunded",
+      "sender": "0x5347cc5e9D8B5C09651E045F8511cFF034d80131",
+      "to": "0x5347cc5e9D8B5C09651E045F8511cFF034d80131",
+      "value": "0",
+      "data": "0x",
+      "payerData": "0x",
+      "gas": "100000",
+      "maxFeePerGas": "1000000000",
+      "maxPriorityFeePerGas": "0",
+      "nonce": "0",
+      "expect": {
+        "outcome": "rejected",
+        "payer": "nobody",
+        "quota": "0"
+      },
+      "prediction": {
+        "outcome": "rejected",
+        "payer": "nobody",
+        "method": "admission",
+        "quotaChange": "0"
+      }
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "index": 4,
+  "txHash": "0x75d435521e979f5ac0ff2a167fa29949d5aa3e6b21af1755cb1b52850277dcf4",
+  "raw": null,
+  "beforeSigning": {
+    "block": "34181425",
+    "outcome": "rejected",
+    "method": "admission",
+    "detail": "the account has never received anything"
+  },
+  "send": {
+    "accepted": false,
+    "error": "{\"code\":-32600,\"message\":\"errcode: 80004, errmsg: INVALID_ACCOUNT_ADDRESS\"}"
+  },
+  "observed": {
+    "included": false,
+    "outcome": "rejected",
+    "paidBy": "nobody",
+    "decidedBy": "not-included",
+    "blocks": {
+      "before": "34181425",
+      "after": "34181434"
+    },
+    "receipt": null,
+    "senderBalance": {
+      "before": "0",
+      "after": "0"
+    },
+    "vault": null,
+    "quota": {
+      "before": "10000000000000000",
+      "after": "10000000000000000"
+    }
+  },
+  "differences": []
+}

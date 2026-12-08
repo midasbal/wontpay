@@ -80,7 +80,8 @@ test('check exits 0 when every expectation is met', async () => {
     out,
     /2\. over the allowance, no tip +refused, sender +refused, sender .*fee forms disagree/,
   );
-  assert.match(out, /4\. sender that does not exist .*rule not verified by us/);
+  assert.match(out, /4\. sender that does not exist .*admission rules/);
+  assert.match(out, /rejected with errcode 80004/);
 });
 
 test('check exits 1 when an expectation fails, 2 on a bad file, with a line number', async () => {

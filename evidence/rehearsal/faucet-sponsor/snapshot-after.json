@@ -1,0 +1,43 @@
+{
+  "source": "scenarios/faucet-sponsor.yaml",
+  "name": "FaucetSponsor pre-send checks",
+  "chainId": "688689",
+  "block": {
+    "number": "34181434",
+    "hash": "0xdbb26c12e73b364beeb14f973e0b50ed8ef77658719f662d4acf5244cab0d5c4",
+    "timestamp": "1796723472",
+    "baseFee": "1000000000"
+  },
+  "sponsor": {
+    "address": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+    "codeHash": "0xf63f2ab87d2d87abee67ac97aee26a1a5b16d47d5768a936dda02a6330bde564",
+    "implementation": "0x00000000000000000000000026851c8d750ba93156cde8c84c5aabe46e45f585",
+    "vault": {
+      "payer": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+      "locked": "999998143895000000000",
+      "maxGasPrice": "20000000000",
+      "pendingWithdrawal": {
+        "amount": "0",
+        "claimableAtBlock": "0"
+      }
+    }
+  },
+  "accounts": {
+    "user": {
+      "address": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "exists": true,
+      "balance": "9815006000000000",
+      "nonce": "8",
+      "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+      "quota": "9900000000000000"
+    },
+    "unfunded": {
+      "address": "0x5347cc5e9D8B5C09651E045F8511cFF034d80131",
+      "exists": false,
+      "balance": "0",
+      "nonce": "0",
+      "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+      "quota": "10000000000000000"
+    }
+  }
+}

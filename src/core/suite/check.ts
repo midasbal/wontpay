@@ -90,7 +90,7 @@ export interface CheckOptions {
 }
 
 /** Everything known about one step before the order of steps is considered. */
-interface Alone {
+export interface Alone {
   step: SuiteStep;
   request: SimRequest & { to: Address };
   context: PaymentContext;
@@ -150,7 +150,7 @@ export async function check(
   const alone: Alone[] = [];
   for (const step of suite.steps) {
     const account = accounts[step.from] as AccountState;
-    alone.push(await judgeAlone(rpc, suite, step, account, vault, block, at));
+    alone.push(await judgeStep(rpc, suite, step, account, vault, block));
   }
   const reports = await applyOrder(rpc, suite, alone, accounts, block, at);
 
@@ -175,15 +175,16 @@ export async function check(
   };
 }
 
-async function judgeAlone(
+/** One step, as if it were the next transaction sent at this block. */
+export async function judgeStep(
   rpc: Rpc,
   suite: Suite,
   step: SuiteStep,
   account: AccountState,
   vault: VaultState,
   block: CheckReport['block'],
-  at: Hex,
 ): Promise<Alone> {
+  const at = numberToHex(block.number);
   const resolve = (fee: bigint | 'base') => (fee === 'base' ? block.baseFee : fee);
   const maxFeePerGas = resolve(step.maxFeePerGas);
   const maxPriorityFeePerGas = resolve(step.maxPriorityFeePerGas);
@@ -288,7 +289,7 @@ async function judgeAlone(
   }
   if (failed.some((c) => c.name === 'sender account exists')) {
     caveats.push(
-      'That a sender must exist is not in the specification. Others report the node rejects such senders; we have not reproduced it.',
+      'The specification does not state this rule. The node enforces it: a send from such an account was rejected with errcode 80004.',
     );
   }
   if (suite.sponsor.usesNonce) {

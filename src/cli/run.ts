@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   type CheckReport,
@@ -7,23 +8,54 @@ import {
   type ErrorKind,
   explain,
   InputError,
+  type ProveResult,
+  parseAmount,
   parseSuite,
+  prove,
+  RefusedError,
   type Rpc,
+  type RunOptions,
+  resume,
+  type Signer,
   type Snapshot,
   type Suite,
   snapshot,
+  spent,
+  verify,
   WontpayError,
 } from '../core/index.ts';
-import { readText, writeNewFile } from '../node/files.ts';
+import {
+  createKeyFile,
+  DEFAULT_KEY_NAME,
+  envSigners,
+  fileLedger,
+  newRunId,
+  RUNS_DIR,
+  readPack,
+  readText,
+  unfinishedRuns,
+  writeNewFile,
+  writePack,
+} from '../node/index.ts';
 import { renderExplanation } from './render.ts';
 import { renderCheck, renderSnapshot } from './render-check.ts';
+import { renderEvent, renderPlan, renderResult } from './render-prove.ts';
+import { renderVerify, verdictOf } from './render-verify.ts';
 
-export const EXIT = { ok: 0, failed: 1, usage: 2, cannotJudge: 3, rpc: 4 } as const;
+export const EXIT = {
+  ok: 0,
+  failed: 1,
+  usage: 2,
+  cannotJudge: 3,
+  rpc: 4,
+  refused: 5,
+} as const;
 
 const EXIT_FOR: Record<ErrorKind, number> = {
   input: EXIT.usage,
   'cannot-judge': EXIT.cannotJudge,
   rpc: EXIT.rpc,
+  refused: EXIT.refused,
 };
 
 const HELP = `wontpay: willPay? Find out before you do.
@@ -32,21 +64,39 @@ Usage
   wontpay explain <txHash>        what happened to a sponsored transaction, and who paid
   wontpay check <file>...         judge scenario steps against their expectations (sends nothing)
   wontpay snapshot <file>...      record the starting state of the accounts and the sponsor
+  wontpay prove <file>...         commit to the predictions on chain, send, and keep the evidence
+  wontpay verify <packDir>        re-derive an evidence pack from the chain (no key)
+  wontpay key new                 make a testnet key in a new env file
 
 Options
   --rpc <url>             endpoint (or WONTPAY_RPC_URL); default: the public Pharos Atlantic RPC
   --account <name=0x..>   address for a scenario account (or WONTPAY_ACCOUNT_<NAME>); repeatable
-  --block <number>        check at a past block
-  --out <file>            snapshot: write the JSON document to a new file
   --payer <address>       funded sponsor the endpoint self-test borrows; default FaucetSponsor
+  --block <number>        check: at a past block
+  --out <file>            snapshot: write the JSON document to a new file
   --json                  one JSON document on stdout
   --no-color              plain text
   --help, --version
 
-Only addresses are ever read. No command here uses a private key or sends a transaction.
+prove
+  --key <name=VARIABLE>   which env variable holds the key of a scenario account; repeatable
+  --key-file <path>       where those variables are; repeatable; default .env
+  --allow-charged         send steps expected to be refused, whose sender pays
+  --max-spend <amount>    stop before the senders could pay more than this, e.g. "0.001 PHRS"
+  --committer <name>      account that sends the commitment; default: the first able sender
+  --pack <dir>            where to put the evidence pack; default inside the run folder
+  --yes                   do not ask before sending
+  --resume <runDir>       continue a stored run; never signs a step twice
+  --rebroadcast           with --resume: send stored bytes the chain does not have
 
-Exit codes: 0 done and all expectations met, 1 an expectation failed, 2 usage or input error,
-3 cannot judge, 4 RPC failure. Scenario format: docs/SCENARIOS.md.
+key new
+  --key-file <path>       new file to write, mode 600; default .env
+  --name <VARIABLE>       default ${DEFAULT_KEY_NAME}
+
+Only prove reads a key or sends anything.
+
+Exit codes: 0 done and all as expected, 1 an expectation or verification failed, 2 usage or input
+error, 3 cannot judge, 4 RPC failure, 5 refused to send. Scenario format: docs/SCENARIOS.md.
 `;
 
 export interface Io {
@@ -56,6 +106,11 @@ export interface Io {
   color: boolean;
   /** Tests inject a recorded endpoint here. */
   rpc?: Rpc;
+  /** One line of input, for the confirmation before sending. Empty when there is none. */
+  ask?: () => Promise<string>;
+  /** Where run folders go; default `.wontpay/runs`. */
+  runsDir?: string;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const toJson = (value: unknown): string =>
@@ -77,6 +132,16 @@ function parse(argv: string[]) {
         block: { type: 'string' },
         out: { type: 'string' },
         payer: { type: 'string' },
+        key: { type: 'string', multiple: true },
+        'key-file': { type: 'string', multiple: true },
+        'allow-charged': { type: 'boolean' },
+        'max-spend': { type: 'string' },
+        committer: { type: 'string' },
+        pack: { type: 'string' },
+        yes: { type: 'boolean' },
+        resume: { type: 'string' },
+        rebroadcast: { type: 'boolean' },
+        name: { type: 'string' },
         json: { type: 'boolean' },
         'no-color': { type: 'boolean' },
         help: { type: 'boolean' },
@@ -90,11 +155,28 @@ function parse(argv: string[]) {
 
 type Values = ReturnType<typeof parse>['values'];
 
-const FLAGS_FOR: Record<string, readonly string[]> = {
+const FLAGS_FOR = {
   explain: ['payer'],
   check: ['payer', 'account', 'block'],
   snapshot: ['account', 'out'],
-};
+  prove: [
+    'payer',
+    'account',
+    'key',
+    'key-file',
+    'allow-charged',
+    'max-spend',
+    'committer',
+    'pack',
+    'yes',
+    'resume',
+    'rebroadcast',
+  ],
+  verify: [],
+  key: ['key-file', 'name'],
+} as const;
+
+const GLOBAL_FLAGS = new Set(['rpc', 'json', 'no-color', 'help', 'version']);
 
 function endpoint(values: Values, io: Io): Rpc {
   const url = values.rpc ?? io.env.WONTPAY_RPC_URL;
@@ -116,25 +198,38 @@ function selfTestPayer(values: Values): { selfTestPayer?: `0x${string}` } {
 }
 
 /** Parses every file before anything is asked of the network. */
-function loadSuites(files: string[], values: Values, io: Io): Suite[] {
+function loadSuites(
+  files: string[],
+  values: Values,
+  io: Io,
+  signers: Record<string, Signer> = {},
+): Suite[] {
   if (files.length === 0) throw new InputError('Name at least one scenario file.');
-  const flags = new Map<string, string>();
-  for (const pair of values.account ?? []) {
-    const split = pair.indexOf('=');
-    if (split < 1) throw new InputError('--account must look like name=0x...');
-    flags.set(pair.slice(0, split), pair.slice(split + 1));
-  }
+  const flags = pairs(values.account, '--account must look like name=0x...');
   const declared = new Set<string>();
   const accounts = (name: string) => {
     declared.add(name);
-    return flags.get(name) ?? io.env[`WONTPAY_ACCOUNT_${name.toUpperCase()}`];
+    // An account with a key is that key's address, whatever the file suggests.
+    return (
+      flags.get(name) ?? io.env[`WONTPAY_ACCOUNT_${name.toUpperCase()}`] ?? signers[name]?.address
+    );
   };
   const suites = files.map((file) => parseSuite(readText(file), { source: file, accounts }));
-  const unused = [...flags.keys()].filter((name) => !declared.has(name));
+  const unused = [...flags.keys(), ...Object.keys(signers)].filter((name) => !declared.has(name));
   if (unused.length > 0) {
-    throw new InputError(`No file declares an account named ${unused.join(', ')}.`);
+    throw new InputError(`No file declares an account named ${[...new Set(unused)].join(', ')}.`);
   }
   return suites;
+}
+
+function pairs(given: string[] | undefined, message: string): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const pair of given ?? []) {
+    const split = pair.indexOf('=');
+    if (split < 1) throw new InputError(message);
+    found.set(pair.slice(0, split), pair.slice(split + 1));
+  }
+  return found;
 }
 
 async function runExplain(args: string[], values: Values, io: Io): Promise<number> {
@@ -197,7 +292,170 @@ async function runSnapshot(files: string[], values: Values, io: Io): Promise<num
   return EXIT.ok;
 }
 
-const COMMANDS = { explain: runExplain, check: runCheck, snapshot: runSnapshot };
+function signersFrom(values: Values): Record<string, Signer> {
+  const mapping = pairs(values.key, '--key must look like name=VARIABLE.');
+  if (mapping.size === 0) return {};
+  return envSigners(values['key-file'] ?? ['.env'], Object.fromEntries(mapping));
+}
+
+async function confirm(question: string, values: Values, io: Io): Promise<boolean> {
+  if (values.yes) return true;
+  io.out(question);
+  return (await io.ask?.())?.trim() === 'yes';
+}
+
+function cap(values: Values): { maxSpend?: bigint } {
+  const text = values['max-spend'];
+  if (text === undefined) return {};
+  const maxSpend = parseAmount(text);
+  if (maxSpend === null) throw new InputError('--max-spend must be wei, "<n> gwei" or "<n> PHRS".');
+  return { maxSpend };
+}
+
+const exitFor = (result: ProveResult): number =>
+  result.stopped === null
+    ? EXIT.ok
+    : { mismatch: EXIT.failed, refused: EXIT.refused, pending: EXIT.cannotJudge }[
+        result.stopped.kind
+      ];
+
+async function runProve(files: string[], values: Values, io: Io): Promise<number> {
+  if (values.json && !values.yes) throw new InputError('--json needs --yes: it cannot ask.');
+  const color = io.color && !values['no-color'];
+  // Progress is not part of the JSON document.
+  const say = values.json ? io.err : io.out;
+  const runsDir = io.runsDir ?? RUNS_DIR;
+  const limit = cap(values);
+  const results: unknown[] = [];
+
+  const execute = async (
+    runDir: string,
+    pack: string,
+    start: (options: RunOptions) => Promise<ProveResult>,
+    signers: Record<string, Signer>,
+  ) => {
+    const ledger = fileLedger(runDir);
+    try {
+      const result = await start({
+        signers,
+        ledger,
+        ...limit,
+        ...(values.rebroadcast ? { rebroadcast: true } : {}),
+        ...(io.sleep ? { sleep: io.sleep } : {}),
+        report: (event) => say(renderEvent(event)),
+      });
+      if (result.files) writePack(pack, result.files);
+      const where = { pack: result.files ? pack : null, run: runDir };
+      say(renderResult(result, spent(result.state), where, color));
+      results.push({
+        runDir,
+        packDir: where.pack,
+        stopped: result.stopped,
+        commitment: result.state.commitment?.txHash ?? null,
+        steps: result.state.steps.map((s) => s && { txHash: s.txHash, observed: s.observed }),
+      });
+      return exitFor(result);
+    } finally {
+      ledger.close();
+    }
+  };
+
+  let code: number = EXIT.ok;
+  if (values.resume !== undefined) {
+    const given = ['account', 'allow-charged', 'committer', 'payer'] as const;
+    if (files.length > 0 || given.some((flag) => values[flag] !== undefined)) {
+      throw new InputError('--resume takes the run as stored: no files and no plan options.');
+    }
+    const runDir = values.resume;
+    const signers = signersFrom(values);
+    const rpc = endpoint(values, io);
+    const { plan, steps } = fileLedger(runDir).load();
+    const open = steps.filter((step) => !step?.observed).length;
+    const question = `Resume "${plan.name}": ${open} of ${plan.steps.length} steps are open. Type yes to continue: `;
+    if (!(await confirm(question, values, io))) {
+      throw new RefusedError('Not confirmed. Nothing was signed or sent.');
+    }
+    const pack = values.pack ?? join(runDir, 'pack');
+    code = await execute(runDir, pack, (options) => resume(rpc, options), signers);
+  } else {
+    if (values.rebroadcast) throw new InputError('--rebroadcast only applies with --resume.');
+    if (values.pack !== undefined && files.length > 1) {
+      throw new InputError('--pack takes one scenario file.');
+    }
+    const signers = signersFrom(values);
+    const suites = loadSuites(files, values, io, signers);
+    const rpc = endpoint(values, io);
+    for (const suite of suites) {
+      const addresses = new Set<string>(Object.values(suite.accounts));
+      const open = unfinishedRuns(runsDir, addresses);
+      if (open.length > 0) {
+        throw new RefusedError(
+          `An earlier run has a transaction whose fate is unknown: ${open.join(', ')}. Resume it (wontpay prove --resume) or delete it.`,
+        );
+      }
+      const runId = newRunId();
+      const runDir = join(runsDir, runId);
+      const start = (options: RunOptions) =>
+        prove(rpc, suite, {
+          ...options,
+          runId,
+          ...selfTestPayer(values),
+          ...(values['allow-charged'] ? { allowCharged: true } : {}),
+          ...(values.committer === undefined ? {} : { committer: values.committer }),
+          confirm: async (summary) => {
+            say(renderPlan(summary, limit.maxSpend, color));
+            const question = `Type yes to send ${summary.plan.steps.length + 1} transactions: `;
+            const answer = await confirm(question, values, io);
+            say('\n');
+            return answer;
+          },
+        });
+      code = await execute(runDir, values.pack ?? join(runDir, 'pack'), start, signers);
+      if (code !== EXIT.ok) break;
+    }
+  }
+  if (values.json) io.out(toJson({ schemaVersion: 1, command: 'prove', runs: results }));
+  return code;
+}
+
+async function runVerify(args: string[], values: Values, io: Io): Promise<number> {
+  const [dir, ...extra] = args;
+  if (dir === undefined || extra.length > 0) {
+    throw new InputError('Usage: wontpay verify <packDir>');
+  }
+  const files = readPack(dir);
+  const report = await verify(endpoint(values, io), files);
+  io.out(
+    values.json
+      ? toJson({ schemaVersion: 1, command: 'verify', ...report })
+      : renderVerify(report, io.color && !values['no-color']),
+  );
+  const verdict = verdictOf(report);
+  return verdict === 'ok' ? EXIT.ok : verdict === 'incomplete' ? EXIT.cannotJudge : EXIT.failed;
+}
+
+async function runKey(args: string[], values: Values, io: Io): Promise<number> {
+  if (args.length !== 1 || args[0] !== 'new') throw new InputError('Usage: wontpay key new');
+  const [path = '.env', ...more] = values['key-file'] ?? [];
+  if (more.length > 0) throw new InputError('key new writes one file.');
+  const name = values.name ?? DEFAULT_KEY_NAME;
+  const address = createKeyFile(path, name);
+  io.out(
+    values.json
+      ? toJson({ schemaVersion: 1, command: 'key new', address, envFile: path, variable: name })
+      : `Address  ${address}\nKey      written to ${path} as ${name} (mode 600), not printed\nThe account does not exist on chain until it receives something.\n`,
+  );
+  return EXIT.ok;
+}
+
+const COMMANDS = {
+  explain: runExplain,
+  check: runCheck,
+  snapshot: runSnapshot,
+  prove: runProve,
+  verify: runVerify,
+  key: runKey,
+};
 
 export async function run(argv: string[], io: Io): Promise<number> {
   const json = argv.includes('--json');
@@ -215,12 +473,14 @@ export async function run(argv: string[], io: Io): Promise<number> {
     if (!Object.hasOwn(COMMANDS, command)) {
       throw new InputError(`Unknown command "${command}". See --help.`);
     }
-    for (const flag of ['payer', 'account', 'block', 'out'] as const) {
-      if (values[flag] !== undefined && !FLAGS_FOR[command]?.includes(flag)) {
+    const name = command as keyof typeof COMMANDS;
+    const allowed: readonly string[] = FLAGS_FOR[name];
+    for (const flag of Object.keys(values)) {
+      if (!GLOBAL_FLAGS.has(flag) && !allowed.includes(flag)) {
         throw new InputError(`--${flag} does not apply to ${command}.`);
       }
     }
-    return await COMMANDS[command as keyof typeof COMMANDS](args, values, io);
+    return await COMMANDS[name](args, values, io);
   } catch (error) {
     if (!(error instanceof WontpayError)) throw error;
     if (json) {

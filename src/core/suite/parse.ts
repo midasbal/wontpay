@@ -33,6 +33,9 @@ type Fields = Map<string, Node | null>;
 
 class Reader {
   readonly problems: string[] = [];
+  /** Set once the accounts are read, for `{name}` inside bytes. */
+  accounts: Record<string, Address> = {};
+  declared: ReadonlySet<string> = new Set();
   private readonly source: string;
   private readonly lines: LineCounter;
 
@@ -89,9 +92,24 @@ class Reader {
       : this.fail(node, `${what} must be a 20-byte address`);
   }
 
+  /** Hex bytes, in which `{name}` stands for the 20 bytes of that account's address. */
   bytes(node: Node | null | undefined, what: string): Hex {
-    const text = this.text(node, what);
-    if (text === undefined) return '0x';
+    const written = this.text(node, what);
+    if (written === undefined) return '0x';
+    let missing = false;
+    const text = written.replace(/\{([^{}]*)\}/g, (_all, name: string) => {
+      const account = this.accounts[name];
+      if (account !== undefined) return account.slice(2).toLowerCase();
+      missing = true;
+      this.fail(
+        node,
+        this.declared.has(name)
+          ? `${what}: account "${name}" has no address: pass --account ${name}=0x... or set WONTPAY_ACCOUNT_${name.toUpperCase()}`
+          : `${what}: "{${name}}" is not an account of this file`,
+      );
+      return '';
+    });
+    if (missing) return '0x';
     if (isHex(text) && text.length % 2 === 0) return text;
     this.fail(node, `${what} must be 0x followed by whole bytes`);
     return '0x';
@@ -581,6 +599,15 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
   const chainNode = top.get('chainId');
   const chainId = reader.amount(chainNode, 'chainId') ?? ATLANTIC.chainId;
 
+  const given = options.accounts ?? {};
+  const { accounts, declared } = readAccounts(
+    reader,
+    need('accounts'),
+    typeof given === 'function' ? given : (name) => given[name],
+  );
+  reader.accounts = accounts;
+  reader.declared = declared;
+
   const sponsorNode = need('sponsor');
   const sponsorFields = sponsorNode
     ? reader.map(sponsorNode, 'sponsor', ['address', 'usesNonce', 'policy', 'borrow'])
@@ -598,11 +625,23 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
   if (sponsorNode && !policyNode && !addressNode) {
     reader.fail(sponsorNode, 'sponsor needs "address" or "policy"');
   }
+  const deployed = () => {
+    const name = reader.text(addressNode, 'sponsor.address');
+    if (name === undefined || !declared.has(name)) {
+      return reader.address(addressNode, 'sponsor.address (an address or an account name)');
+    }
+    return (
+      accounts[name] ??
+      reader.fail(
+        addressNode,
+        `account "${name}" has no address: pass --account ${name}=0x... or set WONTPAY_ACCOUNT_${name.toUpperCase()}`,
+      )
+    );
+  };
   const sponsor =
     (policyNode
       ? (reader.address(borrowNode, 'sponsor.borrow') ?? getAddress(ATLANTIC.faucetSponsor))
-      : reader.address(addressNode, 'sponsor.address')) ??
-    '0x0000000000000000000000000000000000000000';
+      : deployed()) ?? '0x0000000000000000000000000000000000000000';
   const usesNonce =
     reader.oneOf(sponsorFields.get('usesNonce'), 'sponsor.usesNonce', ['true', 'false']) === 'true';
 
@@ -617,12 +656,6 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
 
   const quotaNode = top.get('quota');
   const quota = quotaNode ? readQuota(reader, quotaNode, sponsor) : null;
-  const given = options.accounts ?? {};
-  const { accounts, declared } = readAccounts(
-    reader,
-    need('accounts'),
-    typeof given === 'function' ? given : (name) => given[name],
-  );
 
   const watchNode = top.get('watch');
   if (watchNode && quotaNode === undefined) {

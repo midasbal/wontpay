@@ -66,6 +66,8 @@ chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
    for `yes` (or takes `--yes`). Only chain 688689 is accepted.
 4. **Commitment.** One account sends itself a plain transaction whose data is the hash of the plan
    (every request with its expectation and prediction) and of the state at the block it was made.
+   The sender is the first one able to, or `--committer <account>`: any account of the file with a
+   key, also one that takes part in no step, so a tested account pays only for its own requests.
 5. One step at a time: ask the node again, sign, store the signed transaction, broadcast, wait,
    work out from the chain who paid, compare with the committed prediction. The first mismatch
    stops the run. With `watch`, asking again includes what the step would do to every watched

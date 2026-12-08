@@ -51,6 +51,10 @@ steps:                         # in the order you would send them
 ```
 
 - Amounts are wei, `<n> gwei` or `<n> PHRS`. `base` is accepted for the two fee fields.
+- `sponsor.address` is an address, or the name of an account, so that it can be supplied at run time.
+- In `data` and `payerData` (also under `willPay`), `{name}` stands for the 20 bytes of that
+  account's address, whether it is in the file or supplied. Padding is written out: an ABI encoded
+  address is `"0x000000000000000000000000{user}"`. Quote the value inside `{ ... }`.
 - `refused` means included after `willPay` said no: **the sender pays**. `rejected` means never
   included: nobody pays.
 - `reserved` means the quota falls by exactly `gas x maxFeePerGas`. A policy that reserves at the

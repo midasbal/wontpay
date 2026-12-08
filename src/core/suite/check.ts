@@ -110,6 +110,8 @@ export interface CheckOptions {
   block?: bigint;
   /** The compiled contract of `sponsor.policy`. */
   policy?: PolicyArtifact;
+  /** Names of accounts to read besides the ones that take part in a step. */
+  alsoRead?: readonly string[];
 }
 
 export const OVERLAY_LABEL =
@@ -178,7 +180,7 @@ export async function prepare(rpc: Rpc, suite: Suite, options: CheckOptions = {}
   const involved = suite.steps.flatMap((step) =>
     step.willPay ? [step.from, step.willPay.sender] : [step.from],
   );
-  for (const name of new Set(involved)) {
+  for (const name of new Set([...involved, ...(options.alsoRead ?? [])])) {
     const address = suite.accounts[name];
     if (!address) throw new CannotJudgeError(`Account "${name}" has no address.`);
     states[name] = await readAccount(rpc, address, at);

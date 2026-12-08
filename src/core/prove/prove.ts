@@ -199,8 +199,11 @@ export async function prove(rpc: Rpc, suite: Suite, options: ProveOptions): Prom
 
   // The predictions and the snapshot are read at the same block.
   const reads = memoRpc(rpc);
+  const { committer: named, selfTestPayer } = options;
   const report = await check(reads, suite, {
-    ...(options.selfTestPayer === undefined ? {} : { selfTestPayer: options.selfTestPayer }),
+    ...(selfTestPayer === undefined ? {} : { selfTestPayer }),
+    // The committer need not take part in any step.
+    ...(named !== undefined && suite.accounts[named] !== undefined ? { alsoRead: [named] } : {}),
   });
   requireSendable(report, options);
   const before = toPlain<PlainSnapshot>(

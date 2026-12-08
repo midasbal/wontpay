@@ -82,3 +82,24 @@ test('syntax errors, missing keys and missing addresses are reported', () => {
   const two = problems(file.replace('gas: 50000', 'gas: x').replace('to: b', 'to: y'));
   assert.equal(two.split('\n').length, 2);
 });
+
+test('the sponsor and parts of data and payerData can be accounts supplied at run time', () => {
+  const slotted = file
+    .replace('address: 0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356', 'address: s')
+    .replace('accounts:\n', 'accounts:\n  s:\n')
+    .replace(
+      'to: b\n',
+      'to: b\n    payerData: 0x000000000000000000000000{a}\n    data: "0xaabbccdd{b}"\n',
+    );
+  const sponsor = '0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356';
+  const suite = parseSuite(slotted, { accounts: { ...given, s: sponsor } });
+  assert.equal(suite.sponsor.address, sponsor);
+  assert.equal(suite.steps[0]?.payerData, `0x${'0'.repeat(24)}${given.a.slice(2)}`);
+  assert.equal(suite.steps[0]?.data, `0xaabbccdd${'11'.repeat(20)}`);
+
+  assert.match(problems(slotted), /account "s" has no address: pass --account s=0x/);
+  const unnamed = slotted.replace('{b}', '{z}');
+  assert.match(problems(unnamed, { ...given, s: sponsor }), /"\{z\}" is not an account/);
+  const empty = slotted.replace('accounts:\n', 'accounts:\n  c:\n').replace('{b}', '{c}');
+  assert.match(problems(empty, { ...given, s: sponsor }), /account "c" has no address/);
+});

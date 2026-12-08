@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { constructedChain } from '../helpers/chain.ts';
-import { FUNDED, KEYS, USER, workspace } from '../helpers/run.ts';
+import { FUNDED, KEYS, STRANGER, USER, workspace } from '../helpers/run.ts';
 
 const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -192,4 +192,21 @@ test('an account with a key takes the address of the key, whatever the file says
   const ran = await cli(prove, constructedChain(FUNDED).rpc, 'yes');
   assert.equal(ran.code, 0, ran.out + ran.err);
   assert.equal(json(join(pack, 'plan.json')).accounts.user, USER);
+});
+
+test('the commitment can come from an account that takes part in no step', async (t) => {
+  const { prove, scenario, pack, cli } = workspace(t);
+  const text = readFileSync(scenario, 'utf8');
+  // The stranger's step is the only one of theirs; without it the stranger only commits.
+  writeFileSync(scenario, text.replace(/ {2}- \{ name: nobody.*\n/, ''));
+  const chain = constructedChain({ ...FUNDED, [STRANGER]: { balance: 10n ** 9n, quota: 0n } });
+  const ran = await cli([...prove, '--committer', 'stranger'], chain.rpc, 'yes');
+  assert.equal(ran.code, 0, ran.out + ran.err);
+  const plan = json(join(pack, 'plan.json'));
+  assert.equal(plan.committer, STRANGER);
+  assert.deepEqual(
+    plan.steps.map((step: { sender: string }) => step.sender),
+    [USER, USER],
+  );
+  assert.equal((await cli(['verify', pack], chain.rpc)).code, 0);
 });

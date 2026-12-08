@@ -140,6 +140,26 @@ for (const where of ['lost-before', 'lost-after'] as const) {
   });
 }
 
+test('stored bytes are sent again only on a second yes, or with --yes', async (t) => {
+  const { prove, runsDir, keys, pack, cli } = workspace(t);
+  let sends = 0;
+  const chain = constructedChain(FUNDED, {
+    onSend: () => (++sends === 3 ? 'lost-before' : undefined),
+  });
+  await assert.rejects(cli([...prove, '--yes'], chain.rpc), /constructed interruption/);
+  const resume = ['prove', '--resume', runOf(runsDir), ...keys, '--pack', pack, '--rebroadcast'];
+
+  const declined = await cli(resume, chain.rpc, ['yes', 'no']);
+  assert.equal(declined.code, 5, declined.out + declined.err);
+  assert.match(declined.out, /\(step 2, signed earlier\).*Send those stored bytes now/);
+  assert.match(declined.out, /step 2: not confirmed, so the stored bytes of 0x\w+ were not sent/);
+  assert.equal(chain.sent.length, 2);
+
+  const agreed = await cli(resume, chain.rpc, ['yes', 'yes']);
+  assert.equal(agreed.code, 0, agreed.out + agreed.err);
+  assert.equal(chain.sent.length, 4);
+});
+
 test('a mismatch stops the run and is kept in the pack', async (t) => {
   const { prove, pack, cli } = workspace(t);
   const chain = constructedChain(FUNDED, {

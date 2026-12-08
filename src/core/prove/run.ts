@@ -86,6 +86,23 @@ async function pendingNonce(rpc: Rpc, address: string): Promise<bigint> {
 const signedElsewhere = (txHash: Hex) =>
   `${txHash} was signed earlier and the chain does not have it. Nothing new is signed for it. To send the stored bytes again, resume with --rebroadcast.`;
 
+/** Sends stored bytes again, if whoever runs this agrees. Returns why not, or null. */
+async function resend(
+  rpc: Rpc,
+  state: LedgerState,
+  entry: { txHash: Hex; raw: Hex; send: Send | null },
+  what: string,
+  options: RunOptions,
+): Promise<Stop | null> {
+  const agreed = await options.confirmRebroadcast?.({ what, txHash: entry.txHash });
+  if (agreed === false) {
+    return refused(`${what}: not confirmed, so the stored bytes of ${entry.txHash} were not sent.`);
+  }
+  entry.send = await broadcast(rpc, entry.raw, entry.txHash);
+  options.ledger.save(state);
+  return null;
+}
+
 /** Returns why it stopped, or null when the commitment is on chain. */
 async function commit(rpc: Rpc, state: LedgerState, options: RunOptions): Promise<Stop | null> {
   const reverted = (status: number) => (status === 1 ? null : refused('the commitment reverted'));
@@ -125,8 +142,8 @@ async function commit(rpc: Rpc, state: LedgerState, options: RunOptions): Promis
     options.ledger.save(state);
   } else if (!(await known(rpc, entry.txHash))) {
     if (options.rebroadcast) {
-      entry.send = await broadcast(rpc, entry.raw, entry.txHash);
-      options.ledger.save(state);
+      const stopped = await resend(rpc, state, entry, 'the commitment', options);
+      if (stopped) return stopped;
     } else if (entry.send?.accepted !== false) {
       return pending(signedElsewhere(entry.txHash));
     }
@@ -308,8 +325,8 @@ export async function continueRun(
       entry = signed;
     } else if (!(await known(rpc, entry.txHash))) {
       if (options.rebroadcast) {
-        entry.send = await broadcast(rpc, entry.raw, entry.txHash);
-        options.ledger.save(state);
+        const stopped = await resend(rpc, state, entry, `step ${step.index}`, options);
+        if (stopped) return stopped;
       } else if (entry.send?.accepted !== false) {
         return pending(`step ${step.index}: ${signedElsewhere(entry.txHash)}`);
       }

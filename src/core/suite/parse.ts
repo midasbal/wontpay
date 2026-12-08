@@ -1,11 +1,12 @@
 /** Scenario files (docs/SCENARIOS.md). Every problem is reported with its line and column. */
-import { type Address, getAddress, type Hex, isHex, parseAbiItem } from 'viem';
+import { type Address, getAddress, type Hex, isHex } from 'viem';
 import { isMap, isScalar, isSeq, LineCounter, type Node, parseDocument } from 'yaml';
 import { ATLANTIC } from '../chain.ts';
 import { InputError } from '../errors.ts';
 import type { Outcome, Payer } from '../outcome/types.ts';
 import type { ArgValue, PolicySpec } from '../setup/types.ts';
 import { parseAmount } from './amount.ts';
+import { quotaView } from './quota.ts';
 import type {
   ClaimedRequest,
   Fee,
@@ -125,33 +126,20 @@ function readQuota(reader: Reader, node: Node, sponsor: Address): QuotaView | nu
   const viewNode = reader.require(fields, 'view', node, 'quota');
   const view = reader.text(viewNode, 'quota.view');
   if (view === undefined) return null;
-  const bad = () => {
+  const wanted = reader.text(fields.get('field'), 'quota.field');
+  const read = quotaView(view, wanted, sponsor);
+  if (read === 'shape') {
     reader.fail(
       viewNode,
       'quota.view must look like "name(address) returns (uint256 remaining, ...)"',
     );
     return null;
-  };
-  const match = /^(\w+)\(address(?: \w+)?\) returns \(([^()]+)\)$/.exec(view.trim());
-  if (!match) return bad();
-  const outputs = String(match[2])
-    .split(',')
-    .map((part) => part.trim().split(/\s+/));
-  if (!outputs.every(([type]) => /^uint(\d+)?$/.test(String(type)))) return bad();
-
-  const wanted = reader.text(fields.get('field'), 'quota.field');
-  const field = wanted === undefined ? 0 : outputs.findIndex(([, name]) => name === wanted);
-  if (field < 0) {
+  }
+  if (read === 'field') {
     reader.fail(fields.get('field'), `quota.view returns nothing named "${wanted}"`);
     return null;
   }
-  try {
-    const item = parseAbiItem(`function ${view.replace(' returns', ' view returns')}`);
-    const target = reader.address(fields.get('to'), 'quota.to') ?? sponsor;
-    return { target, abi: [item], functionName: String(match[1]), field, words: outputs.length };
-  } catch {
-    return bad();
-  }
+  return { ...read, target: reader.address(fields.get('to'), 'quota.to') ?? sponsor };
 }
 
 function readAccounts(

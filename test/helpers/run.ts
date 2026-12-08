@@ -41,7 +41,7 @@ export function workspace(t: TestContext) {
   const pack = join(dir, 'pack');
   const keys = ['--key-file', envFile, '--key', 'user=USER_KEY', '--key', 'stranger=STRANGER_KEY'];
 
-  async function cli(argv: string[], rpc?: Rpc, answer = '') {
+  async function cli(argv: string[], rpc?: Rpc, answer: string | string[] = '') {
     let out = '';
     let err = '';
     const code = await run(argv, {
@@ -53,7 +53,7 @@ export function workspace(t: TestContext) {
       },
       env: {},
       color: false,
-      ask: async () => answer,
+      ask: async () => (Array.isArray(answer) ? (answer.shift() ?? '') : answer),
       runsDir,
       sleep: async () => {},
       ...(rpc ? { rpc } : {}),

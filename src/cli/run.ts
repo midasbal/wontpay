@@ -100,7 +100,7 @@ prove
   --pack <dir>            where to put the evidence pack; default inside the run folder
   --yes                   do not ask before sending
   --resume <runDir>       continue a stored run; never signs a step twice
-  --rebroadcast           with --resume: send stored bytes the chain does not have
+  --rebroadcast           with --resume: send stored bytes the chain does not have; asks first
 
 key new
   --key-file <path>       new file to write, mode 600; default .env
@@ -429,7 +429,17 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
         signers,
         ledger,
         ...limit,
-        ...(values.rebroadcast ? { rebroadcast: true } : {}),
+        ...(values.rebroadcast
+          ? {
+              rebroadcast: true,
+              confirmRebroadcast: ({ what, txHash }) =>
+                confirm(
+                  `The chain does not have ${txHash} (${what}, signed earlier). It is not simulated again. Send those stored bytes now? Type yes: `,
+                  values,
+                  io,
+                ),
+            }
+          : {}),
         ...(io.sleep ? { sleep: io.sleep } : {}),
         report: (event) => say(renderEvent(event)),
       });

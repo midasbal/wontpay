@@ -112,6 +112,12 @@ can carry. A limit "up to 200,000" says nothing about the smallest gas your call
 Both pass `check` as written, at the block they were made and for as long as the answers hold. A
 limit that comes from a quota holds for that period and your remaining quota.
 
+**A generated file is a baseline, not a judgement.** Its expectations are what the policy did when it
+was probed, as in a snapshot test. A passing `check` means the policy still behaves that way, not
+that the behaviour is correct: a file written from a flawed policy passes while the flaw is there.
+Read every line, and change the expectations that should be otherwise before you rely on the file as
+a test.
+
 Where a watched account did move, the step says so (`expect.moves`), so that the file records what
 the policy does today. **To turn it into a test of what it should do, delete the `moves` entry** (and
 change `outcome` to `refused`): `check` then fails and names the account.

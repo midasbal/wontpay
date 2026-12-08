@@ -617,10 +617,14 @@ async function applyOrder(
   const run = (carry: boolean, steps: SequenceStep[]) =>
     runSequence(rpc, steps, { carry, gasPrice, rootBalance }, at);
 
-  const isolated = await run(
-    false,
-    runnable.map((a) => sequenceStep(a, 0n)),
-  );
+  // One step and no quota to read: the driver could add nothing, so it is not asked.
+  const idle = !suite.quota && runnable.length < 2;
+  const isolated = idle
+    ? { ran: [] }
+    : await run(
+        false,
+        runnable.map((a) => sequenceStep(a, 0n)),
+      );
   const sequential = suite.order === 'sequential';
   const carried = sequential && runnable.length > 1 ? await run(true, inOrder) : isolated;
   const results = (r: Awaited<ReturnType<typeof run>>): SequenceOutcome[] | null =>

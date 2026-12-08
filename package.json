@@ -30,6 +30,7 @@
     "contracts",
     "!contracts/test",
     "scenarios",
+    "examples",
     "docs",
     "evidence",
     "!dist/**/.tsbuildinfo*"

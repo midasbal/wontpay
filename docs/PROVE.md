@@ -69,7 +69,7 @@ chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
    stops the run. With `watch`, asking again includes what the step would do to every watched
    account but its sender: if one would change by anything other than what the plan commits to, or
    that cannot be established, the step is **not signed**, so the quota is still there. Bytes
-   already signed and sent again with `--rebroadcast` are not asked about again.
+   already signed and sent again with `--rebroadcast` are not simulated again.
 6. The evidence pack is written, also after a stop.
 
 A step predicted `rejected` is sent too: that is how the rejection is shown. It costs nothing if the
@@ -89,7 +89,8 @@ wontpay prove --resume .wontpay/runs/<run> --key user=WONTPAY_PRIVATE_KEY
 ```
 
 A step that was already signed is looked up by its hash. Nothing new is ever signed for it. If the
-chain does not have it, `--rebroadcast` sends the stored bytes again. While a run has a transaction
+chain does not have it, `--rebroadcast` sends the stored bytes again, after naming the transaction
+and asking once more (`--yes` answers both questions). The bytes are not simulated again first. While a run has a transaction
 of unknown fate, a new run for the same account is refused.
 
 ## The evidence pack (schema version 1)

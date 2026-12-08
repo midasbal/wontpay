@@ -73,6 +73,8 @@ export interface RunOptions {
   ledger: Ledger;
   /** Send stored bytes again when the chain does not have them. Never signs anything new. */
   rebroadcast?: boolean;
+  /** Asked before each such send; false stops the run with nothing sent. */
+  confirmRebroadcast?: (stored: { what: string; txHash: Hex }) => Promise<boolean>;
   /** Stop before a send that could take what the senders have paid in this run above this. */
   maxSpend?: bigint;
   report?: (event: ProveEvent) => void;

@@ -47,6 +47,12 @@ export { type Classification, classify } from './outcome/classify.ts';
 export type { BlockTx, Outcome, Payer } from './outcome/types.ts';
 export { checkVault, type VaultCheck } from './outcome/vault.ts';
 export {
+  type Preflight,
+  type PreflightOptions,
+  type PreflightRequest,
+  preflight,
+} from './preflight.ts';
+export {
   type Boundary,
   type FieldName,
   type ProbeLine,

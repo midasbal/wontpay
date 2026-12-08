@@ -25,6 +25,7 @@ test/fixtures/  recorded chain data
 test/helpers/   fixture loading and replay
 test/scenarios/ scenario files used only by tests
 scenarios/      bundled scenario files
+examples/       scripts to copy, importing the built package
 evidence/       evidence packs of real runs
 contracts/      the two drivers, the reference policy and its mutant
 scripts/        fixture recorder, driver compiler, demonstration, deployment comparison
@@ -72,7 +73,7 @@ Plain functions over an `Rpc` value, so a browser bundle keeps only what it impo
 are plain data. Chain quantities are `bigint`.
 
 ```ts
-import { createRpc, explain, parseSuite, check, probe, snapshot, prove, resume, verify } from 'wontpay';
+import { createRpc, explain, parseSuite, check, preflight, probe, snapshot, prove, resume, verify } from 'wontpay';
 
 const rpc = createRpc({ url });
 const story = await explain(rpc, txHash);
@@ -81,6 +82,7 @@ const report = await check(rpc, suite, { selfTestPayer, block });
 const before = await snapshot(rpc, suite);
 // For an undeployed policy, pass its compiled artifact: check(rpc, suite, { policy })
 // probe takes the file's text too, which the files it writes copy from: probe(rpc, text, suite)
+// One request, no file (docs/PREFLIGHT.md): preflight(rpc, { from, to, payer, gas })
 
 // Node only
 import { envSigners, fileLedger, loadPolicy, readPack, writePack } from 'wontpay/node';
@@ -208,6 +210,9 @@ is `undetermined`. A step that differs from its stand-alone answer is marked as 
    and run `check` on it. Fill the expectations from the answers and run `check` on the written file
    again, which asks nothing new. So a line of the report is a step of the file, judged by one code
    path.
+
+**preflight** (details in [PREFLIGHT.md](PREFLIGHT.md)): `check` on a one step scenario built in
+memory, its report reshaped. The ordering driver is not asked for a single step without a quota view.
 
 **prove** (details in [PROVE.md](PROVE.md))
 

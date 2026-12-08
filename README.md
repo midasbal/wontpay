@@ -41,6 +41,10 @@ See [docs/SCENARIOS.md](docs/SCENARIOS.md#a-policy-that-is-not-deployed),
 [docs/FIELD-ORDER.md](docs/FIELD-ORDER.md), [docs/IDENTITY.md](docs/IDENTITY.md) and the reference policy in
 [contracts](contracts/README.md).
 
+**From your own code.** `preflight` answers the same question for one request, and
+[examples/send-sponsored.ts](examples/send-sponsored.ts) sends only what the node predicts the
+sponsor will pay for. See [docs/PREFLIGHT.md](docs/PREFLIGHT.md).
+
 `prove` sends, with your own testnet key, after publishing on chain what it expects:
 
 ```

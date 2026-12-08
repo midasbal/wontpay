@@ -30,7 +30,13 @@ export interface PlanStep {
   maxFeePerGas: Dec;
   maxPriorityFeePerGas: Dec;
   nonce: Dec;
-  expect: { outcome: Outcome; payer: Payer | null; quota: Dec | null };
+  expect: {
+    outcome: Outcome;
+    payer: Payer | null;
+    quota: Dec | null;
+    /** Watched accounts expected to move, in wei. Present only if the step declares any. */
+    moves?: Record<string, Dec>;
+  };
   prediction: Prediction;
   /**
    * Present only for a direct call: an ordinary transaction to the sponsor whose `data` is a

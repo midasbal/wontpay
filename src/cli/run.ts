@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   type CheckReport,
@@ -11,6 +11,7 @@ import {
   type ProveResult,
   parseAmount,
   parseSuite,
+  probe,
   prove,
   RefusedError,
   type Rpc,
@@ -40,6 +41,7 @@ import {
 } from '../node/index.ts';
 import { renderExplanation } from './render.ts';
 import { renderCheck, renderSnapshot } from './render-check.ts';
+import { renderProbe, type Written } from './render-probe.ts';
 import { renderEvent, renderPlan, renderResult } from './render-prove.ts';
 import { renderVerify, verdictOf } from './render-verify.ts';
 
@@ -65,6 +67,8 @@ Usage
   wontpay explain <txHash>        what happened to a sponsored transaction, and who paid
   wontpay check <file>...         judge scenario steps against their expectations (sends nothing);
                                   the sponsor may be deployed, or a policy that is not yet
+  wontpay probe <file>            change one thing at a time in a request the file expects to be
+                                  approved, and find where each limit is (sends nothing)
   wontpay snapshot <file>...      record the starting state of the accounts and the sponsor
   wontpay prove <file>...         commit to the predictions on chain, send, and keep the evidence
   wontpay verify <packDir>        re-derive an evidence pack from the chain (no key)
@@ -76,14 +80,21 @@ Options
   --payer <address>       funded sponsor the endpoint self-test borrows; default FaucetSponsor
   --block <number>        check: at a past block
   --out <file>            snapshot: write the JSON document to a new file
+                          probe: write the lines as a new scenario file
   --json                  one JSON document on stdout
   --no-color              plain text
   --help, --version
+
+probe
+  --step <n>              which request of the file; default: the only one expected to succeed
+  --account third=0x..    the account that takes no part; default 0x2222..2222
 
 prove
   --key <name=VARIABLE>   which env variable holds the key of a scenario account; repeatable
   --key-file <path>       where those variables are; repeatable; default .env
   --allow-charged         send steps expected to be refused, whose sender pays
+  --allow-moves           send steps expected to move a watched account's quota
+  --step <n>              send only this step of the file; repeatable
   --max-spend <amount>    stop before the senders could pay more than this, e.g. "0.001 PHRS"
   --committer <name>      account that sends the commitment; default: the first able sender
   --pack <dir>            where to put the evidence pack; default inside the run folder
@@ -137,6 +148,8 @@ function parse(argv: string[]) {
         key: { type: 'string', multiple: true },
         'key-file': { type: 'string', multiple: true },
         'allow-charged': { type: 'boolean' },
+        'allow-moves': { type: 'boolean' },
+        step: { type: 'string', multiple: true },
         'max-spend': { type: 'string' },
         committer: { type: 'string' },
         pack: { type: 'string' },
@@ -161,12 +174,15 @@ const FLAGS_FOR = {
   explain: ['payer'],
   check: ['payer', 'account', 'block'],
   snapshot: ['account', 'out'],
+  probe: ['payer', 'account', 'step', 'out'],
   prove: [
     'payer',
     'account',
     'key',
     'key-file',
     'allow-charged',
+    'allow-moves',
+    'step',
     'max-spend',
     'committer',
     'pack',
@@ -205,6 +221,8 @@ function loadSuites(
   values: Values,
   io: Io,
   signers: Record<string, Signer> = {},
+  /** Names a command takes itself, whether or not a file declares them. */
+  taken: readonly string[] = [],
 ): Suite[] {
   if (files.length === 0) throw new InputError('Name at least one scenario file.');
   const flags = pairs(values.account, '--account must look like name=0x...');
@@ -217,7 +235,9 @@ function loadSuites(
     );
   };
   const suites = files.map((file) => parseSuite(readText(file), { source: file, accounts }));
-  const unused = [...flags.keys(), ...Object.keys(signers)].filter((name) => !declared.has(name));
+  const unused = [...flags.keys(), ...Object.keys(signers)].filter(
+    (name) => !declared.has(name) && !taken.includes(name),
+  );
   if (unused.length > 0) {
     throw new InputError(`No file declares an account named ${[...new Set(unused)].join(', ')}.`);
   }
@@ -276,6 +296,55 @@ async function runCheck(files: string[], values: Values, io: Io): Promise<number
   return reports.some((report) => report.undetermined > 0) ? EXIT.cannotJudge : EXIT.ok;
 }
 
+async function runProbe(files: string[], values: Values, io: Io): Promise<number> {
+  const [file, ...extra] = files;
+  if (file === undefined || extra.length > 0) {
+    throw new InputError('Usage: wontpay probe <file>');
+  }
+  const [step, ...more] = values.step ?? [];
+  if (more.length > 0) throw new InputError('probe takes one --step.');
+  const third = pairs(values.account, '--account must look like name=0x...').get('third');
+  if (third !== undefined && !/^0x[0-9a-fA-F]{40}$/.test(third)) {
+    throw new InputError('--account third= must be an address.');
+  }
+  const out = values.out;
+  const claimOut = out === undefined ? undefined : `${out.replace(/\.ya?ml$/, '')}.claim.yaml`;
+  // Said before anything is asked of the network.
+  for (const path of [out, claimOut]) {
+    if (path !== undefined && existsSync(path)) {
+      throw new InputError(`${path} already exists and is not overwritten.`);
+    }
+  }
+  const [suite] = loadSuites([file], values, io, {}, ['third']) as [Suite];
+  const spec = suite.policy;
+  const policy = spec ? loadPolicy(spec, suite.source) : undefined;
+  const named = spec ? (spec.source ?? spec.artifact) : null;
+  const rpc = endpoint(values, io);
+  const report = await probe(rpc, readText(file), suite, {
+    ...selfTestPayer(values),
+    ...(step === undefined ? {} : { step: stepNumber(step, suite) }),
+    ...(third === undefined ? {} : { third: third as `0x${string}` }),
+    ...(policy ? { policy } : {}),
+    // The written file names the policy from where it lives.
+    ...(named !== null && out !== undefined
+      ? { policyPath: relative(dirname(resolve(out)), resolve(dirname(resolve(file)), named)) }
+      : {}),
+  });
+  let written: Written | null = null;
+  if (out !== undefined && report.scenario !== null) {
+    writeNewFile(out, report.scenario);
+    const claim = report.claimScenario === null ? null : (claimOut as string);
+    if (claim !== null) writeNewFile(claim, report.claimScenario as string);
+    written = { scenario: out, claim };
+  }
+  io.out(
+    values.json
+      ? toJson({ schemaVersion: 1, command: 'probe', endpointHost: rpc.host, report })
+      : renderProbe(report, written, io.color && !values['no-color']),
+  );
+  return report.concluded ? EXIT.ok : EXIT.cannotJudge;
+}
+
 async function runSnapshot(files: string[], values: Values, io: Io): Promise<number> {
   const suites = loadSuites(files, values, io);
   const rpc = endpoint(values, io);
@@ -324,6 +393,21 @@ const exitFor = (result: ProveResult): number =>
         result.stopped.kind
       ];
 
+/** The steps named by --step, in the order of the file, as a run of their own. */
+function chosenSteps(suite: Suite, given: string[] | undefined): Suite {
+  if (given === undefined) return suite;
+  const wanted = new Set(given.map((text) => stepNumber(text, suite)));
+  const steps = suite.steps.filter((_, i) => wanted.has(i + 1));
+  // Sent one after another, whatever the file says about judging them.
+  return { ...suite, order: 'sequential', steps };
+}
+
+function stepNumber(text: string, suite: Suite): number {
+  const n = /^\d+$/.test(text) ? Number(text) : 0;
+  if (n >= 1 && n <= suite.steps.length) return n;
+  throw new InputError(`--step must be 1 to ${suite.steps.length} for ${suite.source}.`);
+}
+
 async function runProve(files: string[], values: Values, io: Io): Promise<number> {
   if (values.json && !values.yes) throw new InputError('--json needs --yes: it cannot ask.');
   const color = io.color && !values['no-color'];
@@ -367,7 +451,14 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
 
   let code: number = EXIT.ok;
   if (values.resume !== undefined) {
-    const given = ['account', 'allow-charged', 'committer', 'payer'] as const;
+    const given = [
+      'account',
+      'allow-charged',
+      'allow-moves',
+      'step',
+      'committer',
+      'payer',
+    ] as const;
     if (files.length > 0 || given.some((flag) => values[flag] !== undefined)) {
       throw new InputError('--resume takes the run as stored: no files and no plan options.');
     }
@@ -387,8 +478,11 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
     if (values.pack !== undefined && files.length > 1) {
       throw new InputError('--pack takes one scenario file.');
     }
+    if (values.step !== undefined && files.length > 1) {
+      throw new InputError('--step takes one scenario file.');
+    }
     const signers = signersFrom(values);
-    const suites = loadSuites(files, values, io, signers);
+    const suites = loadSuites(files, values, io, signers).map((s) => chosenSteps(s, values.step));
     const rpc = endpoint(values, io);
     for (const suite of suites) {
       const addresses = new Set<string>(Object.values(suite.accounts));
@@ -406,6 +500,7 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
           runId,
           ...selfTestPayer(values),
           ...(values['allow-charged'] ? { allowCharged: true } : {}),
+          ...(values['allow-moves'] ? { allowMoves: true } : {}),
           ...(values.committer === undefined ? {} : { committer: values.committer }),
           confirm: async (summary) => {
             say(renderPlan(summary, limit.maxSpend, color));
@@ -456,6 +551,7 @@ async function runKey(args: string[], values: Values, io: Io): Promise<number> {
 const COMMANDS = {
   explain: runExplain,
   check: runCheck,
+  probe: runProbe,
   snapshot: runSnapshot,
   prove: runProve,
   verify: runVerify,

@@ -316,6 +316,8 @@ test('a direct call on an undeployed policy is asked as the caller, and checked 
       maxFeePerGas: 'base',
       maxPriorityFeePerGas: 0n,
       nonce: null,
+      chainId: null,
+      calls: null,
       returns: false,
       events: null,
     },

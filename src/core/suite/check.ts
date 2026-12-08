@@ -151,11 +151,8 @@ const payerOf = (outcome: Outcome, self: boolean): Payer => {
 const included = (outcome: Outcome) => outcome !== 'rejected';
 const mayHaveWritten = (outcome: Outcome) => outcome !== 'rejected' && outcome !== 'refused';
 
-export async function check(
-  rpc: Rpc,
-  suite: Suite,
-  options: CheckOptions = {},
-): Promise<CheckReport> {
+/** The endpoint tested, the block pinned, the accounts read and any overlay laid. */
+export async function prepare(rpc: Rpc, suite: Suite, options: CheckOptions = {}) {
   if (suite.policy && !options.policy) {
     throw new InputError(`${suite.source}: the compiled contract of sponsor.policy is needed.`);
   }
@@ -221,6 +218,17 @@ export async function check(
     accounts[name] = { ...state, quota };
   }
 
+  return { selfTest, block, at, sponsor, accounts, vault, setup, sim };
+}
+
+export async function check(
+  rpc: Rpc,
+  suite: Suite,
+  options: CheckOptions = {},
+): Promise<CheckReport> {
+  const stage = await prepare(rpc, suite, options);
+  const { selfTest, block, at, sponsor, accounts, vault, setup, sim } = stage;
+
   const alone: Alone[] = [];
   for (const [i, step] of suite.steps.entries()) {
     const account = accounts[step.from] as AccountState;
@@ -279,13 +287,13 @@ function requestOf(
   // A sponsored send describes itself; a direct call carries whatever the step claims.
   const claim = step.willPay;
   const context: PaymentContext = {
-    chainId: suite.chainId,
+    chainId: claim?.chainId ?? suite.chainId,
     sender: claim ? claimed.address : account.address,
     nonce: claim ? (claim.nonce ?? claimed.nonce) : account.nonce,
     gasLimit: claim ? claim.gas : step.gas,
     maxFeePerGas: claim ? resolve(claim.maxFeePerGas) : maxFeePerGas,
     maxPriorityFeePerGas: claim ? resolve(claim.maxPriorityFeePerGas) : maxPriorityFeePerGas,
-    calls: [{ to: step.to, value: step.value, data: step.data }],
+    calls: claim?.calls ?? [{ to: step.to, value: step.value, data: step.data }],
     payerData: step.payerData,
   };
   return { request, context, effectivePrice, maxFeePerGas, maxPriorityFeePerGas };
@@ -504,6 +512,68 @@ async function judgeDirectCall(
   };
 }
 
+function driverStep(
+  suite: Suite,
+  a: Alone,
+  held: readonly { address: Address }[],
+  nonceOffset: bigint,
+): SequenceStep {
+  // The quota read is that of the request's sender, who a direct call may only claim to be.
+  const own = a.context.sender === a.request.from;
+  return {
+    request: a.request,
+    context: own ? { ...a.context, nonce: a.context.nonce + nonceOffset } : a.context,
+    quota: !suite.quota
+      ? null
+      : suite.watch.length === 0
+        ? { target: suite.quota.target, data: quotaCalldata(suite.quota, a.context.sender) }
+        : // The driver reads one view per step: the claimed sender's quota first, then the
+          // watched ones, batched.
+          quotaBatch(suite.quota, [a.context.sender, ...held.map((w) => w.address)]),
+    ...(suite.watch.length === 0 ? {} : { extraGas: 40_000n * BigInt(suite.watch.length + 1) }),
+    ...(a.step.willPay ? { direct: true } : {}),
+  };
+}
+
+export interface Prediction {
+  name: string;
+  /** Wei the step would change the account's quota by; null where that cannot be established. */
+  change: bigint | null;
+}
+
+/**
+ * What the given accounts' quotas would do if this one step were sent now. Used before signing, so
+ * that a step which would move a bystander is never sent.
+ */
+export async function predictMoves(
+  rpc: Rpc,
+  suite: Suite,
+  judged: Alone,
+  held: readonly { name: string; address: Address }[],
+  balance: bigint,
+  at: Hex,
+): Promise<Prediction[]> {
+  const unknown = held.map(({ name }) => ({ name, change: null }));
+  const view = suite.quota;
+  if (!view) return unknown;
+  const ran = await runSequence(
+    rpc,
+    [driverStep(suite, judged, held, 0n)],
+    { carry: false, gasPrice: judged.effectivePrice, rootBalance: balance },
+    at,
+  );
+  const result = 'ran' in ran ? ran.ran[0] : undefined;
+  // A driver that does not answer like the node says nothing about what would move.
+  if (!result || result.outcome !== judged.outcome) return unknown;
+  const before = decodeBatch(view, result.quotaBefore, held.length + 1);
+  const after = decodeBatch(view, result.quotaAfter, held.length + 1);
+  return held.map(({ name }, i) => {
+    const was = before[i + 1] ?? null;
+    const is = after[i + 1] ?? null;
+    return { name, change: was === null || is === null ? null : is - was };
+  });
+}
+
 async function applyOrder(
   rpc: Rpc,
   suite: Suite,
@@ -534,23 +604,8 @@ async function applyOrder(
     );
 
   const earlierSends = new Map<Address, bigint>();
-  const sequenceStep = (a: Alone, nonceOffset: bigint): SequenceStep => {
-    // The quota watched is that of the request's sender, who a direct call may only claim to be.
-    const own = a.context.sender === a.request.from;
-    return {
-      request: a.request,
-      context: own ? { ...a.context, nonce: a.context.nonce + nonceOffset } : a.context,
-      quota: !suite.quota
-        ? null
-        : watched.length === 0
-          ? { target: suite.quota.target, data: quotaCalldata(suite.quota, a.context.sender) }
-          : // The driver reads one view per step: the claimed sender's quota first, then the
-            // watched ones, batched.
-            quotaBatch(suite.quota, [a.context.sender, ...guarded(a).map((w) => w.address)]),
-      ...(watched.length === 0 ? {} : { extraGas: 40_000n * BigInt(watched.length + 1) }),
-      ...(a.step.willPay ? { direct: true } : {}),
-    };
-  };
+  const sequenceStep = (a: Alone, nonceOffset: bigint) =>
+    driverStep(suite, a, guarded(a), nonceOffset);
   const inOrder = runnable.map((a) => {
     const offset = earlierSends.get(a.request.from) ?? 0n;
     earlierSends.set(a.request.from, offset + 1n);
@@ -789,11 +844,12 @@ function compare(
       got === null,
     );
   }
+  const words = (change: bigint) => (change === 0n ? 'unchanged' : `a change of ${change} wei`);
   for (const { name, change } of got.watched ?? []) {
     differ(
       `quota of watched account ${name}`,
-      'unchanged',
-      change === null ? 'unreadable' : change === 0n ? 'unchanged' : `a change of ${change} wei`,
+      words(step.expect.moves?.[name] ?? 0n),
+      change === null ? 'unreadable' : words(change),
       change === null,
     );
   }

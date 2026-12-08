@@ -95,7 +95,9 @@ function details(step: StepReport, index: number, shared: Set<string>, baseFee: 
         ? `${name} unreadable`
         : change === 0n
           ? `${name} unmoved`
-          : `${name} MOVED by ${signed(change)}`,
+          : change === step.expect.moves?.[name]
+            ? `${name} moved by ${signed(change)}, as the file expects`
+            : `${name} MOVED by ${signed(change)}`,
     );
     add(`watched: ${text.join(', ') || 'none to hold on this step'}`);
   }

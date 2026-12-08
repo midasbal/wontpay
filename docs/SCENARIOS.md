@@ -57,7 +57,10 @@ steps:                         # in the order you would send them
   effective price reserves less when `maxFeePerGas` is above the base fee; give the number then.
 - An unknown key is an error. Every problem is reported as `file:line:column: message`.
 - `order: independent` (top level, default `sequential`) judges every step from the same starting
-  state, like separate tests. `prove` does not accept such a file.
+  state, like separate tests. `prove` does not accept such a file as a whole; `prove --step <n>`
+  (repeatable) sends chosen steps of any file, in the file's order, each predicted after the one
+  before it.
+- [`probe`](PROBE.md) writes such a file from one approved request.
 
 ## Watching other accounts
 
@@ -68,6 +71,15 @@ view, so a sponsor with no readable quota cannot be watched.
 A listed account must not move on any step it is not the sender of. In a direct call the claimed
 account is left to `expect.quota` when the step has one, and held by `watch` when it has none, so a
 watched account is never unguarded.
+
+A step may state that a watched bystander **does** move, and by how much, to record what a policy
+does today:
+
+```yaml
+    expect: { outcome: success, payer: sponsor, moves: { user: "-0.00015 PHRS" } }
+```
+
+Any other change, including none, then fails. `prove` sends such a step only with `--allow-moves`.
 
 | Command | What is compared | If a watched quota moved |
 |---|---|---|
@@ -80,7 +92,9 @@ On chain the comparison is between two blocks:
   undone within the block does not show;
 - for a rejected step the two blocks span the whole wait, so anything in that window counts;
 - a quota that resets by time, if it resets between the two blocks, shows as a change;
-- before signing a step `prove` asks the node about that step again, not about the watched accounts.
+- before signing a step `prove` also simulates what it would do to the watched accounts, and does
+  not sign if one would move, or if that cannot be established. State can still change between that
+  and the inclusion.
 
 Examples: [faucet-direct-calls.yaml](../scenarios/faucet-direct-calls.yaml) and
 [shared-quota.yaml](../scenarios/reference-policy/shared-quota.yaml), whose last step is a stranger
@@ -105,6 +119,9 @@ always tell the difference, so a call can spend a quota. A step with `willPay` d
       gas: 200_000             # claimed gas limit, what a policy reserves on; default: the step's
       maxFeePerGas: base       # claimed; default: the step's
       maxPriorityFeePerGas: 0
+      # chainId: 1             # claimed; default: this chain
+      # nonce: 7               # claimed; default: the claimed account's own
+      # calls: []              # claimed list of {to, value, data}, instead of to, value, data
     expect:
       outcome: success         # of the transaction: success, app-revert, rejected, undetermined
       payer: sender            # sender, nobody
@@ -113,8 +130,9 @@ always tell the difference, so a call can spend a quota. A step with `willPay` d
       events: 0                # logs the sponsor emits. Checked on chain only
 ```
 
-The claimed nonce is the claimed account's own. `reserved` means the claimed gas times the claimed
-fee.
+The node always passes its own chain ID, the sender's nonce and exactly one call to `willPay` in a
+sponsored transaction; a direct call can claim anything. `reserved` means the claimed gas times the
+claimed fee.
 
 Bundled examples: [faucet-direct-calls.yaml](../scenarios/faucet-direct-calls.yaml) against a
 deployed sponsor, and [direct-calls.yaml](../scenarios/reference-policy/direct-calls.yaml) against a

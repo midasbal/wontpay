@@ -56,15 +56,20 @@ chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
 
 ## What happens
 
-1. `check` runs. Unless every step passes with a definite expectation, nothing is sent.
-2. Steps expected to be refused charge their sender, so they need `--allow-charged`.
+1. `check` runs. Unless every step passes with a definite expectation, nothing is sent. With
+   `--step <n>` (repeatable) only those steps of one file are planned and sent.
+2. Steps expected to be refused charge their sender, so they need `--allow-charged`. Steps expected
+   to move a watched account's quota (`expect.moves`) spend it, so they need `--allow-moves`.
 3. The plan shows, per step, what the sender is likely to pay and the most it could pay, then asks
    for `yes` (or takes `--yes`). Only chain 688689 is accepted.
 4. **Commitment.** One account sends itself a plain transaction whose data is the hash of the plan
    (every request with its expectation and prediction) and of the state at the block it was made.
 5. One step at a time: ask the node again, sign, store the signed transaction, broadcast, wait,
    work out from the chain who paid, compare with the committed prediction. The first mismatch
-   stops the run.
+   stops the run. With `watch`, asking again includes what the step would do to every watched
+   account but its sender: if one would change by anything other than what the plan commits to, or
+   that cannot be established, the step is **not signed**, so the quota is still there. Bytes
+   already signed and sent again with `--rebroadcast` are not asked about again.
 6. The evidence pack is written, also after a stop.
 
 A step predicted `rejected` is sent too: that is how the rejection is shown. It costs nothing if the

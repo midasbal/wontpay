@@ -5,14 +5,14 @@
  * broadcast, and a step that has a stored transaction is only ever looked up by its hash: nothing
  * new is signed for it.
  */
-import { type Hex, numberToHex } from 'viem';
+import { type Address, type Hex, numberToHex } from 'viem';
 import { readAccount, readVault } from '../admission/state.ts';
 import { CannotJudgeError, WontpayError } from '../errors.ts';
 import { missed, observeAbsent, observeDirect, observeIncluded } from '../evidence/observe.ts';
 import type { PackStep, PlanStep, Send } from '../evidence/types.ts';
 import { type Json, object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
-import { judgeStep } from '../suite/check.ts';
+import { judgeStep, predictMoves } from '../suite/check.ts';
 import { signPlainTx, signSponsoredTx } from '../tx/signer.ts';
 import { stepCost, stepOf, suiteOf } from './plan.ts';
 import type { LedgerState, LedgerStep, RunOptions, Stop } from './types.ts';
@@ -160,7 +160,12 @@ async function simulateNow(
   step: PlanStep,
   notBefore: bigint,
   options: RunOptions,
-): Promise<{ answer: boolean | null; recorded: PackStep['beforeSigning'] }> {
+): Promise<{
+  answer: boolean | null;
+  recorded: PackStep['beforeSigning'];
+  /** Why the watched accounts forbid signing, or null. */
+  bystander: string | null;
+}> {
   for (let attempt = 0; ; attempt += 1) {
     const header = object(await rpc.result('eth_getBlockByNumber', ['latest', false]), 'block');
     const block = {
@@ -177,9 +182,32 @@ async function simulateNow(
       const claimed = { address: step.willPay?.sender ?? step.sender, nonce: account.nonce };
       const judged = await judgeStep(rpc, suite, planned, account, vault, block, claimed);
       const { outcome, method, detail, returns } = judged;
+      // Every watched account but the sender, with the change the file commits to: none, a
+      // declared move, or for the claimed account of a direct call its stated quota change.
+      const held = (state.plan.watch ?? []).flatMap((name) => {
+        const address = state.plan.accounts[name] as Address;
+        if (address === step.sender) return [];
+        const stated = address === step.willPay?.sender ? step.expect.quota : null;
+        const committed = stated === null ? (planned.expect.moves?.[name] ?? 0n) : BigInt(stated);
+        return [{ name, address, committed }];
+      });
+      let bystander: string | null = null;
+      // A rejected request is never included, so it can move nothing.
+      if (held.length > 0 && outcome !== 'rejected') {
+        const moves = await predictMoves(rpc, suite, judged, held, account.balance, at);
+        for (const [i, { name, change }] of moves.entries()) {
+          if (change === held[i]?.committed) continue;
+          bystander =
+            change === null
+              ? `what the watched account ${name} would do cannot be established at block ${block.number}`
+              : `the node now predicts the quota of the watched account ${name} would change by ${change} wei`;
+          break;
+        }
+      }
       return {
         answer: returns,
         recorded: { block: `${block.number}`, outcome, method, detail },
+        bystander,
       };
     }
     if (attempt === 5) {
@@ -206,6 +234,9 @@ async function signStep(
     return refused(
       `step ${step.index}: the node now says ${beforeSigning.outcome} (${beforeSigning.detail}), not what was committed. Nothing was signed.`,
     );
+  }
+  if (now.bystander !== null) {
+    return refused(`step ${step.index}: ${now.bystander}. Nothing was signed.`);
   }
   const nonce = await pendingNonce(rpc, step.sender);
   if (nonce !== BigInt(step.nonce)) {

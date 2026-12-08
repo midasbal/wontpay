@@ -7,10 +7,12 @@
  *   node scripts/record-fixtures.ts verify-<name>=<packDir>         one `verify`, printed as the CLI does
  *   node scripts/record-fixtures.ts contract-<name>=<file.sol>:<Contract>   one check contract
  *   node scripts/record-fixtures.ts demo-field-order=demo           a demonstration (or demo-identity)
+ *   node scripts/record-fixtures.ts probe-<name>=<scenario.yaml>[#step]  one `probe`
  *   node scripts/record-fixtures.ts --extend <name> [...]           add requests a newer version makes
  *
  * It runs the command against the endpoint and stores every request and response, with provenance.
- * Extending keeps what was recorded and asks the endpoint only for what is missing.
+ * Extending keeps what was recorded and asks the endpoint only for what is missing. Probes recorded
+ * in one invocation also share answers, so they see one block and ask for common things once.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,6 +45,7 @@ interface Subject {
   txHash?: string;
   scenario?: string;
   block?: string;
+  step?: string;
   pack?: string;
   contract?: string;
 }
@@ -92,6 +95,17 @@ async function perform(subject: Subject, transport: Transport): Promise<string> 
       return `${story.outcome}, paid by ${story.paidBy}`;
     }
     const file = subject.scenario as string;
+    if (subject.name.startsWith('probe-')) {
+      const step = subject.step ? ['--step', subject.step] : [];
+      const code = await run(['probe', join(root, file), ...step, '--no-color'], {
+        out: (text) => process.stdout.write(text),
+        err: (text) => process.stderr.write(text),
+        env: {},
+        color: false,
+        rpc,
+      });
+      return `probe exit ${code}`;
+    }
     const suite = parseSuite(readFileSync(join(root, file), 'utf8'), { source: file });
     if (subject.name.startsWith('snapshot-')) {
       return `snapshot at block ${(await snapshot(rpc, suite)).block.number}`;
@@ -139,11 +153,25 @@ function subjectOf(argument: string): Subject {
   const demo = DEMOS[name];
   if (demo) return { name, scenario: demo.scenario };
   if (name.startsWith('verify-')) return { name, pack: target };
+  if (name.startsWith('probe-')) {
+    const [scenario, step] = target.split('#');
+    return { name, scenario: scenario as string, ...(step ? { step } : {}) };
+  }
   const [scenario, block] = target.split('@');
   return { name, scenario: scenario as string, ...(block ? { block } : {}) };
 }
 
+/** Answers shared between the probes of one invocation. */
+const shared = new Map<string, RpcResponse>();
 const args = process.argv.slice(2);
+// `--share <name>`: start from what an earlier probe recording was answered, at its block.
+while (args[0] === '--share') {
+  const [, name] = args.splice(0, 2);
+  const earlier = JSON.parse(readFileSync(join(directory, `${name}.json`), 'utf8'));
+  for (const e of earlier.exchanges as Exchange[]) {
+    shared.set(JSON.stringify([e.method, e.params]), e.response);
+  }
+}
 const extending = args[0] === '--extend';
 for (const argument of extending ? args.slice(1) : args) {
   const previous = extending
@@ -157,11 +185,15 @@ for (const argument of extending ? args.slice(1) : args) {
   const recording: Transport = {
     host: live.host,
     async send(method, params) {
-      const old = known.get(key(method, params));
+      const asked = key(method, params);
+      const old = known.get(asked);
       if (old) return old;
-      const response = await live.send(method, params);
+      const probing = subject.name.startsWith('probe-');
+      const seen = probing ? shared.get(asked) : undefined;
+      const response = seen ?? (await live.send(method, params));
+      if (probing) shared.set(asked, response);
       exchanges.push({ method, params, response });
-      known.set(key(method, params), response);
+      known.set(asked, response);
       added += 1;
       return response;
     },

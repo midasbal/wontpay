@@ -14,6 +14,7 @@ import type {
   Suite,
   SuiteStep,
 } from './types.ts';
+import { mustHold } from './watch.ts';
 
 const OUTCOMES: Outcome[] = ['success', 'app-revert', 'refused', 'rejected', 'undetermined'];
 const PAYERS: Payer[] = ['sponsor', 'sender', 'nobody', 'undetermined'];
@@ -324,7 +325,14 @@ function readExpect(
 ): SuiteStep['expect'] {
   const expect: SuiteStep['expect'] = { outcome: 'undetermined', payer: null, quota: null };
   if (!node) return expect;
-  const fields = reader.map(node, 'expect', ['outcome', 'payer', 'quota', 'returns', 'events']);
+  const fields = reader.map(node, 'expect', [
+    'outcome',
+    'payer',
+    'quota',
+    'returns',
+    'events',
+    'moves',
+  ]);
   const outcome = reader.require(fields, 'outcome', node, 'expect');
   expect.outcome = reader.oneOf(outcome, 'expect.outcome', OUTCOMES) ?? 'undetermined';
   expect.payer = reader.oneOf(fields.get('payer'), 'expect.payer', PAYERS) ?? null;
@@ -446,6 +454,9 @@ function readStep(
       'gas',
       'maxFeePerGas',
       'maxPriorityFeePerGas',
+      'chainId',
+      'nonce',
+      'calls',
     ]);
     const senderNode = claimed.get('sender');
     const sender = reader.text(senderNode, 'willPay.sender') ?? from;
@@ -453,11 +464,29 @@ function readStep(
       reader.fail(senderNode, 'willPay.sender must name an account that has an address');
     }
     const toNode = claimed.get('to');
+    const callsNode = claimed.get('calls');
+    let calls: ClaimedRequest['calls'] = null;
+    if (callsNode) {
+      for (const key of ['to', 'value', 'data']) {
+        if (claimed.has(key)) {
+          reader.fail(claimed.get(key), `"${key}" cannot be given together with "calls"`);
+        }
+      }
+      calls = list(reader, callsNode, 'willPay.calls').map((item) => {
+        const call = reader.map(item, 'a claimed call', ['to', 'value', 'data']);
+        return {
+          to: target(reader.require(call, 'to', item, 'a claimed call') ?? null, 'to') ?? ZERO,
+          value: reader.amount(call.get('value'), 'value') ?? 0n,
+          data: reader.bytes(call.get('data'), 'data'),
+        };
+      });
+    }
+    const first = calls?.[0];
     willPay = {
       sender,
-      to: (toNode ? target(toNode, 'willPay.to') : accounts[sender]) ?? ZERO,
-      value: reader.amount(claimed.get('value'), 'willPay.value') ?? 0n,
-      data: reader.bytes(claimed.get('data'), 'willPay.data'),
+      to: first?.to ?? (toNode ? target(toNode, 'willPay.to') : accounts[sender]) ?? ZERO,
+      value: first?.value ?? reader.amount(claimed.get('value'), 'willPay.value') ?? 0n,
+      data: first?.data ?? reader.bytes(claimed.get('data'), 'willPay.data'),
       payerData: reader.bytes(claimed.get('payerData'), 'willPay.payerData'),
       gas: reader.amount(claimed.get('gas'), 'willPay.gas') ?? gas ?? 0n,
       maxFeePerGas: reader.fee(claimed.get('maxFeePerGas'), 'willPay.maxFeePerGas', maxFeePerGas),
@@ -466,7 +495,9 @@ function readStep(
         'willPay.maxPriorityFeePerGas',
         maxPriorityFeePerGas,
       ),
-      nonce: null,
+      nonce: reader.amount(claimed.get('nonce'), 'willPay.nonce') ?? null,
+      chainId: reader.amount(claimed.get('chainId'), 'willPay.chainId') ?? null,
+      calls,
       returns: null,
       events: null,
     };
@@ -486,6 +517,42 @@ function readStep(
     willPay,
     expect: readExpect(reader, need('expect'), hasQuota, willPay),
   };
+}
+
+/** `expect.moves`: only for a watched account that the step would otherwise hold still. */
+function readMoves(
+  reader: Reader,
+  node: Node,
+  step: SuiteStep,
+  watch: string[],
+  accounts: Record<string, Address>,
+): void {
+  const expect = isMap(node) ? node.get('expect', true) : undefined;
+  const moves = isMap(expect) ? expect.get('moves', true) : undefined;
+  if (!moves) return;
+  const found: Record<string, bigint> = {};
+  for (const [name, value] of reader.map(moves as Node, 'expect.moves', null)) {
+    const account = accounts[name];
+    const claimed = step.willPay ? accounts[step.willPay.sender] : accounts[step.from];
+    if (!watch.includes(name) || account === undefined) {
+      reader.fail(value, `expect.moves: "${name}" is not in "watch"`);
+    } else if (
+      !mustHold(account, {
+        requester: accounts[step.from] ?? ZERO,
+        claimed: claimed ?? ZERO,
+        quotaStated: step.expect.quota !== null,
+      })
+    ) {
+      reader.fail(value, `expect.moves: "${name}" takes part in this step; use "expect.quota"`);
+    } else {
+      const text = reader.text(value, `expect.moves.${name}`) ?? '';
+      const negative = text.startsWith('-');
+      const size = reader.amount(value, `expect.moves.${name}`, negative ? text.slice(1) : text);
+      if (size === 0n) reader.fail(value, `expect.moves.${name} must not be zero`);
+      else if (size !== undefined) found[name] = negative ? -size : size;
+    }
+  }
+  step.expect.moves = found;
 }
 
 export function parseSuite(text: string, options: ParseOptions = {}): Suite {
@@ -587,6 +654,11 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
     steps = stepsNode.items.map((item) =>
       readStep(reader, item as Node, accounts, declared, quotaNode !== undefined),
     );
+  }
+  if (isSeq(stepsNode)) {
+    for (const [i, step] of steps.entries()) {
+      readMoves(reader, stepsNode.items[i] as Node, step, watch, accounts);
+    }
   }
   stop();
   return {

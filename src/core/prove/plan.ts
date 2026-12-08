@@ -60,6 +60,13 @@ export function buildPlan(suite: Suite, report: CheckReport, committer: Address)
           quota === null
             ? null
             : `${quota === 'unchanged' ? 0n : quota === 'reserved' ? -checked.gas.reservation : quota}`,
+        ...(step.expect.moves
+          ? {
+              moves: Object.fromEntries(
+                Object.entries(step.expect.moves).map(([name, wei]) => [name, `${wei}`]),
+              ),
+            }
+          : {}),
       },
       prediction: {
         outcome: checked.outcome,
@@ -132,7 +139,18 @@ export function stepOf(plan: Plan, step: PlanStep): SuiteStep {
     maxFeePerGas: BigInt(step.maxFeePerGas),
     maxPriorityFeePerGas: BigInt(step.maxPriorityFeePerGas),
     willPay: null,
-    expect: { outcome: step.expect.outcome, payer: step.expect.payer, quota: null },
+    expect: {
+      outcome: step.expect.outcome,
+      payer: step.expect.payer,
+      quota: null,
+      ...(step.expect.moves
+        ? {
+            moves: Object.fromEntries(
+              Object.entries(step.expect.moves).map(([name, wei]) => [name, BigInt(wei)]),
+            ),
+          }
+        : {}),
+    },
   };
   if (!step.willPay) return fixed;
 
@@ -156,6 +174,8 @@ export function stepOf(plan: Plan, step: PlanStep): SuiteStep {
       maxFeePerGas: context.maxFeePerGas,
       maxPriorityFeePerGas: context.maxPriorityFeePerGas,
       nonce: context.nonce,
+      chainId: context.chainId,
+      calls: [...context.calls],
       returns: step.willPay.expectReturns,
       events: step.willPay.expectEvents,
     },

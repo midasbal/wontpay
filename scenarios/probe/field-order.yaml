@@ -1,0 +1,31 @@
+# Input for `wontpay probe`: the reference policy with the starter kit's struct field order
+# (contracts/mutant, never deploy it) and one ordinary request. See docs/PROBE.md.
+version: 1
+name: "Field order mutant: where are its limits?"
+
+sponsor:
+  policy:
+    source: ../../contracts/mutant/QuotaSponsorStarterOrder.sol
+    contract: QuotaSponsor
+    owner: user
+    constructor: [86400, 200_000]
+    setup:
+      - call: setLimit
+        args: [[user], 0.003 PHRS]
+      - call: setAllowed
+        args: [[[app, "0xaabbccdd"]], true]
+
+quota:
+  view: remaining(address) returns (uint256 remaining)
+
+accounts:
+  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+  app: 0x3333333333333333333333333333333333333333
+
+steps:
+  - name: an ordinary request
+    from: user
+    to: app
+    data: 0xaabbccdd
+    gas: 120_000
+    expect: { outcome: success, payer: sponsor }

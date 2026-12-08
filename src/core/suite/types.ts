@@ -1,5 +1,6 @@
 import type { Abi, Address, Hex } from 'viem';
 import type { WaterLevel } from '../admission/checks.ts';
+import type { Call } from '../context/payment-context.ts';
 import type { Outcome, Payer } from '../outcome/types.ts';
 import type { PolicySpec } from '../setup/types.ts';
 
@@ -33,8 +34,12 @@ export interface ClaimedRequest {
   gas: bigint;
   maxFeePerGas: Fee;
   maxPriorityFeePerGas: Fee;
-  /** Fixed only in a committed plan; otherwise the claimed account's current nonce. */
+  /** null: the claimed account's current nonce. */
   nonce: bigint | null;
+  /** null: the scenario's chain. The node never claims another; a direct call can. */
+  chainId: bigint | null;
+  /** null: the one call of `to`, `value` and `data`. The node always passes exactly one. */
+  calls: Call[] | null;
   /** willPay's answer. Never visible on chain, so only simulations can be asked. */
   returns: boolean | null;
   /** Logs the sponsor must emit in the receipt. Only the chain can show this. */
@@ -55,7 +60,13 @@ export interface SuiteStep {
   maxPriorityFeePerGas: Fee;
   /** Set for a direct call; then `to`, `value`, `data` and `payerData` are those of the claim. */
   willPay: ClaimedRequest | null;
-  expect: { outcome: Outcome; payer: Payer | null; quota: QuotaExpectation | null };
+  expect: {
+    outcome: Outcome;
+    payer: Payer | null;
+    quota: QuotaExpectation | null;
+    /** Watched accounts this step is expected to move, by how much in wei. */
+    moves?: Record<string, bigint>;
+  };
 }
 
 export interface Suite {

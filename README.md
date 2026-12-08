@@ -27,6 +27,16 @@ A scenario can also describe [a direct call to willPay](docs/SCENARIOS.md#a-dire
 which spends quota without sponsoring anything
 ([example](scenarios/faucet-direct-calls.yaml)).
 
+**Find out what it reacts to.** Give one request it approves; `probe` changes one thing at a time,
+searches each limit, and writes every line as a scenario for `check` and `prove`:
+
+```
+node dist/cli/main.js probe scenarios/probe/identity.yaml     # a flaw, shown on one line
+node dist/cli/main.js probe scenarios/faucet-sponsor.yaml --step 1 --out limits.yaml
+```
+
+See [docs/PROBE.md](docs/PROBE.md).
+
 See [docs/SCENARIOS.md](docs/SCENARIOS.md#a-policy-that-is-not-deployed),
 [docs/FIELD-ORDER.md](docs/FIELD-ORDER.md), [docs/IDENTITY.md](docs/IDENTITY.md) and the reference policy in
 [contracts](contracts/README.md).

@@ -46,6 +46,14 @@ export {
 export { type Classification, classify } from './outcome/classify.ts';
 export type { BlockTx, Outcome, Payer } from './outcome/types.ts';
 export { checkVault, type VaultCheck } from './outcome/vault.ts';
+export {
+  type Boundary,
+  type FieldName,
+  type ProbeLine,
+  type ProbeOptions,
+  type ProbeReport,
+  probe,
+} from './probe/probe.ts';
 export type { StepCost } from './prove/plan.ts';
 export {
   type PlanSummary,

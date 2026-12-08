@@ -244,9 +244,12 @@ export function missed(step: PlanStep, observed: Observation): string[] {
   for (const { name, mustHold: held, quota } of observed.watched ?? []) {
     if (!held) continue;
     const moved = quota === 'unreadable' ? null : BigInt(quota.after) - BigInt(quota.before);
-    if (moved === 0n) continue;
+    const declared = step.expect.moves?.[name];
+    if (moved === BigInt(declared ?? 0)) continue;
+    const wanted =
+      declared === undefined ? 'must not move' : `expected to change by ${declared} wei`;
     out.push(
-      `quota of watched account ${name}: must not move, on chain ${moved === null ? 'unreadable' : `changed by ${moved} wei`}`,
+      `quota of watched account ${name}: ${wanted}, on chain ${moved === null ? 'unreadable' : `changed by ${moved} wei`}`,
     );
   }
   return out;

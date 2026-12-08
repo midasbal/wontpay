@@ -113,7 +113,7 @@ test('a bystander moved only on chain stops the run and fails verification', asy
   const verified = await cli(['verify', pack], chain.rpc);
   assert.equal(verified.code, 1, verified.out);
   assert.match(verified.out, /did NOT go as predicted/);
-  assert.match(verified.out, /watched MOVED OR UNREADABLE: stranger/);
+  assert.match(verified.out, /watched NOT AS COMMITTED: stranger/);
 });
 
 test('verify gives no verdict where the endpoint cannot say what the pack records', async (t) => {
@@ -127,4 +127,87 @@ test('verify gives no verdict where the endpoint cannot say what the pack record
   assert.equal(got.code, 3, got.out + got.err);
   assert.match(got.err, /does not say whether an empty account exists.*No verdict/);
   assert.doesNotMatch(got.out, /FAILED|VERIFIED/);
+});
+
+test('a step predicted to move a bystander is not signed', async (t) => {
+  const options: Options = {};
+  // The policy turns bad after the plan was checked and committed: the commitment is the first send.
+  options.onSend = () => {
+    options.leak = { account: STRANGER, in: 'both' };
+    return undefined;
+  };
+  const { prove, cli, chain } = setup(t, options);
+  const ran = await cli(prove, chain.rpc, 'yes');
+  assert.equal(ran.code, 5, ran.out + ran.err);
+  assert.match(ran.out, /watched account stranger would change by -1000 wei\. Nothing was signed/);
+  assert.equal(chain.sent.length, 1); // the commitment only: the quota was never touched
+});
+
+test('a declared move passes check, needs a flag to send, and is verified', async (t) => {
+  const { scenario, check, prove, pack, cli, chain } = setup(t, {
+    leak: { account: STRANGER, in: 'both' },
+  });
+  writeFileSync(
+    scenario,
+    SCENARIO.replace('quota: reserved }', 'quota: reserved, moves: { stranger: -1000 } }'),
+  );
+  const checked = await cli(check, chain.rpc);
+  assert.equal(checked.code, 0, checked.out + checked.err);
+  assert.match(checked.out, /stranger moved by -0\.000000000000001 PHRS, as the file expects/);
+
+  const refused = await cli(prove, chain.rpc, 'yes');
+  assert.equal(refused.code, 5, refused.out);
+  assert.match(refused.err, /would move the quota of a watched account.*--allow-moves/);
+  assert.equal(chain.sent.length, 0);
+
+  const ran = await cli([...prove, '--allow-moves'], chain.rpc, 'yes');
+  assert.equal(ran.code, 0, ran.out + ran.err);
+  const verified = await cli(['verify', pack], chain.rpc);
+  assert.equal(verified.code, 0, verified.out);
+  assert.match(verified.out, /stranger moved as committed/);
+});
+
+test('expect.moves is only for a watched account that takes no part', () => {
+  const file = (moves: string) =>
+    SCENARIO.replace('quota: reserved }', `quota: reserved, moves: ${moves} }`).replace(
+      '  user:\n  stranger:\n',
+      `  user: ${USER}\n  stranger: ${STRANGER}\n`,
+    );
+  assert.deepEqual(parseSuite(file('{ stranger: -5 gwei }')).steps[0]?.expect.moves, {
+    stranger: -5_000_000_000n,
+  });
+  assert.throws(() => parseSuite(file('{ user: -1 }')), /takes part in this step/);
+  assert.throws(() => parseSuite(file('{ stranger: 0 }')), /must not be zero/);
+  assert.throws(() => parseSuite(file('{ nobody: -1 }')), /is not in "watch"/);
+});
+
+test('prove --step sends chosen lines of a file judged line by line', async (t) => {
+  const { scenario, prove, pack, cli, chain } = setup(t);
+  writeFileSync(scenario, SCENARIO.replace('watch:', 'order: independent\nwatch:'));
+  const all = await cli(prove, chain.rpc, 'yes');
+  assert.equal(all.code, 5, all.out);
+  const wrong = await cli([...prove, '--step', '3'], chain.rpc, 'yes');
+  assert.match(wrong.err, /--step must be 1 to 2/);
+  const one = await cli([...prove, '--step', '2'], chain.rpc, 'yes');
+  assert.equal(one.code, 0, one.out + one.err);
+  const plan = JSON.parse(readFileSync(join(pack, 'plan.json'), 'utf8'));
+  assert.deepEqual(
+    plan.steps.map((s: { name: string }) => s.name),
+    ['claiming the other account'],
+  );
+});
+
+test('a claimed account whose quota would move is not signed for, though the answer holds', async (t) => {
+  const options: Options = {};
+  options.onSend = () => {
+    // Still answers false to the claim, but now writes while doing so.
+    options.leak = { account: STRANGER, in: 'both', evenWhenRefusing: true };
+    return undefined;
+  };
+  const { scenario, prove, cli, chain } = setup(t, options);
+  writeFileSync(scenario, SCENARIO.replace('events: 0 }', 'events: 0, quota: unchanged }'));
+  const ran = await cli([...prove, '--step', '2'], chain.rpc, 'yes');
+  assert.equal(ran.code, 5, ran.out + ran.err);
+  assert.match(ran.out, /watched account stranger would change by -1000 wei\. Nothing was signed/);
+  assert.equal(chain.sent.length, 1);
 });

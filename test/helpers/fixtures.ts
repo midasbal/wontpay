@@ -24,6 +24,7 @@ export interface Fixture {
     txHash: string;
     scenario?: string;
     block?: string;
+    step?: string;
     pack?: string;
     contract?: string;
   };
@@ -40,7 +41,7 @@ export function loadFixture(name: string): Fixture {
 }
 
 export const transactionFixtures: string[] = fixtureNames.filter(
-  (name) => !/^(check|snapshot|verify|contract|demo)-|^ordinary-tx$/.test(name),
+  (name) => !/^(check|snapshot|verify|contract|demo|probe)-|^ordinary-tx$/.test(name),
 );
 
 export function loadSuite(path: string): Suite {

@@ -83,7 +83,7 @@ export interface Options {
    * A policy that also takes from a bystander whenever it approves, on chain only or in the
    * simulation as well.
    */
-  leak?: { account: string; in: 'chain' | 'both' };
+  leak?: { account: string; in: 'chain' | 'both'; evenWhenRefusing?: boolean };
   /** An endpoint whose eth_getProof does not say whether an account exists. */
   noIsExist?: boolean;
 }
@@ -267,7 +267,7 @@ export function constructedChain(
       const approved = authorizes(ctx, step.sender, claimed.quota);
       if (approved) claimed.quota -= ctx.gasLimit * BASE_FEE;
       own.accounts.set(ctx.sender.toLowerCase(), claimed);
-      if (approved) leak(own, 'simulation');
+      if (approved || options.leak?.evenWhenRefusing) leak(own, 'simulation');
       state = own;
       // A direct step goes through a stand-in that always approves; its body is the call.
       const direct = step.to === SPONSOR;

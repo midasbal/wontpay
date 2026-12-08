@@ -1,7 +1,7 @@
 # wontpay architecture
 
-Status: built are `explain`, `check` (deployed sponsors and undeployed policies), `snapshot`,
-`prove`, `verify` and `key new`.
+Status: built are `explain`, `check` (deployed sponsors and undeployed policies), `probe`,
+`snapshot`, `prove`, `verify` and `key new`.
 Protocol statements come from read-only experiments on Pharos Atlantic (chain 688689); anything not
 yet confirmed is marked **unverified**.
 
@@ -31,7 +31,7 @@ scripts/        fixture recorder, driver compiler, demonstration, deployment com
 docs/
 ```
 
-Added when needed: `site/` (M7, imports the built core).
+Added when needed: `site/`, which imports the built core.
 
 ## Module boundaries
 
@@ -60,6 +60,7 @@ Core modules (folders appear with their first code):
 | `prove` | plan, commitment, send loop against injected signer and ledger | M3 |
 | `evidence` | pack format and verification | M3 |
 | `setup` | run a policy's real constructor and setup calls, build the overlay | M5 |
+| `probe` | change one thing at a time in an approved request, search limits, write scenario files | M7 |
 
 A **direct call** step (an ordinary transaction to `willPay`) goes through the same `suite`, `prove`
 and `evidence` modules. For ordering, it is a driver step whose stand-in sponsor always approves and
@@ -71,7 +72,7 @@ Plain functions over an `Rpc` value, so a browser bundle keeps only what it impo
 are plain data. Chain quantities are `bigint`.
 
 ```ts
-import { createRpc, explain, parseSuite, check, snapshot, prove, resume, verify } from 'wontpay';
+import { createRpc, explain, parseSuite, check, probe, snapshot, prove, resume, verify } from 'wontpay';
 
 const rpc = createRpc({ url });
 const story = await explain(rpc, txHash);
@@ -79,6 +80,7 @@ const suite = parseSuite(yamlText, { accounts });
 const report = await check(rpc, suite, { selfTestPayer, block });
 const before = await snapshot(rpc, suite);
 // For an undeployed policy, pass its compiled artifact: check(rpc, suite, { policy })
+// probe takes the file's text too, which the files it writes copy from: probe(rpc, text, suite)
 
 // Node only
 import { envSigners, fileLedger, loadPolicy, readPack, writePack } from 'wontpay/node';
@@ -107,9 +109,11 @@ is not an importable API.
 ```
 wontpay explain <txHash> [--payer <address>]
 wontpay check <suite>... [--account <name=address>]... [--block <number>] [--payer <address>]
+wontpay probe <suite> [--step <n>] [--account <name=address>]... [--out <file>] [--payer <address>]
 wontpay snapshot <suite>... [--account <name=address>]... [--out <file>]
 wontpay prove <suite>... [--key <name=VARIABLE>]... [--key-file <path>]... [--allow-charged]
-              [--max-spend <amount>] [--committer <name>] [--pack <dir>] [--yes]
+              [--allow-moves] [--step <n>]... [--max-spend <amount>] [--committer <name>]
+              [--pack <dir>] [--yes]
 wontpay prove --resume <runDir> [--rebroadcast]
 wontpay verify <packDir>
 wontpay key new [--key-file <path>] [--name <VARIABLE>]
@@ -194,6 +198,17 @@ same state, once carrying state. Its carried answer is used only while the isola
 the node on every step so far. Where they do not, or the call fails, a step after a possible write
 is `undetermined`. A step that differs from its stand-alone answer is marked as depending on order.
 
+**probe** (details in [PROBE.md](PROBE.md))
+
+1. Pin one block (every answer is remembered) and judge the request alone with `check`.
+2. Search the four numeric fields: `willPay` asked through the ordering driver, state not carried,
+   about forty to eighty values per call. The search is believed only if it answers the request as
+   written the way the node does.
+3. Write the single changes, direct claims and both sides of every limit as scenario text, parse it
+   and run `check` on it. Fill the expectations from the answers and run `check` on the written file
+   again, which asks nothing new. So a line of the report is a step of the file, judged by one code
+   path.
+
 **prove** (details in [PROVE.md](PROVE.md))
 
 1. Run `check` and take the snapshot at the same block. Reads pinned to a block are remembered, so
@@ -203,8 +218,9 @@ is `undetermined`. A step that differs from its stand-alone answer is marked as 
 3. Commitment: the committer (first sender that can) sends itself a type 2 transaction, value 0,
    data = keccak256 of the canonical JSON (sorted keys, integers as decimal strings) of the plan
    and snapshot.
-4. For each step: simulate again, check the nonce and the spend cap, sign, **store, then**
-   broadcast, wait, observe, compare. Stop on the first mismatch.
+4. For each step: simulate again (with `watch`, also what the step would do to the accounts it
+   must not move: refuse to sign if one would), check the nonce and the spend cap, sign,
+   **store, then** broadcast, wait, observe, compare. Stop on the first mismatch.
 5. Export the pack, also after a stop.
 
 A stored signed step is only ever looked up by hash. `--rebroadcast` sends the stored bytes; nothing
@@ -344,7 +360,7 @@ No test framework, argument parser or logger: Node covers them.
 
 ## Open points
 
-- Support for Node 24 is declared but **unverified**; development uses Node 26.
+- Development uses Node 26; build, lint and tests also run on Node 24, the lowest supported.
 - A sender that does not exist is rejected at send time with `errcode: 80004
   INVALID_ACCOUNT_ADDRESS` (**observed**, one send). The specification does not state the rule.
 - The challenge's A, B and C roles need several funded senders. Only one funded sender has run

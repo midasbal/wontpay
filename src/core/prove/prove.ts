@@ -38,6 +38,8 @@ export interface ProveOptions extends RunOptions {
   runId: string;
   confirm: (summary: PlanSummary) => Promise<boolean>;
   allowCharged?: boolean;
+  /** Send steps that the file expects to move a watched account's quota. */
+  allowMoves?: boolean;
   /** Account name that sends the commitment; default: the first sender able to. */
   committer?: string;
   selfTestPayer?: Address;
@@ -74,7 +76,7 @@ function requireSigners(suite: Suite, options: ProveOptions): void {
   }
 }
 
-function requireSendable(report: CheckReport, allowCharged: boolean): void {
+function requireSendable(report: CheckReport, options: ProveOptions): void {
   const wrong = report.steps.filter(
     (s) => s.result !== 'pass' || s.expect.outcome === 'undetermined',
   );
@@ -85,9 +87,15 @@ function requireSendable(report: CheckReport, allowCharged: boolean): void {
     throw new RefusedError(`check does not pass, so nothing is sent. ${list.join(' | ')}`);
   }
   const charged = report.steps.filter((s) => s.outcome === 'refused');
-  if (charged.length > 0 && !allowCharged) {
+  if (charged.length > 0 && options.allowCharged !== true) {
     throw new RefusedError(
       `${charged.length} step(s) are expected to be refused, and a refused sender pays: ${charged.map((s) => `"${s.name}"`).join(', ')}. Add --allow-charged to send them.`,
+    );
+  }
+  const moving = report.steps.filter((s) => s.expect.moves !== undefined);
+  if (moving.length > 0 && options.allowMoves !== true) {
+    throw new RefusedError(
+      `${moving.length} step(s) would move the quota of a watched account, as the file expects: ${moving.map((s) => `"${s.name}"`).join(', ')}. That quota would be spent. Add --allow-moves to send them.`,
     );
   }
 }
@@ -194,7 +202,7 @@ export async function prove(rpc: Rpc, suite: Suite, options: ProveOptions): Prom
   const report = await check(reads, suite, {
     ...(options.selfTestPayer === undefined ? {} : { selfTestPayer: options.selfTestPayer }),
   });
-  requireSendable(report, options.allowCharged === true);
+  requireSendable(report, options);
   const before = toPlain<PlainSnapshot>(
     await snapshot(reads, suite, { block: report.block.number }),
   );

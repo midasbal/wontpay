@@ -120,12 +120,11 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
   for (const planned of plan.steps) {
     const path = stepFile(planned.index);
     const events = planned.willPay?.expectEvents;
+    const moving = guardedBy(plan, planned).filter((name) => planned.expect.moves?.[name]);
     const predicted =
       `${planned.prediction.outcome}, ${planned.prediction.payer} pays` +
       (events === undefined || events === null ? '' : `, ${events} sponsor event(s)`) +
-      (guardedBy(plan, planned).length > 0
-        ? `, ${guardedBy(plan, planned).length} watched unmoved`
-        : '');
+      watchedText(guardedBy(plan, planned).length - moving.length, moving);
     const row = { index: planned.index, name: planned.name, predicted };
     if (files[path] === undefined) {
       verified.push({ ...row, txHash: null, observed: null, asPredicted: null });
@@ -143,7 +142,7 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
       observed:
         `${observed.outcome}, ${observed.paidBy} pays` +
         (observed.willPay ? `, ${observed.willPay.events} sponsor event(s)` : '') +
-        watchedSummary(observed),
+        watchedSummary(planned, observed),
       asPredicted: mismatches.length === 0,
     });
   }
@@ -235,14 +234,24 @@ function requireAnswers(host: string, claimed: PlainSnapshot, actual: PlainSnaps
 }
 
 /** How many of the accounts that had to hold did, or which did not. */
-function watchedSummary({ watched }: Observation): string {
+function watchedSummary(planned: PlanStep, { watched }: Observation): string {
   const held = watched?.filter((w) => w.mustHold) ?? [];
-  if (held.length === 0) return '';
-  const moved = held.filter((w) => w.quota === 'unreadable' || w.quota.before !== w.quota.after);
-  return moved.length === 0
-    ? `, ${held.length} watched unmoved`
-    : `, watched MOVED OR UNREADABLE: ${moved.map((w) => w.name).join(', ')}`;
+  const wrong = held.filter(
+    (w) =>
+      w.quota === 'unreadable' ||
+      BigInt(w.quota.after) - BigInt(w.quota.before) !==
+        BigInt(planned.expect.moves?.[w.name] ?? 0),
+  );
+  if (wrong.length > 0) {
+    return `, watched NOT AS COMMITTED: ${wrong.map((w) => w.name).join(', ')}`;
+  }
+  const moving = held.filter((w) => planned.expect.moves?.[w.name]).map((w) => w.name);
+  return watchedText(held.length - moving.length, moving);
 }
+
+const watchedText = (unmoved: number, moving: string[]): string =>
+  (unmoved > 0 ? `, ${unmoved} watched unmoved` : '') +
+  (moving.length > 0 ? `, ${moving.join(', ')} moved as committed` : '');
 
 interface Position {
   block: bigint;

@@ -45,9 +45,12 @@ function evidence(planned: PlanStep, step: PackStep): string[] {
   else if (quota) lines.push(`- ${whose}: ${change(quota)}`);
   for (const { name, account, mustHold, quota: seen } of observed.watched ?? []) {
     const what = seen === 'unreadable' ? 'unreadable' : change(seen);
+    const declared = planned.expect.moves?.[name];
+    const asserted =
+      declared === undefined ? 'must not move' : `expected to change by ${declared} wei`;
     lines.push(
       mustHold
-        ? `- Watched \`${name}\` (\`${account}\`), must not move: quota ${what}`
+        ? `- Watched \`${name}\` (\`${account}\`), ${asserted}: quota ${what}`
         : `- Watched \`${name}\` (\`${account}\`), taking part in this step so not asserted here: quota ${what}`,
     );
   }

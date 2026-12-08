@@ -1,0 +1,24 @@
+# Each step breaks one admission rule with a real input. Read only.
+version: 1
+name: Admission rules, bad requests to a funded sponsor
+
+sponsor:
+  address: 0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356
+
+accounts:
+  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+
+steps:
+  - name: maxFeePerGas below the base fee
+    from: user
+    to: user
+    gas: 100_000
+    maxFeePerGas: 1 wei
+    expect: { outcome: rejected, payer: nobody }
+
+  - name: maxFeePerGas above the vault maximum
+    from: user
+    to: user
+    gas: 100_000
+    maxFeePerGas: 100 gwei
+    expect: { outcome: rejected, payer: nobody }

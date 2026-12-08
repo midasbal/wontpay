@@ -1,0 +1,46 @@
+# Pre-send checks against the live FaucetSponsor on Pharos Atlantic.
+# Read only: no key, no funds, nothing is sent. Run:  wontpay check scenarios/faucet-sponsor.yaml
+#
+# FaucetSponsor gives each account 0.01 PHRS of allowance a day, and reserves gas x price of it.
+version: 1
+name: FaucetSponsor pre-send checks
+
+sponsor:
+  address: 0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356
+
+quota:
+  view: allowanceOf(address) returns (uint256 remaining, uint256 period)
+  field: remaining
+
+accounts:
+  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479 # our funded test wallet
+  unfunded: 0x77706179000000000000000000000000000000f1 # has never received anything
+
+steps:
+  - name: within the allowance
+    from: user
+    to: user
+    gas: 100_000
+    expect: { outcome: success, payer: sponsor, quota: reserved }
+
+  # More than a day's allowance at 1 gwei, yet the node's maxFeePerGas form says yes. This shape
+  # was refused on chain: wontpay explain 0xeadb61214406162630a6ce02033790edd4e816b1f3676a3d70ffa7d3c218082a
+  - name: over the allowance, no tip
+    from: user
+    to: user
+    gas: 12_000_000
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+
+  - name: over the allowance at any price
+    from: user
+    to: user
+    gas: 15_000_000
+    maxPriorityFeePerGas: base
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+
+  # The node's simulation approves this too, but an account that does not exist cannot send.
+  - name: sender that does not exist
+    from: unfunded
+    to: unfunded
+    gas: 100_000
+    expect: { outcome: rejected, payer: nobody, quota: unchanged }

@@ -22,6 +22,9 @@ export function readCall(response: RpcResponse): CallResult {
       reason: 'gas price above the sponsor vault maximum, or the payer has no funded vault',
     };
   }
+  if (code === -32600 && /errcode: 164\b/.test(message)) {
+    return { kind: 'rejected', reason: 'the sponsor vault is below the water level' };
+  }
   if (code === -32029) return { kind: 'rejected', reason: 'the sender cannot cover the value' };
   return { kind: 'unknown', message: `${message} (code ${code})` };
 }

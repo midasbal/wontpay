@@ -9,14 +9,19 @@ import {
   parseAbi,
 } from 'viem';
 import { ATLANTIC } from './chain.ts';
-import { CannotJudgeError, InputError } from './errors.ts';
+import { CannotJudgeError, InputError, WontpayError } from './errors.ts';
 import { type Classification, classify } from './outcome/classify.ts';
 import type { BlockTx, Outcome, Payer } from './outcome/types.ts';
 import { checkVault, type VaultCheck } from './outcome/vault.ts';
 import { readCall } from './rpc/call.ts';
 import { address, array, hex, type Json, object, quantity } from './rpc/parse.ts';
 import type { Rpc } from './rpc/rpc.ts';
-import { requireSelfTest, type SelfTestReport } from './rpc/self-test.ts';
+import {
+  checkHistory,
+  type SelfTestCheck,
+  type SelfTestReport,
+  selfTest,
+} from './rpc/self-test.ts';
 import { type Replay, replay } from './simulate/replay.ts';
 import {
   fromRpcTransaction,
@@ -44,9 +49,12 @@ export interface Explanation {
   charged: Address | null;
   fee: { gasUsed: bigint; gasPrice: bigint; amount: bigint };
   decidedBy: Classification['method'];
-  senderBalance: { before: bigint; after: bigint; check: Classification['balanceCheck'] };
-  vault: { before: bigint; after: bigint; check: VaultCheck };
-  replay: Replay;
+  /** null when the endpoint's historical state cannot be trusted. */
+  senderBalance: { before: bigint; after: bigint; check: Classification['balanceCheck'] } | null;
+  vault: { before: bigint; after: bigint; check: VaultCheck } | null;
+  /** null when the endpoint cannot be trusted to simulate; `replayOmitted` says why. */
+  replay: Replay | null;
+  replayOmitted: string | null;
   caveats: string[];
   selfTest: SelfTestReport;
 }
@@ -104,16 +112,37 @@ export async function explain(
     throw new CannotJudgeError('The endpoint returned fields that do not match the transaction.');
   }
 
+  const chainId = options.chainId ?? ATLANTIC.chainId;
   const earlier = block.filter((t) => t.from === subject.from && t.index < subject.index).length;
-  const selfTest = await requireSelfTest(rpc, {
-    ...(options.chainId === undefined ? {} : { chainId: options.chainId }),
-    ...(options.selfTestPayer === undefined ? {} : { payer: options.selfTestPayer }),
-    history: {
+  // The self-test decides what may be believed. It never decides whether there is a verdict.
+  const simulation = await attempt(() =>
+    selfTest(rpc, {
+      chainId,
+      ...(options.selfTestPayer === undefined ? {} : { payer: options.selfTestPayer }),
+    }),
+  );
+  const wrongChain = simulation.value?.checks.find((c) => c.name === 'chain' && !c.passed);
+  if (wrongChain) throw new CannotJudgeError(`Wrong chain: ${wrongChain.detail}.`);
+  const history = await attempt(() =>
+    checkHistory(rpc, {
       account: subject.from,
       blockNumber: number - 1n,
       nonce: tx.nonce - BigInt(earlier),
-    },
-  });
+    }),
+  );
+  const checks: SelfTestCheck[] = [
+    ...(simulation.value?.checks ?? [
+      { name: 'simulation', passed: false, detail: simulation.error },
+    ]),
+    history.value ?? { name: 'historical state', passed: false, detail: history.error },
+  ];
+  const report: SelfTestReport = {
+    host: rpc.host,
+    payer: options.selfTestPayer ?? (ATLANTIC.faucetSponsor as Address),
+    passed: checks.every((c) => c.passed),
+    checks,
+  };
+  const historyServed = history.value?.passed === true;
 
   const balanceAt = async (blockTag: Hex) =>
     quantity(await rpc.result('eth_getBalance', [subject.from, blockTag]), 'balance');
@@ -128,43 +157,64 @@ export async function explain(
     if (got.kind !== 'ok') throw new CannotJudgeError('The sponsor vault balance cannot be read.');
     return quantity(got.data, 'vault balance');
   };
-  const balance = { before: await balanceAt(before), after: await balanceAt(at) };
-  const vault = { before: await vaultAt(before), after: await vaultAt(at) };
+  const balance = historyServed
+    ? { before: await balanceAt(before), after: await balanceAt(at) }
+    : null;
+  // The vault is a cross-check: failing to read it does not take the verdict away.
+  const vault = historyServed
+    ? (await attempt(async () => ({ before: await vaultAt(before), after: await vaultAt(at) })))
+        .value
+    : null;
   const code = hex(await rpc.result('eth_getCode', [subject.from, before]), 'code');
 
   const verdict = classify({ subject, block, balance, senderHasCode: code !== '0x' });
   const registryTopic = pad(tx.payer).toLowerCase();
-  const vaultCheck = checkVault({
-    payer: tx.payer,
-    before: vault.before,
-    after: vault.after,
-    block,
-    subject: hash,
-    subjectChargedToVault:
-      verdict.paidBy === 'undetermined'
-        ? null
-        : verdict.paidBy === 'sponsor' || subject.from === tx.payer,
-    registryEvents: receipts
-      .flatMap((r) => array(r.logs, 'logs') as Json[])
-      .filter(
-        (log) =>
-          String(log.address).toLowerCase() === ATLANTIC.sponsorRegistry &&
-          String((log.topics as unknown[])[1]).toLowerCase() === registryTopic,
-      ).length,
-  });
-  const simulated = await replay(rpc, {
-    tx,
-    sender: subject.from,
-    blockNumber: number,
-    index: subject.index,
-    effectiveGasPrice: subject.price,
-  });
+  const vaultCheck = vault
+    ? checkVault({
+        payer: tx.payer,
+        before: vault.before,
+        after: vault.after,
+        block,
+        subject: hash,
+        subjectChargedToVault:
+          verdict.paidBy === 'undetermined'
+            ? null
+            : verdict.paidBy === 'sponsor' || subject.from === tx.payer,
+        registryEvents: receipts
+          .flatMap((r) => array(r.logs, 'logs') as Json[])
+          .filter(
+            (log) =>
+              String(log.address).toLowerCase() === ATLANTIC.sponsorRegistry &&
+              String((log.topics as unknown[])[1]).toLowerCase() === registryTopic,
+          ).length,
+      })
+    : null;
+
+  let simulated: Replay | null = null;
+  let replayOmitted: string | null = null;
+  const failed = checks.filter((c) => !c.passed);
+  if (failed.length > 0 || !balance) {
+    replayOmitted = `the endpoint failed the self-test (${failed.map((c) => `${c.name}: ${c.detail}`).join('; ')})`;
+  } else {
+    const replayed = await attempt(() =>
+      replay(rpc, {
+        tx,
+        sender: subject.from,
+        blockNumber: number,
+        index: subject.index,
+        effectiveGasPrice: subject.price,
+        senderBalance: balance.before,
+      }),
+    );
+    simulated = replayed.value;
+    replayOmitted = replayed.value ? null : replayed.error;
+  }
 
   const logs = array(receipt.logs, 'logs') as Json[];
   const caveats = [...verdict.caveats];
-  if (vaultCheck.status === 'differs')
+  if (vaultCheck?.status === 'differs')
     caveats.push(`Sponsor vault does not reconcile: ${vaultCheck.reason}.`);
-  caveats.push(...simulated.caveats);
+  caveats.push(...(simulated?.caveats ?? []));
 
   return {
     txHash: hash,
@@ -186,12 +236,25 @@ export async function explain(
       verdict.paidBy === 'sender' ? subject.from : verdict.paidBy === 'sponsor' ? tx.payer : null,
     fee: { gasUsed: subject.gasUsed, gasPrice: subject.price, amount: verdict.fee },
     decidedBy: verdict.method,
-    senderBalance: { ...balance, check: verdict.balanceCheck },
-    vault: { ...vault, check: vaultCheck },
+    senderBalance: balance ? { ...balance, check: verdict.balanceCheck } : null,
+    vault: vault && vaultCheck ? { ...vault, check: vaultCheck } : null,
     replay: simulated,
+    replayOmitted,
     caveats,
-    selfTest,
+    selfTest: report,
   };
+}
+
+/** A failed endpoint call becomes a reason; anything else is a bug and is thrown. */
+async function attempt<T>(
+  action: () => Promise<T>,
+): Promise<{ value: T; error: '' } | { value: null; error: string }> {
+  try {
+    return { value: await action(), error: '' };
+  } catch (error) {
+    if (!(error instanceof WontpayError)) throw error;
+    return { value: null, error: error.message };
+  }
 }
 
 function joinBlock(transactions: unknown[], receipts: Json[]): BlockTx[] {

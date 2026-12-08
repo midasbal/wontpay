@@ -3,13 +3,16 @@
  * verdict, never the verdict itself.
  */
 import { type Address, numberToHex } from 'viem';
+import { contextFromTransaction } from '../context/payment-context.ts';
 import type { Outcome } from '../outcome/types.ts';
-import { type CallResult, readCall } from '../rpc/call.ts';
+import type { CallResult } from '../rpc/call.ts';
 import type { Rpc } from '../rpc/rpc.ts';
 import type { SponsoredTx } from '../tx/sponsored.ts';
+import { callBody, callGasPrice, callMaxFee, directWillPay, type SimRequest } from './calls.ts';
+import { judge } from './judge.ts';
 
 export interface ReplayLine {
-  method: 'sponsored-max-fee' | 'sponsored-gas-price' | 'body-only';
+  method: 'sponsored-max-fee' | 'sponsored-gas-price' | 'direct-will-pay' | 'body-only';
   outcome: Outcome;
   detail: string;
 }
@@ -28,28 +31,11 @@ export interface ReplayInput {
   blockNumber: bigint;
   index: number;
   effectiveGasPrice: bigint;
+  /** Sender balance at the block before. */
+  senderBalance: bigint;
 }
 
-function sponsored(method: ReplayLine['method'], got: CallResult, body: CallResult): ReplayLine {
-  switch (got.kind) {
-    case 'ok':
-      return { method, outcome: 'success', detail: 'approved, and the call succeeds' };
-    case 'revert':
-      return body.kind === 'ok'
-        ? { method, outcome: 'refused', detail: 'reverts, while the call alone succeeds' }
-        : {
-            method,
-            outcome: 'undetermined',
-            detail: 'reverts, but so does the call alone: refusal and app revert look the same',
-          };
-    case 'rejected':
-      return { method, outcome: 'rejected', detail: got.reason };
-    case 'unknown':
-      return { method, outcome: 'undetermined', detail: got.message };
-  }
-}
-
-function bodyLine(body: CallResult): ReplayLine {
+export function bodyLine(body: CallResult): ReplayLine {
   const method = 'body-only';
   switch (body.kind) {
     case 'ok':
@@ -67,29 +53,43 @@ export async function replay(rpc: Rpc, input: ReplayInput): Promise<Replay> {
   const { tx, sender, index, effectiveGasPrice } = input;
   const atBlock = input.blockNumber - 1n;
   const at = numberToHex(atBlock);
-  const body = {
+  const request: SimRequest = {
     from: sender,
-    ...(tx.to ? { to: tx.to } : {}),
+    to: tx.to,
     data: tx.data,
-    value: numberToHex(tx.value),
-    gas: numberToHex(tx.gas),
-    ...(tx.accessList.length ? { accessList: tx.accessList } : {}),
-  };
-  const withPayer = {
-    ...body,
+    value: tx.value,
+    gas: tx.gas,
     payer: tx.payer,
-    type: '0x53',
-    ...(tx.payerData === '0x' ? {} : { payerData: tx.payerData }),
+    payerData: tx.payerData,
+    accessList: tx.accessList,
   };
-  const call = async (object: unknown) => readCall(await rpc.request('eth_call', [object, at]));
 
-  const bodyOnly = await call(body);
-  const maxFee = await call({
-    ...withPayer,
-    maxFeePerGas: numberToHex(tx.maxFeePerGas),
-    maxPriorityFeePerGas: numberToHex(tx.maxPriorityFeePerGas),
-  });
-  const gasPrice = await call({ ...withPayer, gasPrice: numberToHex(effectiveGasPrice) });
+  const body = await callBody(rpc, request, at);
+  const maxFee = await callMaxFee(rpc, request, tx, at);
+  const gasPrice = await callGasPrice(rpc, request, effectiveGasPrice, at);
+  // Only when both revert is the sponsor's own answer needed to tell the two apart.
+  const direct =
+    gasPrice.kind === 'revert' && body.kind === 'revert'
+      ? await directWillPay(
+          rpc,
+          {
+            context: contextFromTransaction(tx, sender),
+            payer: tx.payer,
+            gasPrice: effectiveGasPrice,
+            senderBalance: input.senderBalance,
+          },
+          at,
+        )
+      : null;
+
+  const line = (method: ReplayLine['method'], got: CallResult, asked: typeof direct) => {
+    const judged = judge({ sponsored: got, body, direct: asked, directDecides: false });
+    return {
+      method: judged.by === 'direct' ? ('direct-will-pay' as const) : method,
+      outcome: judged.outcome,
+      detail: judged.detail,
+    };
+  };
 
   const caveats = [
     `Replay is a simulation: willPay sees nonce 0 and the number and time of block ${atBlock}.`,
@@ -111,9 +111,9 @@ export async function replay(rpc: Rpc, input: ReplayInput): Promise<Replay> {
   }
   return {
     atBlock,
-    maxFee: sponsored('sponsored-max-fee', maxFee, bodyOnly),
-    gasPrice: sponsored('sponsored-gas-price', gasPrice, bodyOnly),
-    bodyOnly: bodyLine(bodyOnly),
+    maxFee: line('sponsored-max-fee', maxFee, null),
+    gasPrice: line('sponsored-gas-price', gasPrice, direct),
+    bodyOnly: bodyLine(body),
     caveats,
   };
 }

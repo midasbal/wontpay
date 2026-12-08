@@ -1,13 +1,11 @@
-import { formatUnits } from 'viem';
 import { type Explanation, formatAmount, type ReplayLine, summarize } from '../core/index.ts';
+import { bold, count, gwei, signed } from './format.ts';
 
 const VAULT = {
   matches: 'matches the receipts',
   differs: 'DIFFERS',
   'not-comparable': 'not compared',
 };
-
-const signed = (wei: bigint): string => `${wei > 0n ? '+' : ''}${formatAmount(wei)}`;
 
 function statusLine({ receipt }: Explanation): string {
   const logs = `${receipt.logs} log(s), ${receipt.logsFromSponsor} from the sponsor`;
@@ -38,11 +36,50 @@ function replayRow(label: string, line: ReplayLine, story: Explanation): string 
   return `  ${label.padEnd(19)}${line.outcome.padEnd(14)}${line.detail}${note}`;
 }
 
+function balanceLines(story: Explanation): string[] {
+  const { block, senderBalance, vault } = story;
+  if (!senderBalance) {
+    return ['  balances         not used: the endpoint did not serve historical state correctly'];
+  }
+  return [
+    `  sender balance   ${signed(senderBalance.after - senderBalance.before)} from block ${block.number - 1n} to ${block.number}`,
+    vault
+      ? `  sponsor vault    ${signed(vault.after - vault.before)}, ${VAULT[vault.check.status]}: ${vault.check.reason}`
+      : '  sponsor vault    not read',
+  ];
+}
+
+function replayLines(story: Explanation): string[] {
+  const { replay } = story;
+  if (!replay) return [`Replay omitted: ${story.replayOmitted}`];
+  return [
+    `Replay at block ${replay.atBlock} (a simulation, not the verdict)`,
+    replayRow('maxFeePerGas form', replay.maxFee, story),
+    replayRow('gasPrice form', replay.gasPrice, story),
+    replayRow('call alone', replay.bodyOnly, story),
+  ];
+}
+
+function decidedBy(story: Explanation): string {
+  if (story.decidedBy === 'balances') {
+    return story.senderBalance ? 'the sender balance change' : 'nothing: the receipt is not enough';
+  }
+  return story.senderBalance
+    ? 'the receipt, checked against the sender balance'
+    : 'the receipt alone';
+}
+
+function selfTestLine({ selfTest }: Explanation): string {
+  const failed = selfTest.checks.filter((check) => !check.passed).length;
+  return failed === 0
+    ? `Endpoint ${selfTest.host} passed ${selfTest.checks.length} self-test checks.`
+    : `Endpoint ${selfTest.host} failed ${failed} of ${selfTest.checks.length} self-test checks.`;
+}
+
 export function renderExplanation(story: Explanation, color: boolean): string {
-  const { block, fee, senderBalance, vault, replay } = story;
-  const headline = summarize(story);
+  const { block, fee } = story;
   const lines = [
-    color ? `\u001b[1m${headline}\u001b[0m` : headline,
+    bold(summarize(story), color),
     '',
     `Transaction       ${story.txHash}`,
     `Block             ${block.number}, index ${block.index} (${block.transactions} tx in block)`,
@@ -53,20 +90,16 @@ export function renderExplanation(story: Explanation, color: boolean): string {
     '',
     'Evidence',
     `  ${statusLine(story)}`,
-    `  fee              ${fee.gasUsed.toLocaleString('en-US')} gas x ${formatUnits(fee.gasPrice, 9)} gwei = ${formatAmount(fee.amount)}`,
-    `  sender balance   ${signed(senderBalance.after - senderBalance.before)} from block ${block.number - 1n} to ${block.number}`,
-    `  sponsor vault    ${signed(vault.after - vault.before)}, ${VAULT[vault.check.status]}: ${vault.check.reason}`,
+    `  fee              ${count(fee.gasUsed)} gas x ${gwei(fee.gasPrice)} = ${formatAmount(fee.amount)}`,
+    ...balanceLines(story),
     '',
-    `Replay at block ${replay.atBlock} (a simulation, not the verdict)`,
-    replayRow('maxFeePerGas form', replay.maxFee, story),
-    replayRow('gasPrice form', replay.gasPrice, story),
-    replayRow('call alone', replay.bodyOnly, story),
+    ...replayLines(story),
     '',
-    'Caveats',
-    ...story.caveats.map((caveat) => `  - ${caveat}`),
-    '',
-    `Decided by ${story.decidedBy === 'receipt' ? 'the receipt, checked against the sender balance' : 'the sender balance change'}.`,
-    `Endpoint ${story.selfTest.host} passed ${story.selfTest.checks.length} self-test checks.`,
+    ...(story.caveats.length > 0
+      ? ['Caveats', ...story.caveats.map((caveat) => `  - ${caveat}`), '']
+      : []),
+    `Decided by ${decidedBy(story)}.`,
+    selfTestLine(story),
   ];
   return `${lines.join('\n')}\n`;
 }

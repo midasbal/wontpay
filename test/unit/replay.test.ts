@@ -14,6 +14,7 @@ const rpc = createRpc({
   transport: { host: 'constructed.invalid', send: async () => ({ result: '0x' }) },
 });
 const input = {
+  senderBalance: 10n ** 18n,
   tx,
   sender,
   blockNumber: 10n,

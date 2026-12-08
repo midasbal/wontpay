@@ -1,0 +1,27 @@
+# Two requests that are each fine alone and are not fine one after the other.
+# Needs at least 0.006 PHRS of today's allowance for the account (it renews daily).
+version: 1
+name: FaucetSponsor quota across ordered requests
+
+sponsor:
+  address: 0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356
+
+quota:
+  view: allowanceOf(address) returns (uint256 remaining, uint256 period)
+  field: remaining
+
+accounts:
+  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479 # our funded test wallet
+
+steps:
+  - name: first large request
+    from: user
+    to: user
+    gas: 6_000_000
+    expect: { outcome: success, payer: sponsor, quota: reserved }
+
+  - name: the same request again
+    from: user
+    to: user
+    gas: 6_000_000
+    expect: { outcome: refused, payer: sender, quota: unchanged }

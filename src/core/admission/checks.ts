@@ -1,0 +1,100 @@
+/**
+ * The rules that decide inclusion. The node's simulation enforces only some of them (vault price,
+ * water level, value balance), so they are checked here. All are in the specification except that
+ * the sender must exist, which others report and we have not reproduced.
+ */
+import { formatUnits } from 'viem';
+import { ATLANTIC } from '../chain.ts';
+import type { AccountState, VaultState } from './state.ts';
+
+export type CheckName =
+  | 'sender account exists'
+  | 'fee floor'
+  | 'vault max gas price'
+  | 'no pending withdrawal'
+  | 'locked balance'
+  | 'water level';
+
+export interface AdmissionCheck {
+  name: CheckName;
+  status: 'pass' | 'fail' | 'unknown';
+  detail: string;
+}
+
+export interface WaterLevel {
+  /** M: most transactions per block. */
+  maxTxPerBlock: bigint;
+  /** G: most gas per transaction. */
+  maxTxGas: bigint;
+}
+
+export interface AdmissionInput {
+  sender: AccountState;
+  vault: VaultState;
+  baseFee: bigint;
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
+  waterLevel: WaterLevel | null;
+  /** The node's sponsored simulation answered "below the water level". */
+  nodeSaysBelowWaterLevel: boolean;
+}
+
+const gwei = (wei: bigint) => `${formatUnits(wei, 9)} gwei`;
+const coins = (wei: bigint) => `${formatUnits(wei, 18)} ${ATLANTIC.symbol}`;
+
+export function admissionChecks(input: AdmissionInput): AdmissionCheck[] {
+  const { sender, vault, baseFee, maxFeePerGas, maxPriorityFeePerGas, waterLevel } = input;
+  const checks: AdmissionCheck[] = [];
+  const add = (name: CheckName, ok: boolean | null, detail: string) =>
+    checks.push({ name, status: ok === null ? 'unknown' : ok ? 'pass' : 'fail', detail });
+
+  add(
+    'sender account exists',
+    sender.exists,
+    sender.exists === false
+      ? 'the account has never received anything'
+      : sender.exists === null
+        ? 'this endpoint does not say whether an empty account exists'
+        : 'the account is in state',
+  );
+  add(
+    'fee floor',
+    maxFeePerGas >= baseFee && maxFeePerGas >= maxPriorityFeePerGas,
+    maxFeePerGas < baseFee
+      ? `maxFeePerGas ${gwei(maxFeePerGas)} is below the base fee ${gwei(baseFee)}`
+      : maxFeePerGas < maxPriorityFeePerGas
+        ? 'maxPriorityFeePerGas is above maxFeePerGas'
+        : `maxFeePerGas ${gwei(maxFeePerGas)}, base fee ${gwei(baseFee)}`,
+  );
+  const price = vault.maxGasPrice;
+  add(
+    'vault max gas price',
+    price === null ? null : maxFeePerGas <= price,
+    price === null
+      ? 'the vault maximum could not be read'
+      : `maxFeePerGas ${gwei(maxFeePerGas)}, vault maximum ${gwei(price)}`,
+  );
+  const { amount, claimableAtBlock } = vault.pendingWithdrawal;
+  add(
+    'no pending withdrawal',
+    amount === 0n,
+    amount === 0n
+      ? 'none'
+      : `${coins(amount)} is being withdrawn (claimable at block ${claimableAtBlock})`,
+  );
+  add('locked balance', vault.locked > 0n, `${coins(vault.locked)} locked`);
+
+  if (waterLevel && price !== null) {
+    const level = waterLevel.maxTxPerBlock * waterLevel.maxTxGas * price;
+    add('water level', vault.locked >= level, `needs ${coins(level)} with the supplied M and G`);
+  } else if (input.nodeSaysBelowWaterLevel) {
+    add('water level', false, "the node's simulation says the vault is below the water level");
+  } else {
+    add(
+      'water level',
+      null,
+      "water level unknown without M and G; the node's simulation raised no water level error",
+    );
+  }
+  return checks;
+}

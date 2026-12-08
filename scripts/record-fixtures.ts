@@ -1,23 +1,45 @@
 /**
  * Records real chain data as test fixtures. This is the only way a fixture is created.
  *
- *   node scripts/record-fixtures.ts <name>=<txHash> [...]
+ *   node scripts/record-fixtures.ts <name>=<txHash> [...]          one `explain`
+ *   node scripts/record-fixtures.ts <name>=<scenario.yaml>[@block]  one `check`
+ *   node scripts/record-fixtures.ts snapshot-<name>=<scenario.yaml> one `snapshot`
+ *   node scripts/record-fixtures.ts --extend <name> [...]           add requests a newer version makes
  *
- * It runs `explain` against the endpoint and stores every request and response, with provenance.
+ * It runs the command against the endpoint and stores every request and response, with provenance.
+ * Extending keeps what was recorded and asks the endpoint only for what is missing.
  */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { numberToHex } from 'viem';
-import { ATLANTIC, createRpc, explain, httpTransport, type Transport } from '../src/core/index.ts';
+import {
+  ATLANTIC,
+  check,
+  createRpc,
+  explain,
+  httpTransport,
+  parseSuite,
+  type RpcResponse,
+  snapshot,
+  type Transport,
+} from '../src/core/index.ts';
 
 interface Exchange {
   method: string;
   params: readonly unknown[];
-  response: unknown;
+  response: RpcResponse;
 }
 
+interface Subject {
+  name: string;
+  txHash?: string;
+  scenario?: string;
+  block?: string;
+}
+
+const root = join(import.meta.dirname, '..');
 const url = process.env.WONTPAY_RPC_URL ?? ATLANTIC.rpcUrl;
-const directory = join(import.meta.dirname, '..', 'test', 'fixtures');
+const directory = join(root, 'test', 'fixtures');
 const live = httpTransport(url);
 const plain = createRpc({ transport: live });
 
@@ -28,29 +50,27 @@ async function blockProvenance(number: bigint) {
   return { number: number.toString(), hash: block.hash };
 }
 
-for (const argument of process.argv.slice(2)) {
-  const [name, txHash] = argument.split('=');
-  if (!name || !txHash) throw new Error(`expected <name>=<txHash>, got ${argument}`);
-
-  const exchanges: Exchange[] = [];
-  const recording: Transport = {
-    host: live.host,
-    async send(method, params) {
-      const response = await live.send(method, params);
-      exchanges.push({ method, params, response });
-      return response;
-    },
-  };
-  const retrievedAt = new Date().toISOString();
-  let note: string;
+async function perform(subject: Subject, transport: Transport): Promise<string> {
+  const rpc = createRpc({ transport });
   try {
-    const story = await explain(createRpc({ transport: recording }), txHash);
-    note = `${story.outcome}, paid by ${story.paidBy}`;
+    if (subject.txHash) {
+      const story = await explain(rpc, subject.txHash);
+      return `${story.outcome}, paid by ${story.paidBy}`;
+    }
+    const file = subject.scenario as string;
+    const suite = parseSuite(readFileSync(join(root, file), 'utf8'), { source: file });
+    if (subject.name.startsWith('snapshot-')) {
+      return `snapshot at block ${(await snapshot(rpc, suite)).block.number}`;
+    }
+    const report = await check(rpc, suite, subject.block ? { block: BigInt(subject.block) } : {});
+    return report.steps.map((step) => `${step.result} ${step.outcome}`).join(' | ');
   } catch (error) {
-    note = `no verdict: ${error instanceof Error ? error.message : String(error)}`;
+    return `no verdict: ${error instanceof Error ? error.message : String(error)}`;
   }
+}
 
-  // Every block the exchanges read: the transaction's, the one before it, and the self-test's.
+/** Every block the exchanges read, with its hash. */
+async function provenance(exchanges: Exchange[]) {
   const seen = new Map<bigint, string>();
   const numbers = new Set<bigint>();
   for (const { method, response } of exchanges) {
@@ -70,16 +90,53 @@ for (const argument of process.argv.slice(2)) {
     const hash = seen.get(number);
     blocks.push(hash ? { number: number.toString(), hash } : await blockProvenance(number));
   }
+  return blocks;
+}
+
+function subjectOf(argument: string): Subject {
+  const [name, target] = argument.split('=');
+  if (!name || !target) throw new Error(`expected <name>=<txHash or scenario>, got ${argument}`);
+  if (target.startsWith('0x')) return { name, txHash: target };
+  const [scenario, block] = target.split('@');
+  return { name, scenario: scenario as string, ...(block ? { block } : {}) };
+}
+
+const args = process.argv.slice(2);
+const extending = args[0] === '--extend';
+for (const argument of extending ? args.slice(1) : args) {
+  const previous = extending
+    ? JSON.parse(readFileSync(join(directory, `${argument}.json`), 'utf8'))
+    : null;
+  const subject: Subject = previous ? previous.subject : subjectOf(argument);
+  const exchanges: Exchange[] = previous ? [...previous.exchanges] : [];
+  const key = (method: string, params: readonly unknown[]) => JSON.stringify([method, params]);
+  const known = new Map(exchanges.map((e) => [key(e.method, e.params), e.response]));
+  let added = 0;
+  const recording: Transport = {
+    host: live.host,
+    async send(method, params) {
+      const old = known.get(key(method, params));
+      if (old) return old;
+      const response = await live.send(method, params);
+      exchanges.push({ method, params, response });
+      known.set(key(method, params), response);
+      added += 1;
+      return response;
+    },
+  };
+  const retrievedAt = new Date().toISOString();
+  const note = await perform(subject, recording);
 
   const fixture = {
     label: 'recorded chain data',
     chainId: Number(ATLANTIC.chainId),
     endpointHost: live.host,
-    retrievedAt,
-    blocks,
-    subject: { name, txHash },
+    retrievedAt: previous?.retrievedAt ?? retrievedAt,
+    ...(previous ? { extendedAt: retrievedAt } : {}),
+    blocks: previous?.blocks ?? (await provenance(exchanges)),
+    subject,
     exchanges,
   };
-  writeFileSync(join(directory, `${name}.json`), `${JSON.stringify(fixture, null, 1)}\n`);
-  process.stdout.write(`${name}: ${exchanges.length} exchanges, ${note}\n`);
+  writeFileSync(join(directory, `${subject.name}.json`), `${JSON.stringify(fixture, null, 1)}\n`);
+  process.stdout.write(`${subject.name}: ${added} new exchanges, ${note}\n`);
 }

@@ -12,13 +12,11 @@ import {
   serializeSponsoredTx,
   sponsoredTxHash,
 } from '../../src/core/index.ts';
-import { fixtureNames, loadFixture, recordedResult } from '../helpers/fixtures.ts';
+import { loadFixture, recordedResult, transactionFixtures } from '../helpers/fixtures.ts';
 
-const sponsored = fixtureNames.filter((name) => name !== 'ordinary-tx');
-
-test('the 13 known transactions re-encode to their hashes and recover their senders', async () => {
-  assert.equal(sponsored.length, 13);
-  for (const name of sponsored) {
+test('the 16 recorded transactions re-encode to their hashes and recover their senders', async () => {
+  assert.equal(transactionFixtures.length, 16);
+  for (const name of transactionFixtures) {
     const fixture = loadFixture(name);
     const json = recordedResult(fixture, 'eth_getTransactionByHash') as Record<string, unknown>;
     const tx = fromRpcTransaction(json);

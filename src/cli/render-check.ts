@@ -1,0 +1,143 @@
+import { type CheckReport, formatAmount, type Snapshot, type StepReport } from '../core/index.ts';
+import { bold, count, gwei, signed } from './format.ts';
+
+const METHOD: Record<StepReport['method'], string> = {
+  'sponsored-gas-price': 'node (gasPrice)',
+  'direct-will-pay': 'direct willPay',
+  'ordered-will-pay': 'ordered willPay',
+  admission: 'admission rules',
+};
+
+const RESULT = { pass: 'PASS', fail: 'FAIL', undetermined: '????' };
+
+const verdict = (outcome: string, payer: string | null) =>
+  payer === null || payer === outcome ? outcome : `${outcome}, ${payer}`;
+
+function markers(step: StepReport): string {
+  const found = [
+    step.feeFormsDisagree ? 'fee forms disagree' : '',
+    step.order === 'depends' ? 'depends on earlier steps' : '',
+    step.order === 'unknown' ? 'order unknown' : '',
+    step.admission.some((c) => c.status === 'fail' && c.name === 'sender account exists')
+      ? 'rule not verified by us'
+      : '',
+  ].filter(Boolean);
+  return found.length > 0 ? `! ${found.join(', ')}` : '';
+}
+
+function table(steps: StepReport[]): string[] {
+  const rows = steps.map((step, i) => [
+    RESULT[step.result],
+    `${i + 1}. ${step.name}`,
+    verdict(step.expect.outcome, step.expect.payer),
+    verdict(step.outcome, step.payer),
+    METHOD[step.method],
+    markers(step),
+  ]);
+  const header = ['', 'step', 'expected', 'verdict', 'method', ''];
+  const widths = header.map((title, column) =>
+    Math.max(title.length, ...rows.map((row) => String(row[column]).length)),
+  );
+  return [header, ...rows].map((row) =>
+    row
+      .map((cell, column) => cell.padEnd(widths[column] as number))
+      .join('  ')
+      .trimEnd(),
+  );
+}
+
+function details(step: StepReport, index: number, shared: Set<string>, baseFee: bigint): string[] {
+  const { forms, gas, quota } = step;
+  const lines = [`${index + 1}. ${step.name}  (line ${step.line}, from ${step.from.name})`];
+  const add = (text: string) => lines.push(`   ${text}`);
+  for (const mismatch of step.mismatches) add(`mismatch: ${mismatch}`);
+  add(`verdict: ${step.detail}`);
+  add(
+    `${step.order === 'unaffected' ? '' : 'on its own: '}maxFeePerGas form ${forms.maxFee.outcome}; gasPrice form ${forms.gasPrice.outcome}; call alone ${forms.bodyOnly.outcome}` +
+      (step.direct ? `; willPay asked directly: ${step.direct}` : ''),
+  );
+  if (step.feeFormsDisagree) {
+    add('The node answers differently depending on how the fee is written in the request.');
+    // Said only where it holds: a base fee, zero tip request that can be included at all.
+    const usual = gas.maxPriorityFeePerGas === 0n && gas.maxFeePerGas === baseFee;
+    if (usual && step.alone.outcome === forms.gasPrice.outcome) {
+      add('For a send at the base fee with no tip the gasPrice form has matched the chain.');
+    }
+  }
+  const estimate = gas.estimate === null ? '' : ` (node estimate ${count(gas.estimate)})`;
+  add(
+    `gas ${count(gas.limit)}${estimate}; maxFeePerGas ${gwei(gas.maxFeePerGas)}, tip ${gwei(gas.maxPriorityFeePerGas)}; reserves at most ${formatAmount(gas.reservation)}`,
+  );
+  if (quota === 'unreadable') add('quota: unreadable');
+  else if (quota) {
+    add(
+      quota.change === 0n
+        ? `quota ${formatAmount(quota.before)}, unchanged`
+        : `quota ${formatAmount(quota.before)} to ${formatAmount(quota.after)} (${signed(quota.change)})`,
+    );
+  }
+  const open = step.admission.filter((c) => c.status !== 'pass' && !shared.has(c.detail));
+  if (open.length === 0) add('admission: no rule fails');
+  for (const c of open) {
+    add(`admission ${c.status === 'fail' ? 'FAILS' : 'unknown'} (${c.name}): ${c.detail}`);
+  }
+  for (const caveat of step.caveats) add(`note: ${caveat}`);
+  return lines;
+}
+
+/** What is unknown in the same way for every step is said once. */
+function sharedUnknowns(steps: StepReport[]): Set<string> {
+  const unknown = (step: StepReport) =>
+    step.admission.filter((c) => c.status === 'unknown').map((c) => c.detail);
+  const [first, ...rest] = steps.map(unknown);
+  return new Set(first?.filter((detail) => rest.every((other) => other.includes(detail))));
+}
+
+export function renderCheck(report: CheckReport, color: boolean): string {
+  const total = report.steps.length;
+  const shared = sharedUnknowns(report.steps);
+  const lines = [
+    bold(report.name, color),
+    `${report.source}: sponsor ${report.sponsor}`,
+    `block ${report.block.number}, base fee ${gwei(report.block.baseFee)}. Simulation only: nothing is sent.`,
+    '',
+    ...table(report.steps),
+    '',
+    bold(
+      `${report.passed} of ${total} as expected, ${report.failed} failed, ${report.undetermined} undetermined.`,
+      color,
+    ),
+    '',
+    ...report.steps.flatMap((step, i) => [...details(step, i, shared, report.block.baseFee), '']),
+    'Applies to every step',
+    ...[...report.caveats, ...shared].map((caveat) => `  - ${caveat}`),
+    '',
+    `Endpoint ${report.selfTest.host} passed ${report.selfTest.checks.length} self-test checks.`,
+  ];
+  return `${lines.join('\n')}\n`;
+}
+
+export function renderSnapshot(snapshot: Snapshot): string {
+  const { block, sponsor } = snapshot;
+  const { vault } = sponsor;
+  const lines = [
+    snapshot.name,
+    `${snapshot.source}: block ${block.number}, base fee ${gwei(block.baseFee)}`,
+    `sponsor ${sponsor.address}`,
+    `  vault ${formatAmount(vault.locked)} locked, max gas price ${vault.maxGasPrice === null ? 'unknown' : gwei(vault.maxGasPrice)}, pending withdrawal ${formatAmount(vault.pendingWithdrawal.amount)}`,
+    `  code hash ${sponsor.codeHash}`,
+    `  implementation ${sponsor.implementation}`,
+  ];
+  for (const [name, account] of Object.entries(snapshot.accounts)) {
+    const quota =
+      account.quota === null
+        ? ''
+        : `, quota ${account.quota === 'unreadable' ? 'unreadable' : formatAmount(account.quota)}`;
+    const exists = account.exists === null ? 'unknown' : account.exists ? 'yes' : 'no';
+    lines.push(
+      `${name} ${account.address}`,
+      `  exists ${exists}, balance ${formatAmount(account.balance)}, nonce ${account.nonce}${quota}`,
+    );
+  }
+  return `${lines.join('\n')}\n`;
+}

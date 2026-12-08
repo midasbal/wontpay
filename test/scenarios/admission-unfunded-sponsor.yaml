@@ -1,0 +1,16 @@
+# A sponsor address that never locked anything.
+version: 1
+name: Admission rules, sponsor without a vault
+
+sponsor:
+  address: 0x77706179000000000000000000000000000000f2
+
+accounts:
+  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+
+steps:
+  - name: any request to this sponsor
+    from: user
+    to: user
+    gas: 100_000
+    expect: { outcome: rejected, payer: nobody }

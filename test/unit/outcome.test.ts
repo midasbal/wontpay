@@ -73,6 +73,14 @@ test('a sender that names itself pays through its own vault', () => {
   ]);
 });
 
+test('without trustworthy balances only the receipt can decide', () => {
+  const blind = (subject: BlockTx) =>
+    verdict(classify({ subject, block: [subject], balance: null, senderHasCode: false }));
+  assert.deepEqual(blind(tx(0, { status: 1 })), ['success', 'sponsor']);
+  assert.deepEqual(blind(tx(0, { logCount: 1 })), ['app-revert', 'sponsor']);
+  assert.deepEqual(blind(tx(0)), ['undetermined', 'undetermined']);
+});
+
 test('vault reconciliation reports a mismatch or why it cannot compare', () => {
   const block = [tx(0, { status: 1 }), tx(1, { from: SPONSOR, status: 1 })];
   const input = {

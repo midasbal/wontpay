@@ -1,8 +1,16 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createRpc, type Rpc, type RpcResponse, type Transport } from '../../src/core/index.ts';
+import {
+  createRpc,
+  parseSuite,
+  type Rpc,
+  type RpcResponse,
+  type Suite,
+  type Transport,
+} from '../../src/core/index.ts';
 
-const directory = join(import.meta.dirname, '..', 'fixtures');
+export const root = join(import.meta.dirname, '..', '..');
+const directory = join(root, 'test', 'fixtures');
 
 export interface Fixture {
   label: string;
@@ -10,7 +18,8 @@ export interface Fixture {
   endpointHost: string;
   retrievedAt: string;
   blocks: { number: string; hash: string }[];
-  subject: { name: string; txHash: string };
+  /** `txHash` for an `explain` recording; `scenario` for `check` and `snapshot`. */
+  subject: { name: string; txHash: string; scenario?: string; block?: string };
   exchanges: { method: string; params: unknown[]; response: RpcResponse }[];
 }
 
@@ -21,6 +30,25 @@ export const fixtureNames: string[] = readdirSync(directory)
 
 export function loadFixture(name: string): Fixture {
   return JSON.parse(readFileSync(join(directory, `${name}.json`), 'utf8')) as Fixture;
+}
+
+export const transactionFixtures: string[] = fixtureNames.filter(
+  (name) => !/^(check|snapshot)-|^ordinary-tx$/.test(name),
+);
+
+export function loadSuite(path: string): Suite {
+  return parseSuite(readFileSync(join(root, path), 'utf8'), { source: path });
+}
+
+/** A recorded `check`: its endpoint, scenario and options. */
+export function recordedCheck(name: string) {
+  const fixture = loadFixture(name);
+  const { scenario, block } = fixture.subject;
+  return {
+    fixture,
+    suite: loadSuite(scenario as string),
+    options: block ? { block: BigInt(block) } : {},
+  };
 }
 
 export function recordedResult(fixture: Fixture, method: string): unknown {

@@ -23,6 +23,7 @@
   },
   "files": [
     "dist",
+    "scenarios",
     "!dist/**/.tsbuildinfo*"
   ],
   "scripts": {
@@ -35,9 +36,14 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@types/node": "24.19.4",
+    "solc": "0.8.39",
     "typescript": "7.0.2"
   },
   "dependencies": {
-    "viem": "2.58.10"
+    "viem": "2.58.10",
+    "yaml": "2.9.1"
+  },
+  "overrides": {
+    "tmp": "0.2.7"
   }
 }

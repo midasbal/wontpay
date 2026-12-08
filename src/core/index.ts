@@ -1,4 +1,12 @@
 // Public library surface. Browser safe: no Node imports (see tsconfig.json in this folder).
+
+export {
+  type AdmissionCheck,
+  admissionChecks,
+  type CheckName,
+  type WaterLevel,
+} from './admission/checks.ts';
+export { type AccountState, readAccount, readVault, type VaultState } from './admission/state.ts';
 export { ATLANTIC } from './chain.ts';
 export {
   type Call,
@@ -28,13 +36,27 @@ export { checkVault, type VaultCheck } from './outcome/vault.ts';
 export { type CallResult, readCall } from './rpc/call.ts';
 export { createRpc, type Rpc, type RpcOptions } from './rpc/rpc.ts';
 export {
+  checkHistory,
   requireSelfTest,
+  type SelfTestCheck,
   type SelfTestOptions,
   type SelfTestReport,
   selfTest,
 } from './rpc/self-test.ts';
 export { httpTransport, type RpcResponse, type Transport } from './rpc/transport.ts';
+export { type Authorization, directWillPay, type SimRequest } from './simulate/calls.ts';
+export { type Judgement, judge } from './simulate/judge.ts';
 export { type Replay, type ReplayLine, replay } from './simulate/replay.ts';
+export {
+  type CheckMethod,
+  type CheckOptions,
+  type CheckReport,
+  check,
+  type StepReport,
+} from './suite/check.ts';
+export { type ParseOptions, parseSuite } from './suite/parse.ts';
+export { type Snapshot, snapshot } from './suite/snapshot.ts';
+export type { Fee, QuotaExpectation, QuotaView, Suite, SuiteStep } from './suite/types.ts';
 export {
   fromRpcTransaction,
   parseSponsoredTx,

@@ -10,7 +10,8 @@ const MAX_UNKNOWNS = 16;
 export interface ClassifyInput {
   subject: BlockTx;
   block: readonly BlockTx[];
-  balance: { before: bigint; after: bigint };
+  /** null when the endpoint's historical state cannot be trusted. */
+  balance: { before: bigint; after: bigint } | null;
   senderHasCode: boolean;
 }
 
@@ -20,7 +21,7 @@ export interface Classification {
   method: 'receipt' | 'balances';
   fee: bigint;
   /** How the sender balance change relates to the verdict. */
-  balanceCheck: 'consistent' | 'unexplained' | 'contradicts' | 'not-applicable';
+  balanceCheck: 'consistent' | 'unexplained' | 'contradicts' | 'not-applicable' | 'untrusted';
   caveats: string[];
 }
 
@@ -70,6 +71,20 @@ export function classify({
       balanceCheck: 'not-applicable',
       caveats: ['The sender named itself as payer, so the fee is settled from its own vault.'],
     };
+  }
+
+  if (balance === null) {
+    const why = 'The endpoint did not serve historical state correctly, so balances are not used.';
+    return wasAuthorized(subject)
+      ? {
+          ...base,
+          outcome: subject.status === 1 ? 'success' : 'app-revert',
+          paidBy: 'sponsor',
+          method: 'receipt',
+          balanceCheck: 'untrusted',
+          caveats: [why],
+        }
+      : undetermined(`${why} This receipt alone does not show who paid.`, 'untrusted');
   }
 
   // What the sender's balance should have changed by, apart from fees nobody can tell yet.

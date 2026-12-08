@@ -1,0 +1,17 @@
+# A vault with a real pending withdrawal: requested at block 34160002, claimed at 34160276.
+# Run at a block in between:  wontpay check test/scenarios/admission-withdrawal.yaml --block 34160100
+version: 1
+name: Admission rules, sponsor with a pending withdrawal
+
+sponsor:
+  address: 0x78435715f38a2f07b01b0301937857fabfb3ac43
+
+accounts:
+  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+
+steps:
+  - name: any request to this sponsor
+    from: user
+    to: user
+    gas: 100_000
+    expect: { outcome: rejected, payer: nobody }

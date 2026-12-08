@@ -1,12 +1,16 @@
 // Read-only calls against a real endpoint. Not run by `npm test`.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Hex, keccak256, numberToHex } from 'viem';
 import {
   ATLANTIC,
+  check,
   createRpc,
   explain,
   type PaymentContext,
+  parseSuite,
   readCall,
   selfTest,
   willPayCalldata,
@@ -73,4 +77,12 @@ test('explain works end to end on a refused transaction', async () => {
   );
   assert.equal(story.outcome, 'refused');
   assert.equal(story.paidBy, 'sender');
+});
+
+test('the bundled FaucetSponsor scenario passes', async () => {
+  const path = join(import.meta.dirname, '..', '..', 'scenarios', 'faucet-sponsor.yaml');
+  const report = await check(rpc, parseSuite(readFileSync(path, 'utf8')));
+  const verdicts = report.steps.map((step) => `${step.result} ${step.outcome}`);
+  assert.deepEqual(verdicts, ['pass success', 'pass refused', 'pass refused', 'pass rejected']);
+  assert.equal(report.steps[1]?.feeFormsDisagree, true);
 });

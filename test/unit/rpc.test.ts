@@ -69,6 +69,10 @@ test('call errors map to verdicts; unknown errors are never a revert', () => {
     error(-32600, 'errcode: 165, errmsg: TX_SPONSOR_GASPRICE_TOO_HIGH').kind,
     'rejected',
   );
+  assert.equal(
+    error(-32600, 'errcode: 164, errmsg: TX_SPONSOR_BELOW_WATER_LEVEL').kind,
+    'rejected',
+  );
   assert.equal(error(-32029, 'not enough funds').kind, 'rejected');
   assert.equal(error(-32600, 'errcode: 1650, errmsg: OTHER').kind, 'unknown');
   assert.equal(error(-32013, 'Generic execution failure.').kind, 'unknown');

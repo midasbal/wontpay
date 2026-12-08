@@ -5,6 +5,8 @@ import { readCall } from './call.ts';
 import { object, quantity } from './parse.ts';
 import type { Rpc } from './rpc.ts';
 
+/** Runtime code that returns the number of the block it runs in. */
+const BLOCK_NUMBER: Hex = '0x4360005260206000f3';
 /** Runtime code that returns false, and true, to any call. */
 const ALWAYS_FALSE: Hex = '0x600060005260206000f3';
 const ALWAYS_TRUE: Hex = '0x600160005260206000f3';
@@ -27,8 +29,29 @@ export interface SelfTestOptions {
   chainId?: bigint;
   /** Needs a real funded vault: the node's funding check ignores storage overrides. */
   payer?: Address;
-  /** A nonce known from block data, to confirm that old state is really served. */
-  history?: { account: Address; blockNumber: bigint; nonce: bigint };
+  /** A past block the caller is going to simulate at. */
+  atBlock?: bigint;
+}
+
+export interface History {
+  account: Address;
+  blockNumber: bigint;
+  /** Known from block data. */
+  nonce: bigint;
+}
+
+/** Confirms that old state is really served and not silently replaced by newer state. */
+export async function checkHistory(rpc: Rpc, history: History): Promise<SelfTestCheck> {
+  const at = numberToHex(history.blockNumber);
+  const nonce = quantity(
+    await rpc.result('eth_getTransactionCount', [history.account, at]),
+    'nonce',
+  );
+  return {
+    name: 'historical state',
+    passed: nonce === history.nonce,
+    detail: `nonce at block ${history.blockNumber} is ${nonce}, block data implies ${history.nonce}`,
+  };
 }
 
 export async function selfTest(rpc: Rpc, options: SelfTestOptions = {}): Promise<SelfTestReport> {
@@ -83,17 +106,15 @@ export async function selfTest(rpc: Rpc, options: SelfTestOptions = {}): Promise
     }
   }
 
-  const { history } = options;
-  if (history) {
-    const at = numberToHex(history.blockNumber);
-    const nonce = quantity(
-      await rpc.result('eth_getTransactionCount', [history.account, at]),
-      'nonce',
-    );
+  if (options.atBlock !== undefined) {
+    const call = { to: PROBE_SENDER };
+    const params = [call, numberToHex(options.atBlock), { [PROBE_SENDER]: { code: BLOCK_NUMBER } }];
+    const got = readCall(await rpc.request('eth_call', params));
+    const seen = got.kind === 'ok' ? BigInt(got.data) : null;
     checks.push({
       name: 'historical state',
-      passed: nonce === history.nonce,
-      detail: `nonce at block ${history.blockNumber} is ${nonce}, block data implies ${history.nonce}`,
+      passed: seen === options.atBlock,
+      detail: `a call at block ${options.atBlock} ran in block ${seen ?? 'unknown'}`,
     });
   }
   return report();

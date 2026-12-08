@@ -89,6 +89,16 @@ function details(step: StepReport, index: number, shared: Set<string>, baseFee: 
         : `quota ${formatAmount(quota.before)} to ${formatAmount(quota.after)} (${signed(quota.change)})`,
     );
   }
+  if (step.watched) {
+    const text = step.watched.map(({ name, change }) =>
+      change === null
+        ? `${name} unreadable`
+        : change === 0n
+          ? `${name} unmoved`
+          : `${name} MOVED by ${signed(change)}`,
+    );
+    add(`watched: ${text.join(', ') || 'none to hold on this step'}`);
+  }
   const open = step.admission.filter((c) => c.status !== 'pass' && !shared.has(c.detail));
   if (open.length === 0) add('admission: no rule fails');
   for (const c of open) {

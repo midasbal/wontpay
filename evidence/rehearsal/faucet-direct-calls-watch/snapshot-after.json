@@ -1,0 +1,43 @@
+{
+  "source": "scenarios/faucet-direct-calls.yaml",
+  "name": "FaucetSponsor direct willPay calls",
+  "chainId": "688689",
+  "block": {
+    "number": "34187280",
+    "hash": "0x313c677c5b5ba29e4e7cdb0ad79f20a48b8f75c0bb40b8038c18695495e3f99b",
+    "timestamp": "1796731782",
+    "baseFee": "1000000000"
+  },
+  "sponsor": {
+    "address": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+    "codeHash": "0xf63f2ab87d2d87abee67ac97aee26a1a5b16d47d5768a936dda02a6330bde564",
+    "implementation": "0x00000000000000000000000026851c8d750ba93156cde8c84c5aabe46e45f585",
+    "vault": {
+      "payer": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+      "locked": "999998101900000000000",
+      "maxGasPrice": "20000000000",
+      "pendingWithdrawal": {
+        "amount": "0",
+        "claimableAtBlock": "0"
+      }
+    }
+  },
+  "accounts": {
+    "user": {
+      "address": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "exists": true,
+      "balance": "7717127000000000",
+      "nonce": "23",
+      "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+      "quota": "3500000000000000"
+    },
+    "other": {
+      "address": "0x2222222222222222222222222222222222222222",
+      "exists": true,
+      "balance": "101236547543953271",
+      "nonce": "0",
+      "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+      "quota": "10000000000000000"
+    }
+  }
+}

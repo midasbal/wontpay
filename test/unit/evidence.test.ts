@@ -13,7 +13,7 @@ function load(name: string) {
   return { fixture, files: readPack(join(root, fixture.subject.pack as string)) };
 }
 
-for (const name of ['verify-faucet', 'verify-order']) {
+for (const name of ['verify-faucet', 'verify-order', 'verify-watch']) {
   test(`${name}: the rehearsal pack matches the chain and every step went as committed`, async () => {
     const { fixture, files } = load(name);
     const report = await verify(replayRpc(fixture), files);
@@ -32,6 +32,27 @@ test('the rehearsal packs hold signed bytes only for transactions that are on ch
     raws.map((raw) => raw === null),
     [false, false, false, true],
   );
+});
+
+test('verify-watch: the pack carries the bystander at the block before and of each step', async () => {
+  const { fixture, files } = load('verify-watch');
+  const report = await verify(replayRpc(fixture), files);
+  // The bystander is held on the first step; on the second it is the claimed account.
+  assert.match(report.steps[0]?.observed ?? '', /1 watched unmoved/);
+  assert.doesNotMatch(report.steps[1]?.observed ?? '', /watched/);
+  const seen = [1, 2].map((n) => JSON.parse(files[`steps/0${n}.json`] as string).observed.watched);
+  assert.deepEqual(
+    seen.map(([w]) => [w.name, w.mustHold, w.quota.before === w.quota.after]),
+    [
+      ['other', true, true],
+      ['other', false, true],
+    ],
+  );
+  const path = 'steps/01.json';
+  const step = JSON.parse(files[path] as string);
+  step.observed.watched[0].quota.after = '1';
+  const edited = await verify(replayRpc(fixture), { ...files, [path]: JSON.stringify(step) });
+  assert.match(edited.differences.join('\n'), /watched/);
 });
 
 test('an edited rehearsal pack fails', async () => {

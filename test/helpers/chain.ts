@@ -64,6 +64,12 @@ function authorizes(ctx: ReturnType<typeof claimOf>, caller: string, quota: bigi
 }
 const reverted: RpcResponse = { error: { code: 3, message: 'execution reverted' } };
 const ok = (result: unknown): RpcResponse => ({ result });
+const multicallAbi = parseAbi([
+  'struct Call3 { address target; bool allowFailure; bytes callData; }',
+  'struct Answer { bool success; bytes returnData; }',
+  'function aggregate3(Call3[] calls) payable returns (Answer[])',
+]);
+const MULTICALL = '0xcA11bde05977b3631167028862bE2a173976CA11';
 const copy = (state: State): State => ({
   vault: state.vault,
   accounts: new Map([...state.accounts].map(([k, v]) => [k, { ...v }])),
@@ -73,6 +79,13 @@ export interface Options {
   chainId?: bigint;
   /** Called on every send. 'lost-before' and 'lost-after' simulate the process dying there. */
   onSend?: (raw: Hex) => 'lost-before' | 'lost-after' | undefined;
+  /**
+   * A policy that also takes from a bystander whenever it approves, on chain only or in the
+   * simulation as well.
+   */
+  leak?: { account: string; in: 'chain' | 'both' };
+  /** An endpoint whose eth_getProof does not say whether an account exists. */
+  noIsExist?: boolean;
 }
 
 export function constructedChain(
@@ -122,6 +135,31 @@ export function constructedChain(
     byHash.set(hash, entry);
   }
 
+  /** Takes 1,000 wei of the bystander's quota, if this chain leaks there. */
+  function leak(state: State, where: 'chain' | 'simulation') {
+    const { leak } = options;
+    if (!leak || (where === 'simulation' && leak.in === 'chain')) return;
+    const bystander = { ...account(state, leak.account) };
+    bystander.quota -= 1_000n;
+    state.accounts.set(leak.account.toLowerCase(), bystander);
+  }
+
+  const quotaWords = (state: State, owner: string) =>
+    `${word(account(state, owner).quota)}${word(7n).slice(2)}` as Hex;
+
+  /** The quota view the driver was given: one account, or a Multicall3 batch of them. */
+  function view(state: State, target: string, data: Hex): Hex {
+    const one = (call: Hex) =>
+      quotaWords(state, decodeFunctionData({ abi: quotaAbi, data: call }).args[0] as string);
+    if (target !== MULTICALL) return one(data);
+    const [calls] = decodeFunctionData({ abi: multicallAbi, data }).args;
+    return encodeFunctionResult({
+      abi: multicallAbi,
+      functionName: 'aggregate3',
+      result: calls.map((c) => ({ success: true, returnData: one(c.callData) })),
+    });
+  }
+
   async function send(raw: Hex): Promise<RpcResponse> {
     const hash = keccak256(raw);
     const state = copy(stateAt('latest'));
@@ -143,6 +181,7 @@ export function constructedChain(
         if (authorizes(ctx, from, claimed.quota)) {
           claimed.quota -= ctx.gasLimit * BASE_FEE;
           state.accounts.set(ctx.sender.toLowerCase(), claimed);
+          leak(state, 'chain');
           logs.push({ address: SPONSOR.toLowerCase(), topics: [word(1n)], data: '0x' });
         }
       }
@@ -179,6 +218,7 @@ export function constructedChain(
     if (approved) {
       sender.quota -= tx.gas * BASE_FEE;
       state.vault -= gasUsed * BASE_FEE;
+      leak(state, 'chain');
     } else {
       sender.balance -= gasUsed * BASE_FEE;
     }
@@ -221,18 +261,21 @@ export function constructedChain(
       const own = carry ? state : copy(stateAt(tag));
       const ctx = claimOf(step.willPay);
       const claimed = { ...account(own, ctx.sender) };
-      const before = claimed.quota;
-      const approved = authorizes(ctx, step.sender, before);
+      const read = () =>
+        step.quotaCall === '0x' ? ('0x' as Hex) : view(own, step.quotaTarget, step.quotaCall);
+      const quotaBefore = read();
+      const approved = authorizes(ctx, step.sender, claimed.quota);
       if (approved) claimed.quota -= ctx.gasLimit * BASE_FEE;
       own.accounts.set(ctx.sender.toLowerCase(), claimed);
+      if (approved) leak(own, 'simulation');
       state = own;
       // A direct step goes through a stand-in that always approves; its body is the call.
       const direct = step.to === SPONSOR;
       return {
         approved: direct || approved,
         bodyOk: direct || approved,
-        quotaBefore: `${word(before)}${word(0n).slice(2)}` as Hex,
-        quotaAfter: `${word(claimed.quota)}${word(0n).slice(2)}` as Hex,
+        quotaBefore,
+        quotaAfter: read(),
       };
     });
     return ok(encodeFunctionResult({ abi: driverAbi, functionName: 'run', result: results }));
@@ -263,8 +306,7 @@ export function constructedChain(
       return ok(word(approved ? 1n : 0n));
     }
     if (request.to === SPONSOR) {
-      const [owner] = decodeFunctionData({ abi: quotaAbi, data: request.data as Hex }).args;
-      return ok(`${word(account(state, owner as string).quota)}${word(7n).slice(2)}`);
+      return ok(view(state, SPONSOR, request.data as Hex));
     }
     return ok('0x');
   }
@@ -287,7 +329,7 @@ export function constructedChain(
             balance: numberToHex(balance),
             nonce: numberToHex(nonce),
             codeHash: keccak256('0x'),
-            isExist: exists(state, first),
+            ...(options.noIsExist ? {} : { isExist: exists(state, first) }),
           });
         }
         case 'eth_getBalance':

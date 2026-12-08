@@ -21,11 +21,12 @@ import type { Rpc } from '../rpc/rpc.ts';
 import { checkHistory } from '../rpc/self-test.ts';
 import { snapshot } from '../suite/snapshot.ts';
 import { parseSponsoredTx, recoverSender, SPONSORED_TX_TYPE } from '../tx/sponsored.ts';
-import { missed, observeAbsent, observeDirect, observeIncluded } from './observe.ts';
+import { guardedBy, missed, observeAbsent, observeDirect, observeIncluded } from './observe.ts';
 import { indexOf, type PackContent, type PackFiles, stepFile } from './pack.ts';
 import { commitmentHash, differences, toPlain } from './plain.ts';
 import type {
   CommitmentRecord,
+  Observation,
   PackIndex,
   PackStep,
   PlainSnapshot,
@@ -105,6 +106,7 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
   const readSnapshot = async (claimed: PlainSnapshot, label: string) => {
     const block = BigInt(claimed.block.number);
     const actual = toPlain<PlainSnapshot>(await snapshot(rpc, suiteOf(plan), { block }));
+    requireAnswers(rpc.host, claimed, actual);
     found.push(...differences(claimed, actual, label));
     return block;
   };
@@ -120,7 +122,10 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
     const events = planned.willPay?.expectEvents;
     const predicted =
       `${planned.prediction.outcome}, ${planned.prediction.payer} pays` +
-      (events === undefined || events === null ? '' : `, ${events} sponsor event(s)`);
+      (events === undefined || events === null ? '' : `, ${events} sponsor event(s)`) +
+      (guardedBy(plan, planned).length > 0
+        ? `, ${guardedBy(plan, planned).length} watched unmoved`
+        : '');
     const row = { index: planned.index, name: planned.name, predicted };
     if (files[path] === undefined) {
       verified.push({ ...row, txHash: null, observed: null, asPredicted: null });
@@ -137,7 +142,8 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
       txHash: step.txHash,
       observed:
         `${observed.outcome}, ${observed.paidBy} pays` +
-        (observed.willPay ? `, ${observed.willPay.events} sponsor event(s)` : ''),
+        (observed.willPay ? `, ${observed.willPay.events} sponsor event(s)` : '') +
+        watchedSummary(observed),
       asPredicted: mismatches.length === 0,
     });
   }
@@ -198,6 +204,44 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
     steps: verified,
     notes,
   };
+}
+
+interface Answers {
+  accounts: Record<string, { exists: boolean | null }>;
+  sponsor: { vault: { maxGasPrice: string | null } };
+}
+
+/**
+ * What an endpoint cannot tell is read as null. Comparing that with a recorded value would call a
+ * good pack false, so it ends the verification without a verdict instead.
+ */
+function requireAnswers(host: string, claimed: PlainSnapshot, actual: PlainSnapshot): void {
+  // The pack's copy may be anything; the optional chaining is for an edited one.
+  const was = claimed as unknown as Partial<Answers>;
+  const is = actual as unknown as Answers;
+  const missing: string[] = [];
+  const unsaid = Object.entries(was.accounts ?? {}).some(
+    ([name, account]) => typeof account?.exists === 'boolean' && is.accounts[name]?.exists === null,
+  );
+  if (unsaid) missing.push('whether an empty account exists (`isExist` of eth_getProof)');
+  if (was.sponsor?.vault?.maxGasPrice != null && is.sponsor.vault.maxGasPrice === null) {
+    missing.push("the vault's maximum gas price (eth_createAccessList)");
+  }
+  if (missing.length > 0) {
+    throw new CannotJudgeError(
+      `Endpoint ${host} does not say ${missing.join(', or ')}, which this pack records. No verdict: use another endpoint.`,
+    );
+  }
+}
+
+/** How many of the accounts that had to hold did, or which did not. */
+function watchedSummary({ watched }: Observation): string {
+  const held = watched?.filter((w) => w.mustHold) ?? [];
+  if (held.length === 0) return '';
+  const moved = held.filter((w) => w.quota === 'unreadable' || w.quota.before !== w.quota.after);
+  return moved.length === 0
+    ? `, ${held.length} watched unmoved`
+    : `, watched MOVED OR UNREADABLE: ${moved.map((w) => w.name).join(', ')}`;
 }
 
 interface Position {

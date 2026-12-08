@@ -188,6 +188,22 @@ function readAccounts(
   return { accounts, declared };
 }
 
+function readWatch(reader: Reader, node: Node, declared: Set<string>): string[] {
+  if (!isSeq(node) || node.items.length === 0) {
+    reader.fail(node, 'watch must be a list of account names');
+    return [];
+  }
+  const names: string[] = [];
+  for (const item of node.items as Node[]) {
+    const name = reader.text(item, 'a watched account');
+    if (name === undefined) continue;
+    if (!declared.has(name)) reader.fail(item, `watch: "${name}" is not an account of this file`);
+    else if (names.includes(name)) reader.fail(item, `watch: "${name}" is listed twice`);
+    else names.push(name);
+  }
+  return names;
+}
+
 /** Arguments as written, with account names replaced by their addresses. */
 function readArgs(
   reader: Reader,
@@ -495,6 +511,7 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
     'order',
     'waterLevel',
     'quota',
+    'watch',
     'accounts',
     'steps',
   ]);
@@ -552,6 +569,12 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
     typeof given === 'function' ? given : (name) => given[name],
   );
 
+  const watchNode = top.get('watch');
+  if (watchNode && quotaNode === undefined) {
+    reader.fail(watchNode, '"watch" needs a "quota" section: it is the quota that is watched');
+  }
+  const watch = watchNode ? readWatch(reader, watchNode, declared) : [];
+
   const policy = policyNode ? readPolicy(reader, policyNode, accounts) : null;
   const order =
     reader.oneOf(top.get('order'), 'order', ['sequential', 'independent']) ?? 'sequential';
@@ -575,6 +598,7 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
     order,
     waterLevel,
     quota,
+    watch,
     accounts,
     steps,
   };

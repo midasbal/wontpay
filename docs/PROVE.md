@@ -95,7 +95,7 @@ of unknown fate, a new run for the same account is refused.
 | `plan.json` | the committed requests, expectations and predictions |
 | `snapshot-before.json` | sponsor, vault and account state at the planning block |
 | `commitment.json` | the hash and the transaction that published it |
-| `steps/NN.json` | transaction, signed bytes, receipt, sender balance and vault before and after, quota, verdict; for a direct call also the sponsor's log count and the simulated answer |
+| `steps/NN.json` | transaction, signed bytes, receipt, sender balance and vault before and after, quota, verdict; for a direct call also the sponsor's log count and the simulated answer; with `watch`, each watched quota at both blocks |
 | `snapshot-after.json` | the same state after the run |
 | `attribution.md` | who paid and how we know, generated from the files above |
 
@@ -112,6 +112,12 @@ produces.
 It cannot show: that no other run was made and left out; the node's message for a rejected step
 (a rejection leaves no record); the node answers recorded just before signing. It needs an endpoint
 that still serves state at those blocks.
+
+With [`watch`](SCENARIOS.md#watching-other-accounts) the watched quotas are read again at every
+step, and a step on which one moved did not go as committed.
+
+An endpoint that serves the wrong old state, or cannot say something the pack records (whether an
+empty account exists, the vault's price limit), gets no verdict (exit 3), never `FAILED`.
 
 Exit codes: 0 the pack matches and every step went as committed; 1 the pack differs from the chain,
 or a step missed its prediction; 3 not every planned step was run, or it cannot be judged.

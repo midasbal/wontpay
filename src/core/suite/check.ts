@@ -38,6 +38,7 @@ import { bodyLine, type ReplayLine } from '../simulate/replay.ts';
 import { runSequence, type SequenceOutcome, type SequenceStep } from '../simulate/sequence.ts';
 import { decodeQuota, quotaCalldata, readQuota } from './quota.ts';
 import type { Suite, SuiteStep } from './types.ts';
+import { decodeBatch, mustHold, quotaBatch } from './watch.ts';
 
 export type CheckMethod =
   | 'sponsored-gas-price'
@@ -77,6 +78,11 @@ export interface StepReport {
     reservation: bigint;
   };
   quota: { before: bigint; after: bigint; change: bigint } | 'unreadable' | null;
+  /**
+   * Present only if the file has `watch`: the accounts that must not move on this step, with the
+   * simulated change of each; null where it could not be established.
+   */
+  watched?: { name: string; address: Address; change: bigint | null }[];
   caveats: string[];
 }
 
@@ -159,6 +165,7 @@ export async function check(
     chainId: suite.chainId,
     ...(payer === undefined ? {} : { payer }),
     ...(options.block === undefined ? {} : { atBlock: options.block }),
+    ...(suite.policy ? { storageOverride: true } : {}),
   });
   const tag = options.block === undefined ? 'latest' : numberToHex(options.block);
   const header = object(await rpc.result('eth_getBlockByNumber', [tag, false]), 'block');
@@ -510,6 +517,22 @@ async function applyOrder(
   const prices = new Set(runnable.map((a) => a.effectivePrice));
   const gasPrice = prices.size === 1 ? ([...prices][0] as bigint) : block.baseFee;
 
+  const addressOf = (name: string): Address => {
+    const address = suite.accounts[name];
+    if (!address) throw new CannotJudgeError(`Account "${name}" has no address.`);
+    return address;
+  };
+  const watched = suite.watch.map((name) => ({ name, address: addressOf(name) }));
+  /** The watched accounts that must not move on this step. */
+  const guarded = (a: Alone) =>
+    watched.filter(({ address }) =>
+      mustHold(address, {
+        requester: a.request.from,
+        claimed: a.context.sender,
+        quotaStated: a.step.expect.quota !== null,
+      }),
+    );
+
   const earlierSends = new Map<Address, bigint>();
   const sequenceStep = (a: Alone, nonceOffset: bigint): SequenceStep => {
     // The quota watched is that of the request's sender, who a direct call may only claim to be.
@@ -517,9 +540,14 @@ async function applyOrder(
     return {
       request: a.request,
       context: own ? { ...a.context, nonce: a.context.nonce + nonceOffset } : a.context,
-      quota: suite.quota
-        ? { target: suite.quota.target, data: quotaCalldata(suite.quota, a.context.sender) }
-        : null,
+      quota: !suite.quota
+        ? null
+        : watched.length === 0
+          ? { target: suite.quota.target, data: quotaCalldata(suite.quota, a.context.sender) }
+          : // The driver reads one view per step: the claimed sender's quota first, then the
+            // watched ones, batched.
+            quotaBatch(suite.quota, [a.context.sender, ...guarded(a).map((w) => w.address)]),
+      ...(watched.length === 0 ? {} : { extraGas: 40_000n * BigInt(watched.length + 1) }),
       ...(a.step.willPay ? { direct: true } : {}),
     };
   };
@@ -629,14 +657,30 @@ async function applyOrder(
 
     // Quota change in this order, only where the driver can be believed.
     let quota: StepReport['quota'] = null;
+    const bystanders = guarded(a);
+    // Unknown until shown otherwise; a request that is never included moves nothing.
+    let changes: (bigint | null)[] = bystanders.map(() => null);
     if (suite.quota) {
       const priced = a.effectivePrice === gasPrice;
       if (index < 0 || (outcome === 'rejected' && order === 'depends')) {
         const now = accounts[step.from]?.quota;
         quota = typeof now === 'bigint' ? { before: now, after: now, change: 0n } : 'unreadable';
+        changes = bystanders.map(() => 0n);
       } else if (seq && faithful && trusted && priced) {
-        const before = decodeQuota(suite.quota, seq.quotaBefore);
-        const after = decodeQuota(suite.quota, seq.quotaAfter);
+        const view = suite.quota;
+        const read = (data: Hex) =>
+          watched.length === 0
+            ? [decodeQuota(view, data)]
+            : decodeBatch(view, data, bystanders.length + 1);
+        const [was, ...othersWere] = read(seq.quotaBefore);
+        const [is, ...othersAre] = read(seq.quotaAfter);
+        const before = was ?? null;
+        const after = is ?? null;
+        changes = bystanders.map((_, i) => {
+          const then = othersWere[i] ?? null;
+          const now = othersAre[i] ?? null;
+          return then === null || now === null ? null : now - then;
+        });
         quota =
           before === null || after === null
             ? 'unreadable'
@@ -660,6 +704,10 @@ async function applyOrder(
     if (claim && claim.events !== null) {
       caveats.push('Events are not simulated: that expectation is checked on chain only.');
     }
+    const moved =
+      watched.length === 0
+        ? {}
+        : { watched: bystanders.map((w, i) => ({ ...w, change: changes[i] ?? null })) };
     return {
       name: step.name,
       line: step.line,
@@ -670,7 +718,7 @@ async function applyOrder(
       payer,
       method,
       detail,
-      ...compare(step, { outcome, payer, quota, reservation, returns }),
+      ...compare(step, { outcome, payer, quota, reservation, returns, ...moved }),
       alone: { outcome: a.outcome, detail: a.detail },
       order,
       forms: a.forms,
@@ -691,6 +739,7 @@ async function applyOrder(
         reservation,
       },
       quota,
+      ...moved,
       caveats,
     };
   });
@@ -704,6 +753,7 @@ function compare(
     quota: StepReport['quota'];
     reservation: bigint;
     returns: boolean | null;
+    watched?: StepReport['watched'];
   },
 ): Pick<StepReport, 'result' | 'mismatches'> {
   const { expect } = step;
@@ -737,6 +787,14 @@ function compare(
       String(wanted),
       got === null ? 'unreadable' : String(got),
       got === null,
+    );
+  }
+  for (const { name, change } of got.watched ?? []) {
+    differ(
+      `quota of watched account ${name}`,
+      'unchanged',
+      change === null ? 'unreadable' : change === 0n ? 'unchanged' : `a change of ${change} wei`,
+      change === null,
     );
   }
   return { result: wrong ? 'fail' : mismatches.length > 0 ? 'undetermined' : 'pass', mismatches };

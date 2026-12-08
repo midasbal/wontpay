@@ -82,6 +82,7 @@ export function buildPlan(suite: Suite, report: CheckReport, committer: Address)
     sponsor: suite.sponsor.address,
     usesNonce: suite.sponsor.usesNonce,
     quota: suite.quota,
+    ...(suite.watch.length === 0 ? {} : { watch: suite.watch }),
     waterLevel: suite.waterLevel
       ? {
           maxTxPerBlock: `${suite.waterLevel.maxTxPerBlock}`,
@@ -112,6 +113,7 @@ export function suiteOf(plan: Plan): Suite {
         }
       : null,
     quota: plan.quota,
+    watch: plan.watch ?? [],
     accounts: plan.accounts,
     steps: plan.steps.map((step) => stepOf(plan, step)),
   };

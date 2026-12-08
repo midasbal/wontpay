@@ -53,6 +53,9 @@ export function renderPlan(summary: PlanSummary, cap: bigint | undefined, color:
       `Step(s) ${direct.join(', ')}: direct calls to willPay, ordinary transactions that their sender pays for.`,
     );
   }
+  if (plan.watch) {
+    marks.push(`Watched, their quota must not move on others' steps: ${plan.watch.join(', ')}.`);
+  }
   const lines = [
     bold(`${plan.name}: what would be sent`, color),
     `sponsor ${plan.sponsor}, chain ${plan.chainId}, predicted at block ${plan.predictedAtBlock}`,
@@ -78,7 +81,9 @@ export function renderEvent(event: ProveEvent): string {
   const { observed, differences } = event;
   const where = observed.receipt ? `block ${observed.receipt.blockNumber}` : 'not included';
   const logs = observed.willPay ? `, ${observed.willPay.events} sponsor event(s)` : '';
-  const head = `${event.index}. ${event.name}: ${observed.outcome}, ${observed.paidBy} pays${logs} (${differences.length === 0 ? 'as predicted' : 'NOT as predicted'})  ${where}  ${event.txHash}`;
+  const held = observed.watched?.filter((w) => w.mustHold);
+  const watched = held?.length ? `, ${held.length} watched account(s) checked` : '';
+  const head = `${event.index}. ${event.name}: ${observed.outcome}, ${observed.paidBy} pays${logs}${watched} (${differences.length === 0 ? 'as predicted' : 'NOT as predicted'})  ${where}  ${event.txHash}`;
   return `${[head, ...differences.map((d) => `   ${d}`)].join('\n')}\n`;
 }
 

@@ -158,6 +158,11 @@ and evidence in [PROVE.md](PROVE.md).
    policy sees the real balance.
 6. Order (below), gas estimate with `payer` for steps that succeed, compare with expectations.
 
+With `watch` (`core/suite/watch.ts`) the quota view the ordering driver reads is a Multicall3
+`aggregate3` of the claimed account and the watched ones, so the driver is unchanged and a file
+without `watch` asks exactly what it did before. The plan, the observations and the pack gain their
+`watch` fields only when the file has one.
+
 **An undeployed policy** (`core/setup`). Between steps 2 and 3:
 
 1. Refuse shapes that cannot be reproduced (proxy, initializer, unlinked libraries, no `willPay`).
@@ -211,7 +216,8 @@ account has a transaction of unknown fate.
 Recompute the commitment hash and compare it with the transaction's data; require it to be mined
 before every step; decode each step's bytes and compare with the plan; run the same observation
 code `prove` ran, and the same snapshot code, at the same blocks; regenerate the write-up. Report
-every difference. Needs no key. Because the write-up is compared byte for byte, changing it needs a
+every difference. Where the endpoint cannot answer something the pack records, there is no verdict
+rather than a difference. Needs no key. Because the write-up is compared byte for byte, changing it needs a
 new pack schema version.
 
 ## RPC: pacing and errors
@@ -235,7 +241,9 @@ automatically.
 
 **Self-test, before any simulated verdict:** check the chain ID; then with `payer` set, overlay "always
 false" code on the payer and require a revert, and "always true" and require success, in both fee
-forms. An endpoint that ignores `payer` or the override would otherwise approve everything. The
+forms. An endpoint that ignores `payer` or the override would otherwise approve everything. Before an
+undeployed policy is judged, a probe on the sponsor registry (a proxy) must also show that `state`
+replaces storage instead of adding to it. A failure names what is missing. The
 overlay needs a payer with a real funded vault (default FaucetSponsor, `--payer`). When `explain`
 reads old state, the sender's nonce at N-1 must equal what the block data implies; when `check` is
 given a past block, a call there must report that block number. An endpoint that silently serves
@@ -301,7 +309,8 @@ never by hand:
 - A test rejects fixtures without provenance.
 - `test/fixtures/` is excluded from the formatter, so recorded data is never rewritten.
 - When a newer version asks for something a fixture lacks, the recorder's `--extend` keeps what was
-  recorded and fetches only the missing requests, noting `extendedAt`.
+  recorded and fetches only the missing requests, noting `extendedAt`, and `extendedFrom` if they
+  came from another host.
 - A case the chain has not produced is not fabricated as a fixture. Pure functions are tested with
   plain inputs that are clearly not chain data.
 - The send loop and its interruptions are tested against a small constructed chain in

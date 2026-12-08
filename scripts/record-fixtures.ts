@@ -6,7 +6,7 @@
  *   node scripts/record-fixtures.ts snapshot-<name>=<scenario.yaml> one `snapshot`
  *   node scripts/record-fixtures.ts verify-<name>=<packDir>         one `verify`, printed as the CLI does
  *   node scripts/record-fixtures.ts contract-<name>=<file.sol>:<Contract>   one check contract
- *   node scripts/record-fixtures.ts demo-field-order=demo           the field order demonstration
+ *   node scripts/record-fixtures.ts demo-field-order=demo           a demonstration (or demo-identity)
  *   node scripts/record-fixtures.ts --extend <name> [...]           add requests a newer version makes
  *
  * It runs the command against the endpoint and stores every request and response, with provenance.
@@ -29,7 +29,8 @@ import {
 } from '../src/core/index.ts';
 import { loadPolicy } from '../src/node/policy.ts';
 import { runContract } from './contract-check.ts';
-import { demonstrate } from './field-order.ts';
+import { demonstrate as fieldOrder } from './field-order.ts';
+import { SCENARIO as IDENTITY, demonstrate as identity } from './identity.ts';
 
 interface Exchange {
   method: string;
@@ -47,6 +48,10 @@ interface Subject {
 }
 
 const root = join(import.meta.dirname, '..');
+const DEMOS: Record<string, { demonstrate: typeof fieldOrder; scenario: string }> = {
+  'demo-field-order': { demonstrate: fieldOrder, scenario: 'scenarios/field-order/mutant.yaml' },
+  'demo-identity': { demonstrate: identity, scenario: IDENTITY },
+};
 const url = process.env.WONTPAY_RPC_URL ?? ATLANTIC.rpcUrl;
 const directory = join(root, 'test', 'fixtures');
 const live = httpTransport(url);
@@ -67,8 +72,9 @@ async function perform(subject: Subject, transport: Transport): Promise<string> 
       const result = await runContract(rpc, file, name);
       return JSON.stringify(result, (_, v) => (typeof v === 'bigint' ? v.toString() : v));
     }
-    if (subject.name === 'demo-field-order') {
-      const ok = await demonstrate(rpc, (line) => process.stdout.write(`${line}\n`));
+    const demo = DEMOS[subject.name];
+    if (demo) {
+      const ok = await demo.demonstrate(rpc, (line) => process.stdout.write(`${line}\n`));
       return ok ? 'reproduced' : 'NOT reproduced';
     }
     if (subject.pack) {
@@ -130,7 +136,8 @@ function subjectOf(argument: string): Subject {
   if (!name || !target) throw new Error(`expected <name>=<txHash or scenario>, got ${argument}`);
   if (target.startsWith('0x')) return { name, txHash: target };
   if (name.startsWith('contract-')) return { name, contract: target };
-  if (name === 'demo-field-order') return { name, scenario: 'scenarios/field-order/mutant.yaml' };
+  const demo = DEMOS[name];
+  if (demo) return { name, scenario: demo.scenario };
   if (name.startsWith('verify-')) return { name, pack: target };
   const [scenario, block] = target.split('@');
   return { name, scenario: scenario as string, ...(block ? { block } : {}) };
@@ -165,9 +172,11 @@ for (const argument of extending ? args.slice(1) : args) {
   const fixture = {
     label: 'recorded chain data',
     chainId: Number(ATLANTIC.chainId),
-    endpointHost: live.host,
+    // An extended recording keeps its origin, and says where the rest came from if elsewhere.
+    endpointHost: previous?.endpointHost ?? live.host,
     retrievedAt: previous?.retrievedAt ?? retrievedAt,
     ...(previous ? { extendedAt: retrievedAt } : {}),
+    ...(previous && live.host !== previous.endpointHost ? { extendedFrom: live.host } : {}),
     blocks: previous?.blocks ?? (await provenance(exchanges)),
     subject,
     exchanges,

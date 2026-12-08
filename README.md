@@ -20,6 +20,7 @@ node dist/cli/main.js verify evidence/rehearsal/faucet-sponsor  # re-derive a re
 ```
 node dist/cli/main.js check scenarios/reference-policy/rules.yaml
 npm run demo:field-order    # a bug a unit test passes and the node does not
+npm run demo:identity       # a flawed policy that lets a stranger spend a user's quota
 ```
 
 A scenario can also describe [a direct call to willPay](docs/SCENARIOS.md#a-direct-call-to-willpay),
@@ -27,7 +28,7 @@ which spends quota without sponsoring anything
 ([example](scenarios/faucet-direct-calls.yaml)).
 
 See [docs/SCENARIOS.md](docs/SCENARIOS.md#a-policy-that-is-not-deployed),
-[docs/FIELD-ORDER.md](docs/FIELD-ORDER.md) and the reference policy in
+[docs/FIELD-ORDER.md](docs/FIELD-ORDER.md), [docs/IDENTITY.md](docs/IDENTITY.md) and the reference policy in
 [contracts](contracts/README.md).
 
 `prove` sends, with your own testnet key, after publishing on chain what it expects:
@@ -39,6 +40,30 @@ node dist/cli/main.js prove <scenario.yaml> --key <account>=WONTPAY_PRIVATE_KEY
 
 Scenario files: [docs/SCENARIOS.md](docs/SCENARIOS.md). Sending and evidence:
 [docs/PROVE.md](docs/PROVE.md).
+
+## Endpoints
+
+Tested on Pharos Atlantic, 2026-12-08:
+
+| What wontpay needs | `atlantic.dplabs-internal.com` (default) | Alchemy (`pharos-atlantic.g.alchemy.com`) |
+|---|---|---|
+| `payer` with code overrides in `eth_call`, both fee forms | works | works |
+| storage replaced by `state` (undeployed policies) | works | works |
+| state at old blocks (tried 2.4 million blocks back) | works | works |
+| `eth_getProof` saying whether an account exists | works | works |
+| `eth_estimateGas` with `payer` | works | works |
+| `eth_getBlockReceipts`, `eth_createAccessList` | works | works |
+| `explain`, `check`, `snapshot`, `verify` | works | works |
+| `prove` (sending) | works | not tried |
+
+**Reviewing this?** Use the default: nothing to set up. It allows 500 requests per 5 minutes and
+wontpay paces itself below that; one `check` or `verify` of a bundled file takes some tens. To use
+another endpoint, set `WONTPAY_RPC_URL`. Prefer that to `--rpc` for a URL with an API key in it,
+which would end up in your shell history. Reports and evidence packs record the host only.
+
+Other endpoints have not been tried. `check` and `prove` test one first and stop, naming what is
+missing, rather than answer; `verify` gives no verdict if old state or a recorded fact cannot be
+read.
 
 ## Development
 

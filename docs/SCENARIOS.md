@@ -24,6 +24,8 @@ quota:                         # optional
   field: remaining             # optional; default: the first value returned
   # to: <address>              # optional; default: the sponsor
 
+watch: [stranger]              # optional; accounts whose quota must not move on others' steps
+
 waterLevel:                    # optional; only if you know the chain's constants
   maxTxPerBlock: 1000          # M
   maxTxGas: 10000000           # G
@@ -56,6 +58,34 @@ steps:                         # in the order you would send them
 - An unknown key is an error. Every problem is reported as `file:line:column: message`.
 - `order: independent` (top level, default `sequential`) judges every step from the same starting
   state, like separate tests. `prove` does not accept such a file.
+
+## Watching other accounts
+
+`expect.quota` looks at the account that asks, or is claimed. `watch` looks at everybody else: that
+one user's requests, including hostile ones, leave another user's quota alone. It needs a `quota`
+view, so a sponsor with no readable quota cannot be watched.
+
+A listed account must not move on any step it is not the sender of. In a direct call the claimed
+account is left to `expect.quota` when the step has one, and held by `watch` when it has none, so a
+watched account is never unguarded.
+
+| Command | What is compared | If a watched quota moved |
+|---|---|---|
+| `check` | before and after each step in the simulation, batched through Multicall3 | the step fails; unreadable means `undetermined` |
+| `prove`, `verify` | at the block before and the block of the transaction, for every watched account | the run stops; `verify` exits 1 |
+
+On chain the comparison is between two blocks:
+
+- another transaction in the same block that touches the quota counts against the step, and a change
+  undone within the block does not show;
+- for a rejected step the two blocks span the whole wait, so anything in that window counts;
+- a quota that resets by time, if it resets between the two blocks, shows as a change;
+- before signing a step `prove` asks the node about that step again, not about the watched accounts.
+
+Examples: [faucet-direct-calls.yaml](../scenarios/faucet-direct-calls.yaml) and
+[shared-quota.yaml](../scenarios/reference-policy/shared-quota.yaml), whose last step is a stranger
+naming another account in `payerData`. [IDENTITY.md](IDENTITY.md) shows the assertion failing on a
+flawed policy.
 
 ## A direct call to willPay
 
@@ -198,6 +228,8 @@ is never printed back.
 
 `willPay` is asked directly when the sponsored simulation reverts, when `maxFeePerGas` is above the
 base fee, and when `usesNonce` is true.
+
+Which endpoints work is in the [README](../README.md#endpoints).
 
 Exit codes: 0 all as expected, 1 at least one failed, 3 none failed but something is undetermined,
 2 bad file or arguments, 4 RPC failure.

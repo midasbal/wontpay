@@ -70,6 +70,8 @@ export interface Suite {
   order: 'sequential' | 'independent';
   waterLevel: WaterLevel | null;
   quota: QuotaView | null;
+  /** Account names whose quota must not move on a step that is not theirs (suite/watch.ts). */
+  watch: string[];
   accounts: Record<string, Address>;
   steps: SuiteStep[];
 }

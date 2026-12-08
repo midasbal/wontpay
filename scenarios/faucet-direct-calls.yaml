@@ -14,6 +14,10 @@ quota:
   view: allowanceOf(address) returns (uint256 remaining, uint256 period)
   field: remaining
 
+# The bystander. Its allowance must not move on a step it takes no part in. In the second step it
+# is the claimed account, and `expect.quota` there says what happens to it.
+watch: [other]
+
 accounts:
   # The burn address: it exists, and having no key, nobody can use up its daily allowance.
   # With --key user=..., prove uses the key's address instead.

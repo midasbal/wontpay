@@ -10,6 +10,7 @@ import { address, array, hex, object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
 import { checkHistory } from '../rpc/self-test.ts';
 import { readQuota } from '../suite/quota.ts';
+import { mustHold } from '../suite/watch.ts';
 import type { Observation, Plan, PlanStep } from './types.ts';
 
 async function quotaAt(rpc: Rpc, plan: Plan, step: PlanStep, before: bigint, after: bigint) {
@@ -20,6 +21,45 @@ async function quotaAt(rpc: Rpc, plan: Plan, step: PlanStep, before: bigint, aft
   return was === null || is === null
     ? ('unreadable' as const)
     : { before: `${was}`, after: `${is}` };
+}
+
+/** The accounts of `watch` that this step may not move. */
+export function guardedBy(plan: Plan, step: PlanStep): string[] {
+  const parties = {
+    requester: step.sender,
+    claimed: step.willPay?.sender ?? step.sender,
+    quotaStated: step.expect.quota !== null,
+  };
+  return (plan.watch ?? []).filter((name) => {
+    const account = plan.accounts[name];
+    return account !== undefined && mustHold(account, parties);
+  });
+}
+
+/** Nothing at all for a plan without `watch`, so that its observations are as they always were. */
+async function watchedAt(
+  rpc: Rpc,
+  plan: Plan,
+  step: PlanStep,
+  before: bigint,
+  after: bigint,
+): Promise<Pick<Observation, 'watched'>> {
+  if (!plan.watch || !plan.quota) return {};
+  const guarded = guardedBy(plan, step);
+  const watched: NonNullable<Observation['watched']> = [];
+  for (const name of plan.watch) {
+    const account = plan.accounts[name];
+    if (!account) throw new CannotJudgeError(`The plan watches "${name}", which has no address.`);
+    const was = await readQuota(rpc, plan.quota, account, numberToHex(before));
+    const is = await readQuota(rpc, plan.quota, account, numberToHex(after));
+    watched.push({
+      name,
+      account,
+      mustHold: guarded.includes(name),
+      quota: was === null || is === null ? 'unreadable' : { before: `${was}`, after: `${is}` },
+    });
+  }
+  return { watched };
 }
 
 export async function observeIncluded(
@@ -58,6 +98,7 @@ export async function observeIncluded(
         ? { before: `${vault.before}`, after: `${vault.after}`, reconciliation: vaultCheck.status }
         : null,
     quota: await quotaAt(rpc, plan, step, number - 1n, number),
+    ...(await watchedAt(rpc, plan, step, number - 1n, number)),
   };
 }
 
@@ -132,6 +173,7 @@ export async function observeDirect(
     senderBalance: { before: `${await balanceAt(previous)}`, after: `${await balanceAt(at)}` },
     vault: null,
     quota: await quotaAt(rpc, plan, step, number - 1n, number),
+    ...(await watchedAt(rpc, plan, step, number - 1n, number)),
     willPay: {
       events: logs.filter((log) => String(object(log, 'log').address).toLowerCase() === sponsor)
         .length,
@@ -172,6 +214,7 @@ export async function observeAbsent(
     senderBalance: { before: `${before}`, after: `${after}` },
     vault: null,
     quota: await quotaAt(rpc, plan, step, blocks.before, blocks.after),
+    ...(await watchedAt(rpc, plan, step, blocks.before, blocks.after)),
   };
 }
 
@@ -196,6 +239,14 @@ export function missed(step: PlanStep, observed: Observation): string[] {
       quota === null || quota === 'unreadable'
         ? 'unreadable'
         : `${BigInt(quota.after) - BigInt(quota.before)}`,
+    );
+  }
+  for (const { name, mustHold: held, quota } of observed.watched ?? []) {
+    if (!held) continue;
+    const moved = quota === 'unreadable' ? null : BigInt(quota.after) - BigInt(quota.before);
+    if (moved === 0n) continue;
+    out.push(
+      `quota of watched account ${name}: must not move, on chain ${moved === null ? 'unreadable' : `changed by ${moved} wei`}`,
     );
   }
   return out;

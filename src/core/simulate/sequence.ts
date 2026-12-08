@@ -41,6 +41,8 @@ export interface SequenceStep {
   quota: { target: Address; data: Hex } | null;
   /** Run `willPay` as an ordinary call, not as the authorization of a sponsored request. */
   direct?: boolean;
+  /** Gas this step needs beyond the usual margin, for a larger quota view. */
+  extraGas?: bigint;
 }
 
 export interface SequenceOutcome {
@@ -72,7 +74,10 @@ export async function runSequence(
   }
 
   const capped = (gas: bigint) => (gas < MAX_AUTHORIZATION_GAS ? gas : MAX_AUTHORIZATION_GAS);
-  const gas = steps.reduce((sum, step) => sum + capped(step.request.gas) + 200_000n, 1_000_000n);
+  const gas = steps.reduce(
+    (sum, step) => sum + capped(step.request.gas) + 200_000n + (step.extraGas ?? 0n),
+    1_000_000n,
+  );
   const data = encodeFunctionData({
     abi: driverAbi,
     functionName: 'run',

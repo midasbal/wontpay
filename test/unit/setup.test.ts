@@ -103,6 +103,22 @@ test('the field order mutant fails its scenario, and says why', async () => {
   assert.match(out, /WARNING willPay's context struct is not named as in the specification/);
 });
 
+test('check on the flawed identity file fails and names the account that paid', async () => {
+  let out = '';
+  const code = await run(['check', 'scenarios/identity/mutant.yaml', '--no-color'], {
+    out: (text) => {
+      out += text;
+    },
+    err: () => {},
+    env: {},
+    color: false,
+    rpc: replayRpc(loadFixture('demo-identity')),
+  });
+  assert.equal(code, 1, out);
+  assert.match(out, /mismatch: quota of watched account user/);
+  assert.match(out, /watched: user MOVED by -0\.00015 PHRS/);
+});
+
 test('a sponsor that is not deployed cannot be sent to or snapshotted', async () => {
   const suite = loadSuite('scenarios/field-order/mutant.yaml');
   const never = replayRpc({ ...loadFixture('demo-field-order'), exchanges: [] });

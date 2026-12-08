@@ -40,5 +40,5 @@ Not tested: a sponsored transaction paid by this contract.
 | File | What it is |
 |---|---|
 | `SequenceDriver.sol`, `SetupDriver.sol` | never deployed; laid over addresses for one `eth_call`. Their bytes are embedded in the library and a test checks they match |
-| `mutant/` | a deliberately wrong policy, see [FIELD-ORDER.md](../docs/FIELD-ORDER.md) |
+| `mutant/` | deliberately wrong policies, **do not deploy**: see [FIELD-ORDER.md](../docs/FIELD-ORDER.md) and [IDENTITY.md](../docs/IDENTITY.md) |
 | `test/` | contracts run only to check things |

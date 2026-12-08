@@ -1,8 +1,10 @@
 // The failing endpoints below are constructed stand-ins, not chain data.
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { CannotJudgeError, check, createRpc, explain, selfTest } from '../../src/core/index.ts';
-import { loadFixture, recordedCheck, replayRpc } from '../helpers/fixtures.ts';
+import { loadPolicy } from '../../src/node/policy.ts';
+import { loadFixture, recordedCheck, replayRpc, root } from '../helpers/fixtures.ts';
 
 /** An endpoint that ignores `payer` runs a plain call, so every probe "succeeds". */
 const ignoresPayer = createRpc({
@@ -65,6 +67,25 @@ test('check gives no verdict at all when the self-test fails', async () => {
   await assert.rejects(check(replayRpc(fixture, ignoresOverride), suite), (error: Error) => {
     assert.ok(error instanceof CannotJudgeError);
     assert.match(error.message, /failed the self-test, so no verdict is given/);
+    assert.match(error.message, /Missing: `payer` with code overrides in eth_call/);
+    return true;
+  });
+});
+
+test('an overlay check gets no verdict where `state` does not replace storage', async () => {
+  const { fixture, suite } = recordedCheck('check-ref-spent-today');
+  /** Constructed: the endpoint adds `state` to the real storage, so a real slot shows through. */
+  const merges = (method: string, params: readonly unknown[]) =>
+    method === 'eth_call' && JSON.stringify(params[2] ?? {}).includes('"state"')
+      ? { result: `0x${'1'.padStart(64, '0')}${'2a'.padStart(64, '0')}` as const }
+      : undefined;
+  const policy = loadPolicy(
+    suite.policy as NonNullable<typeof suite.policy>,
+    join(root, suite.source),
+  );
+  await assert.rejects(check(replayRpc(fixture, merges), suite, { policy }), (error: Error) => {
+    assert.ok(error instanceof CannotJudgeError);
+    assert.match(error.message, /Missing: storage overrides \(`state`\) in eth_call/);
     return true;
   });
 });

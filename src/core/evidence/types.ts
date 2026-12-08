@@ -56,6 +56,8 @@ export interface Plan {
   sponsor: Address;
   usesNonce: boolean;
   quota: QuotaView | null;
+  /** Present only if the scenario watches accounts: their quota must not move (suite/watch.ts). */
+  watch?: string[];
   waterLevel: { maxTxPerBlock: Dec; maxTxGas: Dec } | null;
   accounts: Record<string, Address>;
   committer: Address;
@@ -92,6 +94,14 @@ export interface Observation {
   vault: { before: Dec; after: Dec; reconciliation: string } | null;
   /** For a direct call, the quota of the claimed sender. */
   quota: { before: Dec; after: Dec } | 'unreadable' | null;
+  /** Present only if the plan watches accounts: every one of them, at the same two blocks. */
+  watched?: {
+    name: string;
+    account: Address;
+    /** Whether this step may not move it; false for the accounts taking part. */
+    mustHold: boolean;
+    quota: { before: Dec; after: Dec } | 'unreadable';
+  }[];
   /** Present only for an included direct call. */
   willPay?: {
     /** Logs emitted by the sponsor in this transaction. */

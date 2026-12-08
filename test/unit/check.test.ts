@@ -41,6 +41,12 @@ test('direct calls on the live sponsor: own claim reserves, another claim is ref
   assert.deepEqual([other.outcome, other.willPay?.returns], ['success', false]);
   assert.equal(other.quota !== 'unreadable' && other.quota?.change, 0n);
   assert.notEqual(other.willPay?.context.sender, other.from.address);
+  // The bystander is read on the step it takes no part in; on the other it is the claimed account.
+  assert.deepEqual(
+    own.watched?.map((w) => [w.name, w.change]),
+    [['other', 0n]],
+  );
+  assert.deepEqual(other.watched, []);
 });
 
 test('an ordered file: the second request depends on the first', async () => {

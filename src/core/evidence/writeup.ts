@@ -43,6 +43,14 @@ function evidence(planned: PlanStep, step: PackStep): string[] {
   const whose = planned.willPay ? 'Quota of the claimed sender' : 'Sender quota';
   if (quota === 'unreadable') lines.push('- Quota: unreadable');
   else if (quota) lines.push(`- ${whose}: ${change(quota)}`);
+  for (const { name, account, mustHold, quota: seen } of observed.watched ?? []) {
+    const what = seen === 'unreadable' ? 'unreadable' : change(seen);
+    lines.push(
+      mustHold
+        ? `- Watched \`${name}\` (\`${account}\`), must not move: quota ${what}`
+        : `- Watched \`${name}\` (\`${account}\`), taking part in this step so not asserted here: quota ${what}`,
+    );
+  }
   if (observed.willPay) {
     const { events, simulatedReturns } = observed.willPay;
     lines.push(
@@ -87,6 +95,11 @@ export function writeup(plan: Plan, commitment: CommitmentRecord, steps: PackSte
     '- The node answers recorded just before each signature are not part of the commitment.',
     ...(plan.steps.some((s) => s.willPay)
       ? ['- What `willPay` returned in a direct call. Only its effects are on chain.']
+      : []),
+    ...(plan.watch
+      ? [
+          '- A watched quota is compared between two blocks: another transaction in the same block that touches it would count against the step, and a change undone within the block would not show.',
+        ]
       : []),
     '',
   );

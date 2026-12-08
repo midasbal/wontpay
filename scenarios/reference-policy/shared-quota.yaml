@@ -16,6 +16,9 @@ sponsor:
 quota:
   view: remaining(address) returns (uint256 remaining)
 
+# Neither account's quota may move on a step that is not its own, including the hostile one.
+watch: [user, control]
+
 accounts:
   owner: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
   user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
@@ -55,3 +58,14 @@ steps:
     gas: 150_000
     maxFeePerGas: 8 gwei
     expect: { outcome: success, payer: sponsor, quota: reserved }
+
+  # The identity case: naming another account in payerData must not reach its quota. The amount
+  # (0.00045) fits what the user has left, so a policy that trusted payerData would approve it.
+  - name: a stranger naming the user in payerData is refused
+    from: stranger
+    to: app
+    data: 0xaabbccdd
+    payerData: 0x000000000000000000000000dDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+    gas: 150_000
+    maxFeePerGas: 3 gwei
+    expect: { outcome: refused, payer: sender, quota: unchanged }

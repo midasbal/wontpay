@@ -1,0 +1,38 @@
+# A DELIBERATELY FLAWED policy, contracts/mutant/PayerDataIdentity.sol, takes the account to charge
+# from payerData. This file expects what a sound policy does, so check FAILS and names the account
+# whose quota moved. See docs/IDENTITY.md. Do not deploy the contract.
+version: 1
+name: "Payer data identity, deliberately flawed: this check is meant to FAIL"
+
+sponsor:
+  policy:
+    source: ../../contracts/mutant/PayerDataIdentity.sol
+    owner: user
+    constructor: [86400, 200_000]
+    setup:
+      - call: setLimit
+        args: [[user], 0.003 PHRS]
+      - call: setAllowed
+        args: [[[app, "0xaabbccdd"]], true]
+
+quota:
+  view: remaining(address) returns (uint256 remaining)
+
+# The user takes no part in the step below, so its quota must not move.
+watch: [user]
+
+accounts:
+  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+  stranger: 0x2222222222222222222222222222222222222222
+  app: 0x3333333333333333333333333333333333333333
+
+steps:
+  - name: a stranger naming the user in payerData
+    from: stranger
+    to: app
+    data: 0xaabbccdd
+    # The user's address as 32 bytes. A sender can write anything here.
+    payerData: 0x000000000000000000000000dDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+    gas: 150_000
+    # This quota is the stranger's own, which stays unchanged either way.
+    expect: { outcome: refused, payer: sender, quota: unchanged }

@@ -67,17 +67,28 @@ export {
   selfTest,
 } from './rpc/self-test.ts';
 export { httpTransport, type RpcResponse, type Transport } from './rpc/transport.ts';
+export { type Overlay, overlayRpc } from './setup/overlay.ts';
+export { checkShape, runSetup, type SetupInput, type SetupResult } from './setup/run.ts';
+export type {
+  ArgValue,
+  OverlayReport,
+  PolicyArtifact,
+  PolicySpec,
+  StorageLayout,
+} from './setup/types.ts';
 export { type Authorization, directWillPay, type SimRequest } from './simulate/calls.ts';
 export { type Judgement, judge } from './simulate/judge.ts';
 export { type Replay, type ReplayLine, replay } from './simulate/replay.ts';
+export { parseAmount } from './suite/amount.ts';
 export {
   type CheckMethod,
   type CheckOptions,
   type CheckReport,
   check,
+  OVERLAY_LABEL,
   type StepReport,
 } from './suite/check.ts';
-export { type ParseOptions, parseAmount, parseSuite } from './suite/parse.ts';
+export { type ParseOptions, parseSuite } from './suite/parse.ts';
 export { type Snapshot, snapshot } from './suite/snapshot.ts';
 export type { Fee, QuotaExpectation, QuotaView, Suite, SuiteStep } from './suite/types.ts';
 export { type Signature, type Signer, signPlainTx, signSponsoredTx } from './tx/signer.ts';

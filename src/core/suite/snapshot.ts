@@ -7,7 +7,7 @@ import {
   readVault,
   type VaultState,
 } from '../admission/state.ts';
-import { CannotJudgeError } from '../errors.ts';
+import { CannotJudgeError, InputError } from '../errors.ts';
 import { hex, object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
 import { readQuota } from './quota.ts';
@@ -33,6 +33,11 @@ export async function snapshot(
   suite: Suite,
   options: { block?: bigint } = {},
 ): Promise<Snapshot> {
+  if (suite.policy) {
+    throw new InputError(
+      'A snapshot needs a deployed sponsor; this file describes one that is not.',
+    );
+  }
   const chainId = quantity(await rpc.result('eth_chainId', []), 'chain id');
   if (chainId !== suite.chainId) {
     throw new CannotJudgeError(

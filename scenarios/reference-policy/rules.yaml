@@ -1,0 +1,110 @@
+version: 1
+name: "Reference policy: what it sponsors"
+order: independent
+
+sponsor:
+  policy:
+    source: ../../contracts/QuotaSponsor.sol
+    owner: owner
+    constructor: [86400, 200_000] # period in seconds, per call gas cap
+    setup:
+      - call: setLimit
+        args: [[user, control], 0.003 PHRS]
+      - call: setAllowed
+        args: [[[app, "0xaabbccdd"], [multicall, "getEthBalance(address)"]], true]
+
+quota:
+  view: remaining(address) returns (uint256 remaining)
+
+accounts:
+  owner: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+  control: 0x000000000000000000000000000000000000dEaD
+  stranger: 0x2222222222222222222222222222222222222222
+  # Targets: an address without code, so the call itself can never revert; another; Multicall3.
+  app: 0x3333333333333333333333333333333333333333
+  other: 0x4444444444444444444444444444444444444444
+  multicall: 0xcA11bde05977b3631167028862bE2a173976CA11
+
+steps:
+  - name: S01 an allowed call
+    from: user
+    to: app
+    data: 0xaabbccdd
+    gas: 120_000
+    expect: { outcome: success, payer: sponsor, quota: reserved }
+  - name: S02 the control account, same call
+    from: control
+    to: app
+    data: 0xaabbccdd
+    gas: 120_000
+    expect: { outcome: success, payer: sponsor, quota: reserved }
+  - name: S03 a sender with no quota
+    from: stranger
+    to: app
+    data: 0xaabbccdd
+    gas: 120_000
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+  - name: S04 a target that is not allowed
+    from: user
+    to: other
+    data: 0xaabbccdd
+    gas: 120_000
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+  - name: S05 a function that is not allowed
+    from: user
+    to: app
+    data: 0xdeadbeef
+    gas: 120_000
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+  - name: S06 a call that sends 1 wei
+    from: user
+    to: app
+    data: 0xaabbccdd
+    gas: 120_000
+    value: 1
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+  - name: S07 gas limit exactly at the cap
+    from: user
+    to: app
+    data: 0xaabbccdd
+    gas: 200_000
+    expect: { outcome: success, payer: sponsor, quota: reserved }
+  - name: S08 gas limit one above the cap
+    from: user
+    to: app
+    data: 0xaabbccdd
+    gas: 200_001
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+  - name: S09 reservation equal to the whole quota
+    from: user
+    to: app
+    data: 0xaabbccdd
+    gas: 150_000
+    maxFeePerGas: 20 gwei
+    expect: { outcome: success, payer: sponsor, quota: reserved }
+  - name: S10 reservation above the quota by one gas
+    from: user
+    to: app
+    data: 0xaabbccdd
+    gas: 150_001
+    maxFeePerGas: 20 gwei
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+  - name: S13 an allowed contract call
+    from: user
+    to: multicall
+    data: 0x4d2301cc000000000000000000000000ddb104e537a4a5ed29d302e55a3abe7f9ff8f479
+    gas: 120_000
+    expect: { outcome: success, payer: sponsor, quota: reserved }
+  - name: S14 approved, but the call itself reverts
+    from: user
+    to: multicall
+    data: 0x4d2301cc
+    gas: 120_000
+    expect: { outcome: app-revert, payer: sponsor, quota: reserved }
+  - name: S15 empty calldata
+    from: user
+    to: app
+    data: 0x
+    gas: 120_000
+    expect: { outcome: refused, payer: sender, quota: unchanged }

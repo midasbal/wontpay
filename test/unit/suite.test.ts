@@ -67,7 +67,7 @@ test('problems name their line and column', () => {
     ],
     ['version: 1', 'version: 2', /f\.yaml:1:10: only "version: 1"/],
     ['name: example', 'nmae: example', /f\.yaml:2:1: unknown key "nmae"/],
-    ['  address:', '  policy: x\n  address:', /f\.yaml:4:11: sponsor\.policy .* not supported yet/],
+    ['  address:', '  policy: x\n  address:', /f\.yaml:4:11: sponsor\.policy must be a mapping/],
     ['value: 1.5 gwei', 'value: 1.5', /f\.yaml:13:12: step\.value must be wei/],
   ];
   for (const [from, to, expected] of cases) {

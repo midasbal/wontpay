@@ -4,17 +4,23 @@
  * A step is first judged on its own, from the node's sponsored simulation. If an earlier step in
  * the file could have changed the sponsor's state, the sequence driver replays the order, and its
  * answer is used only where it agrees with the node on each step taken alone.
+ *
+ * For a policy that is not deployed, its setup is run first and the result is laid over a funded
+ * sponsor's address for every simulation that follows (core/setup).
  */
 import { type Address, type Hex, numberToHex } from 'viem';
 import { type AdmissionCheck, admissionChecks } from '../admission/checks.ts';
 import { type AccountState, readAccount, readVault, type VaultState } from '../admission/state.ts';
 import type { PaymentContext } from '../context/payment-context.ts';
-import { CannotJudgeError } from '../errors.ts';
+import { CannotJudgeError, InputError } from '../errors.ts';
 import type { Outcome, Payer } from '../outcome/types.ts';
 import type { CallResult } from '../rpc/call.ts';
 import { object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
 import { requireSelfTest, type SelfTestReport } from '../rpc/self-test.ts';
+import { overlayRpc } from '../setup/overlay.ts';
+import { runSetup, type SetupResult } from '../setup/run.ts';
+import type { OverlayReport, PolicyArtifact } from '../setup/types.ts';
 import {
   type Authorization,
   callBody,
@@ -81,13 +87,20 @@ export interface CheckReport {
   undetermined: number;
   caveats: string[];
   selfTest: SelfTestReport;
+  /** Set when the sponsor is not deployed: every verdict is then a simulation on a copy. */
+  overlay: OverlayReport | null;
 }
 
 export interface CheckOptions {
   selfTestPayer?: Address;
   /** Judge at this past block instead of the latest. */
   block?: bigint;
+  /** The compiled contract of `sponsor.policy`. */
+  policy?: PolicyArtifact;
 }
+
+export const OVERLAY_LABEL =
+  'node simulation on a borrowed address and vault, storage copied by the tool, nonce 0, no receipt';
 
 /** Everything known about one step before the order of steps is considered. */
 export interface Alone {
@@ -120,9 +133,14 @@ export async function check(
   suite: Suite,
   options: CheckOptions = {},
 ): Promise<CheckReport> {
+  if (suite.policy && !options.policy) {
+    throw new InputError(`${suite.source}: the compiled contract of sponsor.policy is needed.`);
+  }
+  // An overlay borrows this vault, so it is also the one the endpoint is tested with.
+  const payer = options.selfTestPayer ?? (suite.policy ? suite.sponsor.address : undefined);
   const selfTest = await requireSelfTest(rpc, {
     chainId: suite.chainId,
-    ...(options.selfTestPayer === undefined ? {} : { payer: options.selfTestPayer }),
+    ...(payer === undefined ? {} : { payer }),
     ...(options.block === undefined ? {} : { atBlock: options.block }),
   });
   const tag = options.block === undefined ? 'latest' : numberToHex(options.block);
@@ -135,24 +153,49 @@ export async function check(
   const at = numberToHex(block.number);
   const sponsor = suite.sponsor.address;
 
-  const accounts: CheckReport['accounts'] = {};
+  const states: Record<string, AccountState> = {};
   for (const name of new Set(suite.steps.map((step) => step.from))) {
     const address = suite.accounts[name];
     if (!address) throw new CannotJudgeError(`Account "${name}" has no address.`);
-    const state = await readAccount(rpc, address, at);
-    const quota = suite.quota
-      ? ((await readQuota(rpc, suite.quota, address, at)) ?? 'unreadable')
-      : null;
-    accounts[name] = { ...state, quota };
+    states[name] = await readAccount(rpc, address, at);
   }
   const vault = await readVault(rpc, sponsor, at);
 
-  const alone: Alone[] = [];
-  for (const step of suite.steps) {
-    const account = accounts[step.from] as AccountState;
-    alone.push(await judgeStep(rpc, suite, step, account, vault, block));
+  let setup: SetupResult | null = null;
+  if (suite.policy && options.policy) {
+    setup = await runSetup(rpc, {
+      source: suite.source,
+      policy: options.policy,
+      spec: suite.policy,
+      borrow: sponsor,
+      addresses: [...Object.values(suite.accounts), ...suite.steps.map((step) => step.to)],
+      selectors: suite.steps
+        .filter((step) => step.data.length >= 10)
+        .map((step) => step.data.slice(0, 10) as Hex),
+      asks: suite.steps.map(
+        (step) => requestOf(suite, step, states[step.from] as AccountState, block).context,
+      ),
+      block,
+    });
   }
-  const reports = await applyOrder(rpc, suite, alone, accounts, block, at);
+  // From here on the sponsor's code and storage are the copied policy's, if there is one.
+  const sim = setup ? overlayRpc(rpc, setup.overlay) : rpc;
+
+  const accounts: CheckReport['accounts'] = {};
+  for (const [name, state] of Object.entries(states)) {
+    const quota = suite.quota
+      ? ((await readQuota(sim, suite.quota, state.address, at)) ?? 'unreadable')
+      : null;
+    accounts[name] = { ...state, quota };
+  }
+
+  const alone: Alone[] = [];
+  for (const [i, step] of suite.steps.entries()) {
+    const account = accounts[step.from] as AccountState;
+    const judged = await judgeStep(sim, suite, step, account, vault, block);
+    alone.push(setup ? confirmCopy(judged, setup.approved[i] === true) : judged);
+  }
+  const reports = await applyOrder(sim, suite, alone, accounts, block, at);
 
   const count = (result: StepReport['result']) => reports.filter((r) => r.result === result).length;
   return {
@@ -168,23 +211,22 @@ export async function check(
     failed: count('fail'),
     undetermined: count('undetermined'),
     caveats: [
+      ...(setup ? [`Overlay: ${OVERLAY_LABEL}.`] : []),
       `Node simulation at block ${block.number}: no receipt exists, and state can change before a real send.`,
       "willPay sees that block's number and time; the node's sponsored simulation passes nonce 0.",
     ],
     selfTest,
+    overlay: setup?.report ?? null,
   };
 }
 
-/** One step, as if it were the next transaction sent at this block. */
-export async function judgeStep(
-  rpc: Rpc,
+/** Fees resolved against the block, and the context willPay would be given. */
+function requestOf(
   suite: Suite,
   step: SuiteStep,
   account: AccountState,
-  vault: VaultState,
   block: CheckReport['block'],
-): Promise<Alone> {
-  const at = numberToHex(block.number);
+) {
   const resolve = (fee: bigint | 'base') => (fee === 'base' ? block.baseFee : fee);
   const maxFeePerGas = resolve(step.maxFeePerGas);
   const maxPriorityFeePerGas = resolve(step.maxPriorityFeePerGas);
@@ -210,6 +252,41 @@ export async function judgeStep(
     calls: [{ to: step.to, value: step.value, data: step.data }],
     payerData: step.payerData,
   };
+  return { request, context, effectivePrice, maxFeePerGas, maxPriorityFeePerGas };
+}
+
+/**
+ * The setup run asked willPay with the policy's complete storage. If the copy answers otherwise,
+ * something it holds was not copied, and no verdict is given.
+ */
+function confirmCopy(judged: Alone, approvedAtSetup: boolean): Alone {
+  const { outcome } = judged;
+  if (outcome === 'rejected' || outcome === 'undetermined') return judged;
+  if ((outcome !== 'refused') === approvedAtSetup) return judged;
+  const there = approvedAtSetup ? 'approved' : 'refused';
+  return {
+    ...judged,
+    outcome: 'undetermined',
+    detail: `the copy does not answer like the setup run, where willPay ${there}: storage the tool cannot discover is probably involved (or the policy reads ctx.nonce: set usesNonce)`,
+  };
+}
+
+/** One step, as if it were the next transaction sent at this block. */
+export async function judgeStep(
+  rpc: Rpc,
+  suite: Suite,
+  step: SuiteStep,
+  account: AccountState,
+  vault: VaultState,
+  block: CheckReport['block'],
+): Promise<Alone> {
+  const at = numberToHex(block.number);
+  const { request, context, effectivePrice, maxFeePerGas, maxPriorityFeePerGas } = requestOf(
+    suite,
+    step,
+    account,
+    block,
+  );
 
   const maxFee = await callMaxFee(rpc, request, { maxFeePerGas, maxPriorityFeePerGas }, at);
   const gasPrice = await callGasPrice(rpc, request, effectivePrice, at);
@@ -353,7 +430,8 @@ async function applyOrder(
     false,
     runnable.map((a) => sequenceStep(a, 0n)),
   );
-  const carried = runnable.length > 1 ? await run(true, inOrder) : isolated;
+  const sequential = suite.order === 'sequential';
+  const carried = sequential && runnable.length > 1 ? await run(true, inOrder) : isolated;
   const results = (r: Awaited<ReturnType<typeof run>>): SequenceOutcome[] | null =>
     'ran' in r ? r.ran : null;
   const single = results(isolated);
@@ -424,8 +502,8 @@ async function applyOrder(
     }
 
     // One mismatch spoils the carried state, whichever of the two would have written.
-    if (index >= 0 && !faithful) trusted = false;
-    if (included(outcome)) {
+    if (sequential && index >= 0 && !faithful) trusted = false;
+    if (sequential && included(outcome)) {
       writes ||= mayHaveWritten(outcome);
       if (outcome === 'success') spent.set(a.request.from, out + step.value);
     }

@@ -54,7 +54,57 @@ steps:                         # in the order you would send them
 - `reserved` means the quota falls by exactly `gas x maxFeePerGas`. A policy that reserves at the
   effective price reserves less when `maxFeePerGas` is above the base fee; give the number then.
 - An unknown key is an error. Every problem is reported as `file:line:column: message`.
-- A sponsor that is not deployed yet (`sponsor.policy`) is not supported yet.
+- `order: independent` (top level, default `sequential`) judges every step from the same starting
+  state, like separate tests. `prove` does not accept such a file.
+
+## A policy that is not deployed
+
+Instead of `address`, give the contract and how you would set it up:
+
+```yaml
+sponsor:
+  policy:
+    source: ../contracts/QuotaSponsor.sol   # or  artifact: out/QuotaSponsor.sol/QuotaSponsor.json
+    # contract: QuotaSponsor                # needed only if several have a willPay
+    owner: owner                            # deploys, and makes every setup call
+    constructor: [86400, 200_000]
+    setup:
+      - call: setLimit                      # a function name, or its full signature
+        args: [[user, control], 0.003 PHRS]
+      - call: setAllowed
+        args: [[[app, "getEthBalance(address)"]], true]
+    # storage:                              # raw preset, for states only time or past use produce
+    #   - { set: "accounts[user].used", to: 0.0029 PHRS }
+    #   - { set: "accounts[user].period", to: now / 86400 }
+    # extraSlots: ["0x..."]                 # storage the compiler's layout does not describe
+  # borrow: 0x0873...                       # funded sponsor to borrow; default FaucetSponsor
+```
+
+- Paths are relative to the scenario file. A source is compiled with solc 0.8.39, optimizer on,
+  `cancun`. For other settings pass an artifact with creation bytecode and `storageLayout`: a
+  Foundry one built with `--extra-output storageLayout`, or a Hardhat build-info file.
+- Arguments are written plainly: account names, addresses, numbers or `<n> gwei` / `<n> PHRS`,
+  lists for arrays and structs. A `bytes4` may be a function signature.
+- A `storage` entry names a variable, a mapping entry or a struct member (or a hex slot with a hex
+  value). Values may be `now`, `now / N`, `now / N - K`. Reports call these out as raw writes.
+
+### How it works, and what the answer is worth
+
+The constructor and setup calls run for real, in one read-only call, on the borrowed address. The
+resulting code and storage are then laid over that address in the node's sponsored simulation.
+Every verdict is therefore: **node simulation on a borrowed address and vault, storage copied by the
+tool, nonce 0, no receipt.**
+
+- **What is copied.** The slots the compiler's `storageLayout` names. Entries of a mapping can only
+  be found for keys that appear in the setup, the constructor or the scenario. The report counts
+  what was found and lists what it knows is missing.
+- **The check against a bad copy.** The setup run also asks `willPay` for every step while the
+  complete storage is there. If the copy answers differently, the step is `undetermined`.
+- **Not supported**, with an error: proxy and initializer policies, setups needing several callers,
+  setup calls that send value, unlinked libraries.
+- **Differences from a real deployment** that no check here can remove: `address(this)` is the
+  borrowed address (an EIP-712 domain would differ), its own balance is zero, and the vault and its
+  price limit are the borrowed sponsor's.
 
 ## Account addresses
 
@@ -96,7 +146,7 @@ every step involved, taken alone. Otherwise the step is `undetermined`.
 | the sender account exists | observed on chain: `errcode: 80004` ([rehearsal](../evidence/rehearsal/faucet-sponsor/attribution.md), step 4); not in the specification | no |
 | `maxFeePerGas` covers the base fee and the tip | specification | no |
 | `maxFeePerGas` within the vault's `max_gasprice` | specification | yes, in the `maxFeePerGas` form |
-| no pending withdrawal | specification | not established |
+| no pending withdrawal | specification | yes: `errcode: 166` |
 | something locked | specification | yes |
 | vault at or above the water level | specification | yes |
 

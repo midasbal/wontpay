@@ -5,6 +5,8 @@
  *   node scripts/record-fixtures.ts <name>=<scenario.yaml>[@block]  one `check`
  *   node scripts/record-fixtures.ts snapshot-<name>=<scenario.yaml> one `snapshot`
  *   node scripts/record-fixtures.ts verify-<name>=<packDir>         one `verify`, printed as the CLI does
+ *   node scripts/record-fixtures.ts contract-<name>=<file.sol>:<Contract>   one check contract
+ *   node scripts/record-fixtures.ts demo-field-order=demo           the field order demonstration
  *   node scripts/record-fixtures.ts --extend <name> [...]           add requests a newer version makes
  *
  * It runs the command against the endpoint and stores every request and response, with provenance.
@@ -25,6 +27,9 @@ import {
   snapshot,
   type Transport,
 } from '../src/core/index.ts';
+import { loadPolicy } from '../src/node/policy.ts';
+import { runContract } from './contract-check.ts';
+import { demonstrate } from './field-order.ts';
 
 interface Exchange {
   method: string;
@@ -38,6 +43,7 @@ interface Subject {
   scenario?: string;
   block?: string;
   pack?: string;
+  contract?: string;
 }
 
 const root = join(import.meta.dirname, '..');
@@ -56,6 +62,15 @@ async function blockProvenance(number: bigint) {
 async function perform(subject: Subject, transport: Transport): Promise<string> {
   const rpc = createRpc({ transport });
   try {
+    if (subject.contract) {
+      const [file, name] = subject.contract.split(':') as [string, string];
+      const result = await runContract(rpc, file, name);
+      return JSON.stringify(result, (_, v) => (typeof v === 'bigint' ? v.toString() : v));
+    }
+    if (subject.name === 'demo-field-order') {
+      const ok = await demonstrate(rpc, (line) => process.stdout.write(`${line}\n`));
+      return ok ? 'reproduced' : 'NOT reproduced';
+    }
     if (subject.pack) {
       const code = await run(['verify', join(root, subject.pack), '--no-color'], {
         out: (text) => process.stdout.write(text),
@@ -75,7 +90,11 @@ async function perform(subject: Subject, transport: Transport): Promise<string> 
     if (subject.name.startsWith('snapshot-')) {
       return `snapshot at block ${(await snapshot(rpc, suite)).block.number}`;
     }
-    const report = await check(rpc, suite, subject.block ? { block: BigInt(subject.block) } : {});
+    const policy = suite.policy ? loadPolicy(suite.policy, join(root, file)) : undefined;
+    const report = await check(rpc, suite, {
+      ...(subject.block ? { block: BigInt(subject.block) } : {}),
+      ...(policy ? { policy } : {}),
+    });
     return report.steps.map((step) => `${step.result} ${step.outcome}`).join(' | ');
   } catch (error) {
     return `no verdict: ${error instanceof Error ? error.message : String(error)}`;
@@ -110,6 +129,8 @@ function subjectOf(argument: string): Subject {
   const [name, target] = argument.split('=');
   if (!name || !target) throw new Error(`expected <name>=<txHash or scenario>, got ${argument}`);
   if (target.startsWith('0x')) return { name, txHash: target };
+  if (name.startsWith('contract-')) return { name, contract: target };
+  if (name === 'demo-field-order') return { name, scenario: 'scenarios/field-order/mutant.yaml' };
   if (name.startsWith('verify-')) return { name, pack: target };
   const [scenario, block] = target.split('@');
   return { name, scenario: scenario as string, ...(block ? { block } : {}) };

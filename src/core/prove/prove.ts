@@ -169,6 +169,16 @@ function summarizePlan(state: LedgerState, report: CheckReport): PlanSummary {
 
 export async function prove(rpc: Rpc, suite: Suite, options: ProveOptions): Promise<ProveResult> {
   requireAtlantic(suite.chainId);
+  if (suite.policy) {
+    throw new RefusedError(
+      'This file describes a policy that is not deployed, so nothing can be sent. Use check.',
+    );
+  }
+  if (suite.order === 'independent') {
+    throw new RefusedError(
+      'This file judges each step on its own. Sent one after another they would affect each other, so prove needs "order: sequential".',
+    );
+  }
   requireSigners(suite, options);
 
   // The predictions and the snapshot are read at the same block.

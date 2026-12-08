@@ -29,6 +29,7 @@ import {
   DEFAULT_KEY_NAME,
   envSigners,
   fileLedger,
+  loadPolicy,
   newRunId,
   RUNS_DIR,
   readPack,
@@ -62,7 +63,8 @@ const HELP = `wontpay: willPay? Find out before you do.
 
 Usage
   wontpay explain <txHash>        what happened to a sponsored transaction, and who paid
-  wontpay check <file>...         judge scenario steps against their expectations (sends nothing)
+  wontpay check <file>...         judge scenario steps against their expectations (sends nothing);
+                                  the sponsor may be deployed, or a policy that is not yet
   wontpay snapshot <file>...      record the starting state of the accounts and the sponsor
   wontpay prove <file>...         commit to the predictions on chain, send, and keep the evidence
   wontpay verify <packDir>        re-derive an evidence pack from the chain (no key)
@@ -257,10 +259,13 @@ async function runCheck(files: string[], values: Values, io: Io): Promise<number
     ...(values.block === undefined ? {} : { block: BigInt(values.block) }),
   };
   const suites = loadSuites(files, values, io);
+  // Compiled before any request, like the files themselves are parsed.
+  const policies = suites.map((s) => (s.policy ? loadPolicy(s.policy, s.source) : undefined));
   const rpc = endpoint(values, io);
   const reports: CheckReport[] = [];
-  for (const suite of suites) {
-    const report = await check(rpc, suite, options);
+  for (const [i, suite] of suites.entries()) {
+    const policy = policies[i];
+    const report = await check(rpc, suite, { ...options, ...(policy ? { policy } : {}) });
     reports.push(report);
     if (!values.json) io.out(renderCheck(report, io.color && !values['no-color']));
   }

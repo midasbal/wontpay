@@ -27,6 +27,8 @@
   },
   "files": [
     "dist",
+    "contracts",
+    "!contracts/test",
     "scenarios",
     "!dist/**/.tsbuildinfo*"
   ],
@@ -35,15 +37,16 @@
     "test": "node --test \"test/unit/**/*.test.ts\"",
     "test:live": "node --test \"test/live/**/*.test.ts\"",
     "lint": "biome ci . && tsc -p test/tsconfig.json",
+    "demo:field-order": "node scripts/field-order.ts",
     "format": "biome check --write ."
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@types/node": "24.19.4",
-    "solc": "0.8.39",
     "typescript": "7.0.2"
   },
   "dependencies": {
+    "solc": "0.8.39",
     "viem": "2.58.10",
     "yaml": "2.9.1"
   },

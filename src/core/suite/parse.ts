@@ -1,9 +1,11 @@
 /** Scenario files (docs/SCENARIOS.md). Every problem is reported with its line and column. */
-import { type Address, getAddress, type Hex, isHex, parseAbiItem, parseUnits } from 'viem';
+import { type Address, getAddress, type Hex, isHex, parseAbiItem } from 'viem';
 import { isMap, isScalar, isSeq, LineCounter, type Node, parseDocument } from 'yaml';
 import { ATLANTIC } from '../chain.ts';
 import { InputError } from '../errors.ts';
 import type { Outcome, Payer } from '../outcome/types.ts';
+import type { ArgValue, PolicySpec } from '../setup/types.ts';
+import { parseAmount } from './amount.ts';
 import type { Fee, QuotaExpectation, QuotaView, Suite, SuiteStep } from './types.ts';
 
 const OUTCOMES: Outcome[] = ['success', 'app-revert', 'refused', 'rejected', 'undetermined'];
@@ -18,15 +20,6 @@ export interface ParseOptions {
 }
 
 type Fields = Map<string, Node | null>;
-
-/** wei, "<n> gwei" or "<n> PHRS", in wei; null when the text is none of these. */
-export function parseAmount(text: string): bigint | null {
-  const match = /^(\d[\d_]*)(\.\d+)?\s*(wei|gwei|PHRS)?$/.exec(text);
-  const unit = match?.[3] ?? 'wei';
-  if (!match || (unit === 'wei' && match[2])) return null;
-  const number = `${match[1]?.replaceAll('_', '')}${match[2] ?? ''}`;
-  return parseUnits(number, unit === 'wei' ? 0 : unit === 'gwei' ? 9 : 18);
-}
 
 class Reader {
   readonly problems: string[] = [];
@@ -187,6 +180,117 @@ function readAccounts(
   return { accounts, declared };
 }
 
+/** Arguments as written, with account names replaced by their addresses. */
+function readArgs(
+  reader: Reader,
+  node: Node | null | undefined,
+  what: string,
+  accounts: Record<string, Address>,
+): ArgValue[] {
+  if (!node) return [];
+  if (!isSeq(node)) {
+    reader.fail(node, `${what} must be a list`);
+    return [];
+  }
+  return node.items.map((item) => {
+    const child = item as Node;
+    if (isSeq(child)) return readArgs(reader, child, what, accounts);
+    const text = reader.text(child, `each of ${what}`) ?? '';
+    return accounts[text] ?? text;
+  });
+}
+
+function list(reader: Reader, node: Node | null | undefined, what: string): Node[] {
+  if (!node) return [];
+  if (isSeq(node)) return node.items as Node[];
+  reader.fail(node, `${what} must be a list`);
+  return [];
+}
+
+function readPolicy(
+  reader: Reader,
+  node: Node,
+  accounts: Record<string, Address>,
+): PolicySpec | null {
+  if (!isMap(node)) {
+    reader.fail(node, 'sponsor.policy must be a mapping');
+    return null;
+  }
+  const fields = reader.map(node, 'sponsor.policy', [
+    'source',
+    'artifact',
+    'contract',
+    'owner',
+    'constructor',
+    'setup',
+    'storage',
+    'extraSlots',
+  ]);
+  const optional = (key: string) => reader.text(fields.get(key), `policy.${key}`) ?? null;
+  const source = optional('source');
+  const artifact = optional('artifact');
+  if ((source === null) === (artifact === null)) {
+    reader.fail(node, 'sponsor.policy needs exactly one of "source" and "artifact"');
+  }
+  const ownerNode = reader.require(fields, 'owner', node, 'sponsor.policy');
+  const ownerText = reader.text(ownerNode, 'policy.owner');
+  const owner =
+    ownerText !== undefined && accounts[ownerText]
+      ? accounts[ownerText]
+      : reader.address(ownerNode, 'policy.owner (an account name or an address)');
+
+  const setup = list(reader, fields.get('setup'), 'policy.setup').map((item) => {
+    // Said by name, because it is the natural thing to try.
+    if (isMap(item) && item.has('from')) {
+      reader.fail(
+        item,
+        'setup calls all come from policy.owner; setups that need several callers are not supported',
+      );
+    }
+    if (isMap(item) && item.has('value')) {
+      reader.fail(item, 'setup calls that send value are not supported');
+    }
+    const call = reader.map(item, 'setup call', ['call', 'args', 'from', 'value']);
+    const name = reader.require(call, 'call', item, 'setup call');
+    return {
+      call: reader.text(name, 'setup.call') ?? '',
+      args: readArgs(reader, call.get('args'), 'setup.args', accounts),
+      line: reader.line(item),
+    };
+  });
+
+  const storage = list(reader, fields.get('storage'), 'policy.storage').map((item) => {
+    const write = reader.map(item, 'storage write', ['set', 'to']);
+    const part = (key: string) =>
+      reader.text(reader.require(write, key, item, 'storage write'), `storage.${key}`) ?? '';
+    // Account names inside brackets stand for their addresses.
+    const target = part('set').replace(/\[\s*([A-Za-z]\w*)\s*\]/g, (all, name: string) =>
+      accounts[name] ? `[${accounts[name]}]` : all,
+    );
+    const to = part('to');
+    return { target, value: accounts[to] ?? to, line: reader.line(item) };
+  });
+
+  const extraSlots = list(reader, fields.get('extraSlots'), 'policy.extraSlots').map((item) => {
+    const text = reader.text(item, 'extraSlots') ?? '';
+    if (/^0x[0-9a-fA-F]{1,64}$/.test(text)) return text as Hex;
+    reader.fail(item, 'each extra slot must be a hex number');
+    return '0x0' as Hex;
+  });
+
+  return {
+    source,
+    artifact,
+    contract: optional('contract'),
+    owner: owner ?? '0x0000000000000000000000000000000000000000',
+    constructorArgs: readArgs(reader, fields.get('constructor'), 'policy.constructor', accounts),
+    setup,
+    storage,
+    extraSlots,
+    line: reader.line(node),
+  };
+}
+
 function readExpect(reader: Reader, node: Node | null, hasQuota: boolean): SuiteStep['expect'] {
   const expect: SuiteStep['expect'] = { outcome: 'undetermined', payer: null, quota: null };
   if (!node) return expect;
@@ -298,6 +402,7 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
     'name',
     'chainId',
     'sponsor',
+    'order',
     'waterLevel',
     'quota',
     'accounts',
@@ -316,17 +421,26 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
 
   const sponsorNode = need('sponsor');
   const sponsorFields = sponsorNode
-    ? reader.map(sponsorNode, 'sponsor', ['address', 'usesNonce', 'policy'])
-    : new Map();
-  const policy = sponsorFields.get('policy');
-  if (policy) {
-    reader.fail(policy, 'sponsor.policy (a sponsor that is not deployed) is not supported yet');
+    ? reader.map(sponsorNode, 'sponsor', ['address', 'usesNonce', 'policy', 'borrow'])
+    : new Map<string, Node | null>();
+  const policyNode = sponsorFields.get('policy');
+  const addressNode = sponsorFields.get('address');
+  const borrowNode = sponsorFields.get('borrow');
+  if (policyNode && addressNode) {
+    reader.fail(
+      addressNode,
+      'a sponsor is either deployed (address) or not (policy); to pick whose vault a policy borrows, use "borrow"',
+    );
+  }
+  if (!policyNode && borrowNode) reader.fail(borrowNode, '"borrow" only applies with "policy"');
+  if (sponsorNode && !policyNode && !addressNode) {
+    reader.fail(sponsorNode, 'sponsor needs "address" or "policy"');
   }
   const sponsor =
-    reader.address(
-      sponsorNode ? reader.require(sponsorFields, 'address', sponsorNode, 'sponsor') : null,
-      'sponsor.address',
-    ) ?? '0x0000000000000000000000000000000000000000';
+    (policyNode
+      ? (reader.address(borrowNode, 'sponsor.borrow') ?? getAddress(ATLANTIC.faucetSponsor))
+      : reader.address(addressNode, 'sponsor.address')) ??
+    '0x0000000000000000000000000000000000000000';
   const usesNonce =
     reader.oneOf(sponsorFields.get('usesNonce'), 'sponsor.usesNonce', ['true', 'false']) === 'true';
 
@@ -348,6 +462,10 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
     typeof given === 'function' ? given : (name) => given[name],
   );
 
+  const policy = policyNode ? readPolicy(reader, policyNode, accounts) : null;
+  const order =
+    reader.oneOf(top.get('order'), 'order', ['sequential', 'independent']) ?? 'sequential';
+
   const stepsNode = need('steps');
   let steps: SuiteStep[] = [];
   if (stepsNode && (!isSeq(stepsNode) || stepsNode.items.length === 0)) {
@@ -363,6 +481,8 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
     name,
     chainId,
     sponsor: { address: sponsor, usesNonce },
+    policy,
+    order,
     waterLevel,
     quota,
     accounts,

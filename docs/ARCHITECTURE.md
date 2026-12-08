@@ -1,7 +1,7 @@
 # wontpay architecture
 
-Status: M1 to M3 are built (`explain`, `check`, `snapshot`, `prove`, `verify`, `key new`). For anything
-later, read "will do".
+Status: built are `explain`, `check` (deployed sponsors and undeployed policies), `snapshot`,
+`prove`, `verify` and `key new`.
 Protocol statements come from read-only experiments on Pharos Atlantic (chain 688689); anything not
 yet confirmed is marked **unverified**.
 
@@ -26,8 +26,8 @@ test/helpers/   fixture loading and replay
 test/scenarios/ scenario files used only by tests
 scenarios/      bundled scenario files
 evidence/       evidence packs of real runs
-contracts/      the sequence driver (never deployed)
-scripts/        fixture recorder, driver compiler
+contracts/      the two drivers, the reference policy and its mutant
+scripts/        fixture recorder, driver compiler, demonstration, deployment comparison
 docs/
 ```
 
@@ -59,7 +59,7 @@ Core modules (folders appear with their first code):
 | `suite` | scenario files: parse, validate, check, snapshot | M2 |
 | `prove` | plan, commitment, send loop against injected signer and ledger | M3 |
 | `evidence` | pack format and verification | M3 |
-| `setup` | run a policy's real constructor and setters, build the overlay | M5 |
+| `setup` | run a policy's real constructor and setup calls, build the overlay | M5 |
 
 ## Library API
 
@@ -74,9 +74,10 @@ const story = await explain(rpc, txHash);
 const suite = parseSuite(yamlText, { accounts });
 const report = await check(rpc, suite, { selfTestPayer, block });
 const before = await snapshot(rpc, suite);
+// For an undeployed policy, pass its compiled artifact: check(rpc, suite, { policy })
 
 // Node only
-import { envSigners, fileLedger, readPack, writePack } from 'wontpay/node';
+import { envSigners, fileLedger, loadPolicy, readPack, writePack } from 'wontpay/node';
 const signers = envSigners(['.env'], { user: 'WONTPAY_PRIVATE_KEY' });
 const result = await prove(rpc, suite, { signers, ledger: fileLedger(runDir), runId, confirm });
 const proven = await verify(rpc, readPack(packDir));
@@ -153,8 +154,20 @@ and evidence in [PROVE.md](PROVE.md).
    policy sees the real balance.
 6. Order (below), gas estimate with `payer` for steps that succeed, compare with expectations.
 
-(M5) For an undeployed policy: run its constructor and setters in one read-only call, then overlay
-the runtime code and copied storage on a funded payer address.
+**An undeployed policy** (`core/setup`). Between steps 2 and 3:
+
+1. Refuse shapes that cannot be reproduced (proxy, initializer, unlinked libraries, no `willPay`).
+2. List candidate slots from `storageLayout`; mapping keys are the values in the setup and the file.
+3. One `eth_call`: `contracts/SetupDriver.sol`, with empty storage, over the borrowed sponsor's
+   address. It runs the creation code by `delegatecall` (so the constructor writes there and returns
+   the runtime code with immutables), runs each setup call as the owner, applies raw presets, reads
+   the slots, and asks `willPay` for every request. A creation call alone returns nothing on this
+   node, and no method here reports which slots were written.
+4. Every later `eth_call` and `eth_estimateGas` overlays that code and storage on the borrowed
+   address (both honour overrides, **observed**).
+5. A verdict that disagrees with the answer from step 3 becomes `undetermined`.
+
+The compiler lives in `src/node/policy.ts` and is loaded only when a `.sol` file is named.
 
 **Order of steps.** Every simulation starts from the same chain state, so step N does not see what
 steps before it would have written. Options considered:
@@ -207,6 +220,7 @@ below that (default 450), configurable for a dedicated endpoint.
 | code 3, empty revert | refusal, out of gas, or body revert | data; disambiguate |
 | code -32600, `errcode: 165` | gas price above the vault maximum, or unfunded payer | data: `rejected` |
 | code -32600, `errcode: 164` | vault below the water level | data: `rejected` |
+| code -32600, `errcode: 166` | the vault has a pending withdrawal | data: `rejected` |
 | code -32029 | sender cannot cover `value` | data: `rejected` |
 | code -32012 or -32601 | method not offered | capability error, name the method |
 | HTTP 429, 5xx, timeout | transport | retry reads up to 3 times with backoff |
@@ -311,7 +325,7 @@ never by hand:
 | `@types/node` 24.19.4 | dev | types for the lowest supported Node, so newer APIs fail to compile | now |
 | `viem` 2.58.10 | runtime | keccak, RLP, ABI, signature recovery. It has **no `0x53` type**: the 14-field layout, both signing digests, canonical-form and signature range checks are our own code on top. Signing reproduces the specification vector byte for byte and the node accepted the signatures | now |
 | `yaml` 2.9.1 | runtime | scenario files, with line and column for every error; works in a browser | now |
-| `solc` 0.8.39 | dev now; runtime from M5, loaded only to compile | a test proves the embedded driver bytes come from its source. Its `tmp` dependency is overridden to 0.2.7 (advisory in 0.2.6) | now |
+| `solc` 0.8.39 | runtime, loaded only to compile | `check` accepts a `.sol` policy; a test proves the embedded driver bytes come from their source. Its `tmp` dependency is overridden to 0.2.7 (advisory in 0.2.6) | now |
 
 No test framework, argument parser or logger: Node covers them.
 
@@ -322,10 +336,13 @@ No test framework, argument parser or logger: Node covers them.
   INVALID_ACCOUNT_ADDRESS` (**observed**, one send). The specification does not state the rule.
 - The challenge's A, B and C roles need several funded senders. Only one funded sender has run
   through `prove` on chain.
-- Whether the node's simulation refuses a vault with a pending withdrawal is **unverified**: the one
-  real case found was also below the water level.
+- The node's simulation refuses a vault with a pending withdrawal, `errcode: 166
+  TX_SPONSOR_WITHDRAW_PENDING` (**observed** once, on our own policy's vault).
 - A policy that keeps transient storage would see it carried between steps of an ordered replay.
 - Storage copying cannot discover slots: it reads those named by the compiler's `storageLayout` and
-  by keys appearing in setup calls and scenarios. It must report what it could not copy.
+  by keys appearing in setup calls and scenarios. Storage it misses is only noticed when it changes
+  an answer to one of the file's own requests.
+- A copy has been compared with a real deployment for one policy, the reference one
+  ([evidence](../evidence/overlay-validation/)).
 - Whether a sponsored transaction with non-empty `payerData` behaves on chain as simulated is
   **unverified**.

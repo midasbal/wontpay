@@ -1,0 +1,28 @@
+# The reference policy with the starter kit's struct field order. This expects what the policy is
+# meant to do, so check FAILS: the node refuses an ordinary request. See docs/FIELD-ORDER.md.
+version: 1
+name: "Field order mutant: an ordinary request"
+
+sponsor:
+  policy:
+    source: ../../contracts/mutant/QuotaSponsorStarterOrder.sol
+    contract: QuotaSponsor
+    owner: user
+    constructor: [86400, 200_000]
+    setup:
+      - call: setLimit
+        args: [[user], 0.003 PHRS]
+      - call: setAllowed
+        args: [[[app, "0xaabbccdd"]], true]
+
+accounts:
+  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+  app: 0x3333333333333333333333333333333333333333
+
+steps:
+  - name: an ordinary request
+    from: user
+    to: app
+    data: 0xaabbccdd
+    gas: 120_000
+    expect: { outcome: success, payer: sponsor }

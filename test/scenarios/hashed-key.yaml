@@ -1,0 +1,20 @@
+version: 1
+name: a mapping keyed by a hash
+
+sponsor:
+  policy:
+    source: ../contracts/HashedKey.sol
+    owner: user
+    setup:
+      - call: add
+        args: [user]
+
+accounts:
+  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+
+steps:
+  - name: a member
+    from: user
+    to: user
+    gas: 100_000
+    expect: { outcome: success, payer: sponsor }

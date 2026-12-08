@@ -1,4 +1,11 @@
-import { type CheckReport, formatAmount, type Snapshot, type StepReport } from '../core/index.ts';
+import {
+  type CheckReport,
+  formatAmount,
+  OVERLAY_LABEL,
+  type OverlayReport,
+  type Snapshot,
+  type StepReport,
+} from '../core/index.ts';
 import { bold, count, gwei, signed } from './format.ts';
 
 const METHOD: Record<StepReport['method'], string> = {
@@ -22,13 +29,13 @@ function markers(step: StepReport): string {
   return found.length > 0 ? `! ${found.join(', ')}` : '';
 }
 
-function table(steps: StepReport[]): string[] {
+function table(steps: StepReport[], overlay: boolean): string[] {
   const rows = steps.map((step, i) => [
     RESULT[step.result],
     `${i + 1}. ${step.name}`,
     verdict(step.expect.outcome, step.expect.payer),
     verdict(step.outcome, step.payer),
-    METHOD[step.method],
+    overlay ? `${METHOD[step.method]}, overlay` : METHOD[step.method],
     markers(step),
   ]);
   const header = ['', 'step', 'expected', 'verdict', 'method', ''];
@@ -90,15 +97,36 @@ function sharedUnknowns(steps: StepReport[]): Set<string> {
   return new Set(first?.filter((detail) => rest.every((other) => other.includes(detail))));
 }
 
+/** What was built in place of a deployed sponsor, and what could not be. */
+function overlayLines(overlay: OverlayReport, color: boolean): string[] {
+  const copied = overlay.variables.map((v) => `${v.name} ${v.set} of ${v.read}`).join(', ');
+  return [
+    bold(`OVERLAY, ${overlay.contract} is not deployed: ${OVERLAY_LABEL}.`, color),
+    `borrowed ${overlay.borrowed}; constructor and ${overlay.setupCalls.length} setup calls run as ${overlay.owner}`,
+    ...overlay.setupCalls.map((call) => `  ${call}`),
+    ...overlay.preset.map((write) => `  RAW STORAGE PRESET, not made by any function: ${write}`),
+    `slots holding a value, of those read: ${copied || 'the contract declares no storage'}`,
+    ...(overlay.notCopied.length === 0
+      ? ['not copied: nothing the layout names is known to be missing']
+      : overlay.notCopied.map((what) => `NOT COPIED ${what}`)),
+    'Mapping entries are found only for keys that appear in the setup and the scenario.',
+    overlay.passesDepositProbes
+      ? 'ERC-165: the registry probes for a deposit pass.'
+      : 'WARNING ERC-165: the probes the specification requires before a deposit would fail.',
+    ...overlay.warnings.map((warning) => `WARNING ${warning}`),
+  ];
+}
+
 export function renderCheck(report: CheckReport, color: boolean): string {
   const total = report.steps.length;
   const shared = sharedUnknowns(report.steps);
   const lines = [
     bold(report.name, color),
-    `${report.source}: sponsor ${report.sponsor}`,
+    `${report.source}: sponsor ${report.overlay ? `none deployed, ${report.overlay.contract} overlaid` : report.sponsor}`,
     `block ${report.block.number}, base fee ${gwei(report.block.baseFee)}. Simulation only: nothing is sent.`,
     '',
-    ...table(report.steps),
+    ...(report.overlay ? [...overlayLines(report.overlay, color), ''] : []),
+    ...table(report.steps, report.overlay !== null),
     '',
     bold(
       `${report.passed} of ${total} as expected, ${report.failed} failed, ${report.undetermined} undetermined.`,

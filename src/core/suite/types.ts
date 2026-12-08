@@ -1,6 +1,7 @@
 import type { Abi, Address, Hex } from 'viem';
 import type { WaterLevel } from '../admission/checks.ts';
 import type { Outcome, Payer } from '../outcome/types.ts';
+import type { PolicySpec } from '../setup/types.ts';
 
 /** `base`: the base fee of the block the check runs at. Otherwise wei. */
 export type Fee = 'base' | bigint;
@@ -38,7 +39,11 @@ export interface Suite {
   source: string;
   name: string;
   chainId: bigint;
+  /** For an undeployed policy, `address` is the funded sponsor it borrows. */
   sponsor: { address: Address; usesNonce: boolean };
+  policy: PolicySpec | null;
+  /** `independent`: each step starts from the same state, as separate tests do. */
+  order: 'sequential' | 'independent';
   waterLevel: WaterLevel | null;
   quota: QuotaView | null;
   accounts: Record<string, Address>;

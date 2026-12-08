@@ -15,6 +15,17 @@ node dist/cli/main.js snapshot scenarios/faucet-sponsor.yaml    # starting state
 node dist/cli/main.js verify evidence/rehearsal/faucet-sponsor  # re-derive a real run from the chain
 ```
 
+**Test a policy before you deploy it.** Give the contract and its setup calls; the node judges it:
+
+```
+node dist/cli/main.js check scenarios/reference-policy/rules.yaml
+npm run demo:field-order    # a bug a unit test passes and the node does not
+```
+
+See [docs/SCENARIOS.md](docs/SCENARIOS.md#a-policy-that-is-not-deployed),
+[docs/FIELD-ORDER.md](docs/FIELD-ORDER.md) and the reference policy in
+[contracts](contracts/README.md).
+
 `prove` sends, with your own testnet key, after publishing on chain what it expects:
 
 ```

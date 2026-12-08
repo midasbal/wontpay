@@ -81,6 +81,8 @@ export function suiteOf(plan: Plan): Suite {
     name: plan.name,
     chainId: BigInt(plan.chainId),
     sponsor: { address: plan.sponsor, usesNonce: plan.usesNonce },
+    policy: null,
+    order: 'sequential',
     waterLevel: plan.waterLevel
       ? {
           maxTxPerBlock: BigInt(plan.waterLevel.maxTxPerBlock),

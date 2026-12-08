@@ -1,0 +1,57 @@
+version: 1
+name: "Reference policy: one account using its quota leaves the other alone"
+order: sequential
+
+sponsor:
+  policy:
+    source: ../../contracts/QuotaSponsor.sol
+    owner: owner
+    constructor: [86400, 200_000] # period in seconds, per call gas cap
+    setup:
+      - call: setLimit
+        args: [[user, control], 0.003 PHRS]
+      - call: setAllowed
+        args: [[[app, "0xaabbccdd"], [multicall, "getEthBalance(address)"]], true]
+
+quota:
+  view: remaining(address) returns (uint256 remaining)
+
+accounts:
+  owner: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+  control: 0x000000000000000000000000000000000000dEaD
+  stranger: 0x2222222222222222222222222222222222222222
+  # Targets: an address without code, so the call itself can never revert; another; Multicall3.
+  app: 0x3333333333333333333333333333333333333333
+  other: 0x4444444444444444444444444444444444444444
+  multicall: 0xcA11bde05977b3631167028862bE2a173976CA11
+
+steps:
+  - name: first request, reserving 0.0012
+    from: user
+    to: app
+    data: 0xaabbccdd
+    gas: 150_000
+    maxFeePerGas: 8 gwei
+    expect: { outcome: success, payer: sponsor, quota: reserved }
+  - name: second request, reserving 0.0012
+    from: user
+    to: app
+    data: 0xaabbccdd
+    gas: 150_000
+    maxFeePerGas: 8 gwei
+    expect: { outcome: success, payer: sponsor, quota: reserved }
+  - name: "third request: only 0.0006 is left"
+    from: user
+    to: app
+    data: 0xaabbccdd
+    gas: 150_000
+    maxFeePerGas: 8 gwei
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+  - name: the control account still has its whole quota
+    from: control
+    to: app
+    data: 0xaabbccdd
+    gas: 150_000
+    maxFeePerGas: 8 gwei
+    expect: { outcome: success, payer: sponsor, quota: reserved }

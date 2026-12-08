@@ -14,7 +14,8 @@ export type CheckName =
   | 'vault max gas price'
   | 'no pending withdrawal'
   | 'locked balance'
-  | 'water level';
+  | 'water level'
+  | 'sender covers the fee';
 
 export interface AdmissionCheck {
   name: CheckName;
@@ -42,6 +43,31 @@ export interface AdmissionInput {
 
 const gwei = (wei: bigint) => `${formatUnits(wei, 9)} gwei`;
 const coins = (wei: bigint) => `${formatUnits(wei, 18)} ${ATLANTIC.symbol}`;
+
+/** The rules for an ordinary transaction, which a direct `willPay` call is. */
+export function ordinaryChecks(input: {
+  sender: AccountState;
+  baseFee: bigint;
+  gas: bigint;
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
+}): AdmissionCheck[] {
+  const { sender, baseFee, gas, maxFeePerGas, maxPriorityFeePerGas } = input;
+  const floor = maxFeePerGas >= baseFee && maxFeePerGas >= maxPriorityFeePerGas;
+  const need = gas * maxFeePerGas;
+  return [
+    {
+      name: 'fee floor',
+      status: floor ? 'pass' : 'fail',
+      detail: `maxFeePerGas ${gwei(maxFeePerGas)}, tip ${gwei(maxPriorityFeePerGas)}, base fee ${gwei(baseFee)}`,
+    },
+    {
+      name: 'sender covers the fee',
+      status: sender.balance >= need ? 'pass' : 'fail',
+      detail: `needs ${coins(need)}, holds ${coins(sender.balance)}`,
+    },
+  ];
+}
 
 export function admissionChecks(input: AdmissionInput): AdmissionCheck[] {
   const { sender, vault, baseFee, maxFeePerGas, maxPriorityFeePerGas, waterLevel } = input;

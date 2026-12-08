@@ -5,16 +5,19 @@
  * the file could have changed the sponsor's state, the sequence driver replays the order, and its
  * answer is used only where it agrees with the node on each step taken alone.
  *
+ * A step with `willPay` is not sponsored: it is an ordinary transaction calling the sponsor, judged
+ * as one. `willPay`'s answer is then part of the simulation only.
+ *
  * For a policy that is not deployed, its setup is run first and the result is laid over a funded
  * sponsor's address for every simulation that follows (core/setup).
  */
 import { type Address, type Hex, numberToHex } from 'viem';
-import { type AdmissionCheck, admissionChecks } from '../admission/checks.ts';
+import { type AdmissionCheck, admissionChecks, ordinaryChecks } from '../admission/checks.ts';
 import { type AccountState, readAccount, readVault, type VaultState } from '../admission/state.ts';
-import type { PaymentContext } from '../context/payment-context.ts';
+import { type PaymentContext, willPayCalldata } from '../context/payment-context.ts';
 import { CannotJudgeError, InputError } from '../errors.ts';
 import type { Outcome, Payer } from '../outcome/types.ts';
-import type { CallResult } from '../rpc/call.ts';
+import { type CallResult, readCall } from '../rpc/call.ts';
 import { object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
 import { requireSelfTest, type SelfTestReport } from '../rpc/self-test.ts';
@@ -40,6 +43,7 @@ export type CheckMethod =
   | 'sponsored-gas-price'
   | 'direct-will-pay'
   | 'ordered-will-pay'
+  | 'direct-call'
   | 'admission';
 
 export interface StepReport {
@@ -57,8 +61,11 @@ export interface StepReport {
   /** What the step would get if it were the next transaction sent, ignoring earlier steps. */
   alone: { outcome: Outcome; detail: string };
   order: 'unaffected' | 'depends' | 'unknown';
-  forms: { maxFee: ReplayLine; gasPrice: ReplayLine; bodyOnly: ReplayLine };
+  /** The node's sponsored simulation by fee form; null for a direct call. */
+  forms: { maxFee: ReplayLine; gasPrice: ReplayLine; bodyOnly: ReplayLine } | null;
   direct: Authorization | null;
+  /** Set for a direct call: the claimed request, and what willPay returns in simulation. */
+  willPay: { context: PaymentContext; returns: boolean | null } | null;
   feeFormsDisagree: boolean;
   admission: AdmissionCheck[];
   gas: {
@@ -108,14 +115,24 @@ export interface Alone {
   request: SimRequest & { to: Address };
   context: PaymentContext;
   effectivePrice: bigint;
+  /** Of the transaction that would be sent. */
+  fees: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
   outcome: Outcome;
   method: CheckMethod;
   detail: string;
   caveats: string[];
   forms: StepReport['forms'];
   direct: Authorization | null;
+  /** willPay's answer in a direct call; null if it reverts or the step is not one. */
+  returns: boolean | null;
   admission: AdmissionCheck[];
   estimate: bigint | null;
+}
+
+/** Who the claimed request of a direct call is about. */
+export interface Claimed {
+  address: Address;
+  nonce: bigint;
 }
 
 const payerOf = (outcome: Outcome, self: boolean): Payer => {
@@ -154,7 +171,10 @@ export async function check(
   const sponsor = suite.sponsor.address;
 
   const states: Record<string, AccountState> = {};
-  for (const name of new Set(suite.steps.map((step) => step.from))) {
+  const involved = suite.steps.flatMap((step) =>
+    step.willPay ? [step.from, step.willPay.sender] : [step.from],
+  );
+  for (const name of new Set(involved)) {
     const address = suite.accounts[name];
     if (!address) throw new CannotJudgeError(`Account "${name}" has no address.`);
     states[name] = await readAccount(rpc, address, at);
@@ -172,9 +192,14 @@ export async function check(
       selectors: suite.steps
         .filter((step) => step.data.length >= 10)
         .map((step) => step.data.slice(0, 10) as Hex),
-      asks: suite.steps.map(
-        (step) => requestOf(suite, step, states[step.from] as AccountState, block).context,
-      ),
+      asks: suite.steps.map((step) => {
+        const sender = states[step.from] as AccountState;
+        const claimed = step.willPay ? (states[step.willPay.sender] as AccountState) : sender;
+        const { context } = requestOf(suite, step, sender, block, claimed);
+        return step.willPay
+          ? { context, call: { from: sender.address, gas: step.gas } }
+          : { context };
+      }),
       block,
     });
   }
@@ -192,7 +217,8 @@ export async function check(
   const alone: Alone[] = [];
   for (const [i, step] of suite.steps.entries()) {
     const account = accounts[step.from] as AccountState;
-    const judged = await judgeStep(sim, suite, step, account, vault, block);
+    const claimed = step.willPay ? (accounts[step.willPay.sender] as AccountState) : account;
+    const judged = await judgeStep(sim, suite, step, account, vault, block, claimed);
     alone.push(setup ? confirmCopy(judged, setup.approved[i] === true) : judged);
   }
   const reports = await applyOrder(sim, suite, alone, accounts, block, at);
@@ -226,6 +252,7 @@ function requestOf(
   step: SuiteStep,
   account: AccountState,
   block: CheckReport['block'],
+  claimed: Claimed,
 ) {
   const resolve = (fee: bigint | 'base') => (fee === 'base' ? block.baseFee : fee);
   const maxFeePerGas = resolve(step.maxFeePerGas);
@@ -242,13 +269,15 @@ function requestOf(
     payer: suite.sponsor.address,
     payerData: step.payerData,
   };
+  // A sponsored send describes itself; a direct call carries whatever the step claims.
+  const claim = step.willPay;
   const context: PaymentContext = {
     chainId: suite.chainId,
-    sender: account.address,
-    nonce: account.nonce,
-    gasLimit: step.gas,
-    maxFeePerGas,
-    maxPriorityFeePerGas,
+    sender: claim ? claimed.address : account.address,
+    nonce: claim ? (claim.nonce ?? claimed.nonce) : account.nonce,
+    gasLimit: claim ? claim.gas : step.gas,
+    maxFeePerGas: claim ? resolve(claim.maxFeePerGas) : maxFeePerGas,
+    maxPriorityFeePerGas: claim ? resolve(claim.maxPriorityFeePerGas) : maxPriorityFeePerGas,
     calls: [{ to: step.to, value: step.value, data: step.data }],
     payerData: step.payerData,
   };
@@ -260,13 +289,15 @@ function requestOf(
  * something it holds was not copied, and no verdict is given.
  */
 function confirmCopy(judged: Alone, approvedAtSetup: boolean): Alone {
-  const { outcome } = judged;
+  const { outcome, step } = judged;
   if (outcome === 'rejected' || outcome === 'undetermined') return judged;
-  if ((outcome !== 'refused') === approvedAtSetup) return judged;
+  const approved = step.willPay ? judged.returns === true : outcome !== 'refused';
+  if (approved === approvedAtSetup) return judged;
   const there = approvedAtSetup ? 'approved' : 'refused';
   return {
     ...judged,
     outcome: 'undetermined',
+    returns: null,
     detail: `the copy does not answer like the setup run, where willPay ${there}: storage the tool cannot discover is probably involved (or the policy reads ctx.nonce: set usesNonce)`,
   };
 }
@@ -279,14 +310,12 @@ export async function judgeStep(
   account: AccountState,
   vault: VaultState,
   block: CheckReport['block'],
+  claimed: Claimed = account,
 ): Promise<Alone> {
   const at = numberToHex(block.number);
-  const { request, context, effectivePrice, maxFeePerGas, maxPriorityFeePerGas } = requestOf(
-    suite,
-    step,
-    account,
-    block,
-  );
+  const resolved = requestOf(suite, step, account, block, claimed);
+  if (step.willPay) return judgeDirectCall(rpc, step, account, block, resolved);
+  const { request, context, effectivePrice, maxFeePerGas, maxPriorityFeePerGas } = resolved;
 
   const maxFee = await callMaxFee(rpc, request, { maxFeePerGas, maxPriorityFeePerGas }, at);
   const gasPrice = await callGasPrice(rpc, request, effectivePrice, at);
@@ -383,12 +412,86 @@ export async function judgeStep(
     request,
     context,
     effectivePrice,
+    fees: { maxFeePerGas, maxPriorityFeePerGas },
     outcome,
     method,
     detail,
     caveats,
     forms,
     direct,
+    returns: null,
+    admission,
+    estimate,
+  };
+}
+
+/** An ordinary transaction from the sender to the sponsor, carrying the claimed request. */
+async function judgeDirectCall(
+  rpc: Rpc,
+  step: SuiteStep,
+  account: AccountState,
+  block: CheckReport['block'],
+  resolved: ReturnType<typeof requestOf>,
+): Promise<Alone> {
+  const { request, context, effectivePrice, maxFeePerGas, maxPriorityFeePerGas } = resolved;
+  const admission = ordinaryChecks({
+    sender: account,
+    baseFee: block.baseFee,
+    gas: step.gas,
+    maxFeePerGas,
+    maxPriorityFeePerGas,
+  });
+  const call = {
+    from: account.address,
+    to: request.payer,
+    data: willPayCalldata(context),
+    gas: numberToHex(step.gas),
+    gasPrice: numberToHex(effectivePrice),
+  };
+  const failed = admission.filter((c) => c.status === 'fail');
+  let outcome: Outcome = 'rejected';
+  let method: CheckMethod = 'admission';
+  let detail = failed.map((c) => c.detail).join('; ');
+  let returns: boolean | null = null;
+  let estimate: bigint | null = null;
+  if (failed.length === 0) {
+    const at = numberToHex(block.number);
+    const got: CallResult = readCall(await rpc.request('eth_call', [call, at]));
+    method = 'direct-call';
+    if (got.kind === 'ok') {
+      outcome = 'success';
+      // As the node reads it: only the 32 byte encoding of `true` approves.
+      returns = got.data.length === 66 && BigInt(got.data) === 1n;
+      detail = `an ordinary transaction; willPay returns ${returns} (simulation)`;
+      const response = await rpc.request('eth_estimateGas', [call, at]);
+      if ('result' in response) estimate = quantity(response.result, 'gas estimate');
+    } else if (got.kind === 'revert') {
+      outcome = 'app-revert';
+      detail = 'willPay reverts: the transaction would be included and fail';
+    } else if (got.kind === 'rejected') {
+      outcome = 'rejected';
+      detail = got.reason;
+    } else {
+      outcome = 'undetermined';
+      detail = got.message;
+    }
+  }
+  return {
+    step,
+    request,
+    context,
+    effectivePrice,
+    fees: { maxFeePerGas, maxPriorityFeePerGas },
+    outcome,
+    method,
+    detail,
+    caveats:
+      estimate !== null && step.gas < estimate
+        ? [`The gas limit is below the node's estimate of ${estimate}.`]
+        : [],
+    forms: null,
+    direct: null,
+    returns,
     admission,
     estimate,
   };
@@ -408,13 +511,18 @@ async function applyOrder(
   const gasPrice = prices.size === 1 ? ([...prices][0] as bigint) : block.baseFee;
 
   const earlierSends = new Map<Address, bigint>();
-  const sequenceStep = (a: Alone, nonceOffset: bigint): SequenceStep => ({
-    request: a.request,
-    context: { ...a.context, nonce: a.context.nonce + nonceOffset },
-    quota: suite.quota
-      ? { target: suite.quota.target, data: quotaCalldata(suite.quota, a.request.from) }
-      : null,
-  });
+  const sequenceStep = (a: Alone, nonceOffset: bigint): SequenceStep => {
+    // The quota watched is that of the request's sender, who a direct call may only claim to be.
+    const own = a.context.sender === a.request.from;
+    return {
+      request: a.request,
+      context: own ? { ...a.context, nonce: a.context.nonce + nonceOffset } : a.context,
+      quota: suite.quota
+        ? { target: suite.quota.target, data: quotaCalldata(suite.quota, a.context.sender) }
+        : null,
+      ...(a.step.willPay ? { direct: true } : {}),
+    };
+  };
   const inOrder = runnable.map((a) => {
     const offset = earlierSends.get(a.request.from) ?? 0n;
     earlierSends.set(a.request.from, offset + 1n);
@@ -438,6 +546,26 @@ async function applyOrder(
   const ordered = results(carried);
   const unavailable = 'unavailable' in isolated ? isolated.unavailable : null;
 
+  // A direct call writes whatever willPay answers, so the answer after earlier steps is read
+  // separately: the same earlier steps, then this request asked as a sponsored one would be.
+  const answers = new Map<number, { alone: boolean; inOrder: boolean }>();
+  for (const [index, a] of runnable.entries()) {
+    if (!sequential || !a.step.willPay) continue;
+    if (!runnable.slice(0, index).some((e) => mayHaveWritten(e.outcome))) continue;
+    const asked: SequenceStep = {
+      ...(inOrder[index] as SequenceStep),
+      request: { ...a.request, to: a.request.from, value: 0n, data: '0x' },
+      direct: false,
+    };
+    const approvedLast = async (carry: boolean, steps: SequenceStep[]) => {
+      const last = results(await run(carry, steps))?.at(-1);
+      return last === undefined ? null : last.outcome !== 'refused';
+    };
+    const alone = await approvedLast(false, [...inOrder.slice(0, index), asked]);
+    const ordered = await approvedLast(true, [...inOrder.slice(0, index), asked]);
+    if (alone !== null && ordered !== null) answers.set(index, { alone, inOrder: ordered });
+  }
+
   /** Stays true while the driver has matched the node on every step that may have written. */
   let trusted = true;
   let writes = false;
@@ -455,6 +583,7 @@ async function applyOrder(
     let outcome = a.outcome;
     let method = a.method;
     let detail = a.detail;
+    let returns = a.returns;
     let order: StepReport['order'] = 'unaffected';
     const balance = accounts[step.from]?.balance ?? 0n;
     const out = spent.get(a.request.from) ?? 0n;
@@ -478,8 +607,25 @@ async function applyOrder(
         outcome = seq.outcome;
         method = 'ordered-will-pay';
         detail = `after the earlier steps: ${seq.outcome}; sent on its own: ${a.outcome}`;
+        returns = null;
+      }
+      if (a.step.willPay && a.returns !== null && order !== 'unknown') {
+        const answer = answers.get(index);
+        if (answer === undefined || answer.alone !== a.returns) {
+          order = 'unknown';
+          outcome = 'undetermined';
+          method = 'ordered-will-pay';
+          detail = 'earlier steps may change what willPay returns, and the driver cannot say';
+          returns = null;
+        } else if (answer.inOrder !== a.returns && outcome === 'success') {
+          order = 'depends';
+          method = 'ordered-will-pay';
+          detail = `after the earlier steps willPay returns ${answer.inOrder}; on its own ${a.returns}`;
+          returns = answer.inOrder;
+        }
       }
     }
+    if (order === 'unknown') returns = null;
 
     // Quota change in this order, only where the driver can be believed.
     let quota: StepReport['quota'] = null;
@@ -508,8 +654,12 @@ async function applyOrder(
       if (outcome === 'success') spent.set(a.request.from, out + step.value);
     }
 
-    const payer = payerOf(outcome, a.request.from === a.request.payer);
-    const reservation = step.gas * a.context.maxFeePerGas;
+    const claim = step.willPay;
+    const payer = payerOf(outcome, claim !== null || a.request.from === a.request.payer);
+    const reservation = a.context.gasLimit * a.context.maxFeePerGas;
+    if (claim && claim.events !== null) {
+      caveats.push('Events are not simulated: that expectation is checked on chain only.');
+    }
     return {
       name: step.name,
       line: step.line,
@@ -520,13 +670,15 @@ async function applyOrder(
       payer,
       method,
       detail,
-      ...compare(step.expect, outcome, payer, quota, reservation),
+      ...compare(step, { outcome, payer, quota, reservation, returns }),
       alone: { outcome: a.outcome, detail: a.detail },
       order,
       forms: a.forms,
       direct: a.direct,
+      willPay: claim ? { context: a.context, returns } : null,
       // Two definite answers that differ. A form that failed to answer is not a disagreement.
       feeFormsDisagree:
+        a.forms !== null &&
         a.forms.maxFee.outcome !== a.forms.gasPrice.outcome &&
         a.forms.maxFee.outcome !== 'undetermined' &&
         a.forms.gasPrice.outcome !== 'undetermined',
@@ -534,8 +686,8 @@ async function applyOrder(
       gas: {
         limit: step.gas,
         estimate: a.estimate,
-        maxFeePerGas: a.context.maxFeePerGas,
-        maxPriorityFeePerGas: a.context.maxPriorityFeePerGas,
+        maxFeePerGas: a.fees.maxFeePerGas,
+        maxPriorityFeePerGas: a.fees.maxPriorityFeePerGas,
         reservation,
       },
       quota,
@@ -545,12 +697,17 @@ async function applyOrder(
 }
 
 function compare(
-  expect: SuiteStep['expect'],
-  outcome: Outcome,
-  payer: Payer,
-  quota: StepReport['quota'],
-  reservation: bigint,
+  step: SuiteStep,
+  got: {
+    outcome: Outcome;
+    payer: Payer;
+    quota: StepReport['quota'];
+    reservation: bigint;
+    returns: boolean | null;
+  },
 ): Pick<StepReport, 'result' | 'mismatches'> {
+  const { expect } = step;
+  const { outcome, payer, quota, reservation } = got;
   const mismatches: string[] = [];
   let wrong = false;
   const differ = (what: string, wanted: string, got: string, unknown: boolean) => {
@@ -561,6 +718,16 @@ function compare(
   };
   differ('outcome', expect.outcome, outcome, outcome === 'undetermined');
   if (expect.payer !== null) differ('payer', expect.payer, payer, payer === 'undetermined');
+  const wantedReturn = step.willPay?.returns ?? null;
+  if (wantedReturn !== null) {
+    const unknown = got.returns === null && outcome === 'undetermined';
+    differ(
+      'willPay returns (simulated)',
+      String(wantedReturn),
+      got.returns === null ? 'no answer' : String(got.returns),
+      unknown,
+    );
+  }
   if (expect.quota !== null) {
     const wanted =
       expect.quota === 'unchanged' ? 0n : expect.quota === 'reserved' ? -reservation : expect.quota;

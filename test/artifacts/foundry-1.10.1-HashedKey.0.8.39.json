@@ -1,0 +1,158 @@
+{
+ "abi": [
+  {
+   "type": "function",
+   "name": "add",
+   "inputs": [
+    {
+     "name": "who",
+     "type": "address",
+     "internalType": "address"
+    }
+   ],
+   "outputs": [],
+   "stateMutability": "nonpayable"
+  },
+  {
+   "type": "function",
+   "name": "members",
+   "inputs": [
+    {
+     "name": "",
+     "type": "bytes32",
+     "internalType": "bytes32"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "",
+     "type": "bool",
+     "internalType": "bool"
+    }
+   ],
+   "stateMutability": "view"
+  },
+  {
+   "type": "function",
+   "name": "willPay",
+   "inputs": [
+    {
+     "name": "ctx",
+     "type": "tuple",
+     "internalType": "struct PaymentContext",
+     "components": [
+      {
+       "name": "chainId",
+       "type": "uint256",
+       "internalType": "uint256"
+      },
+      {
+       "name": "sender",
+       "type": "address",
+       "internalType": "address"
+      },
+      {
+       "name": "nonce",
+       "type": "uint64",
+       "internalType": "uint64"
+      },
+      {
+       "name": "gasLimit",
+       "type": "uint64",
+       "internalType": "uint64"
+      },
+      {
+       "name": "maxFeePerGas",
+       "type": "uint256",
+       "internalType": "uint256"
+      },
+      {
+       "name": "maxPriorityFeePerGas",
+       "type": "uint256",
+       "internalType": "uint256"
+      },
+      {
+       "name": "calls",
+       "type": "tuple[]",
+       "internalType": "struct Call[]",
+       "components": [
+        {
+         "name": "to",
+         "type": "address",
+         "internalType": "address"
+        },
+        {
+         "name": "value",
+         "type": "uint256",
+         "internalType": "uint256"
+        },
+        {
+         "name": "data",
+         "type": "bytes",
+         "internalType": "bytes"
+        }
+       ]
+      },
+      {
+       "name": "payerData",
+       "type": "bytes",
+       "internalType": "bytes"
+      }
+     ]
+    }
+   ],
+   "outputs": [
+    {
+     "name": "",
+     "type": "bool",
+     "internalType": "bool"
+    }
+   ],
+   "stateMutability": "view"
+  }
+ ],
+ "bytecode": {
+  "object": "0x6080604052348015600e575f5ffd5b506103dc8061001c5f395ff3fe608060405234801561000f575f5ffd5b506004361061003f575f3560e01c80630a3b0a4f146100435780631e0cf3791461005f5780631f718bf41461008f575b5f5ffd5b61005d600480360381019061005891906101eb565b6100bf565b005b61007960048036038101906100749190610239565b610110565b604051610086919061029a565b60405180910390f35b6100a960048036038101906100a491906102e6565b61016d565b6040516100b6919061029a565b60405180910390f35b60015f5f836040516020016100d4919061037a565b6040516020818303038152906040528051906020012081526020019081526020015f205f6101000a81548160ff02191690831515021790555050565b5f5f5f83602001602081019061012691906101eb565b604051602001610136919061037a565b6040516020818303038152906040528051906020012081526020019081526020015f205f9054906101000a900460ff169050919050565b5f602052805f5260405f205f915054906101000a900460ff1681565b5f5ffd5b5f5ffd5b5f73ffffffffffffffffffffffffffffffffffffffff82169050919050565b5f6101ba82610191565b9050919050565b6101ca816101b0565b81146101d4575f5ffd5b50565b5f813590506101e5816101c1565b92915050565b5f60208284031215610200576101ff610189565b5b5f61020d848285016101d7565b91505092915050565b5f5ffd5b5f61010082840312156102305761022f610216565b5b81905092915050565b5f6020828403121561024e5761024d610189565b5b5f82013567ffffffffffffffff81111561026b5761026a61018d565b5b6102778482850161021a565b91505092915050565b5f8115159050919050565b61029481610280565b82525050565b5f6020820190506102ad5f83018461028b565b92915050565b5f819050919050565b6102c5816102b3565b81146102cf575f5ffd5b50565b5f813590506102e0816102bc565b92915050565b5f602082840312156102fb576102fa610189565b5b5f610308848285016102d2565b91505092915050565b5f82825260208201905092915050565b7f6d656d62657200000000000000000000000000000000000000000000000000005f82015250565b5f610355600683610311565b915061036082610321565b602082019050919050565b610374816101b0565b82525050565b5f6040820190508181035f83015261039181610349565b90506103a0602083018461036b565b9291505056fea264697066735822122042d02beea8565c9c1803787c09fa287f9eff89393333a6a6f420e5d8a319a23264736f6c63430008270033"
+ },
+ "storageLayout": {
+  "storage": [
+   {
+    "astId": 700,
+    "contract": "test/contracts/HashedKey.sol:HashedKey",
+    "label": "members",
+    "offset": 0,
+    "slot": "0",
+    "type": "t_mapping(t_bytes32,t_bool)"
+   }
+  ],
+  "types": {
+   "t_bool": {
+    "encoding": "inplace",
+    "label": "bool",
+    "numberOfBytes": "1"
+   },
+   "t_bytes32": {
+    "encoding": "inplace",
+    "label": "bytes32",
+    "numberOfBytes": "32"
+   },
+   "t_mapping(t_bytes32,t_bool)": {
+    "encoding": "mapping",
+    "key": "t_bytes32",
+    "label": "mapping(bytes32 => bool)",
+    "numberOfBytes": "32",
+    "value": "t_bool"
+   }
+  }
+ },
+ "metadata": {
+  "compiler": {
+   "version": "0.8.39+commit.ce47f2c8"
+  },
+  "settings": {
+   "compilationTarget": {
+    "test/contracts/HashedKey.sol": "HashedKey"
+   }
+  }
+ }
+}

@@ -5,18 +5,31 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { encodeErrorResult, encodeFunctionResult, parseAbi, toFunctionSelector } from 'viem';
+import {
+  type Address,
+  decodeFunctionData,
+  decodeFunctionResult,
+  encodeErrorResult,
+  encodeFunctionResult,
+  type Hex,
+  keccak256,
+  parseAbi,
+  toFunctionSelector,
+} from 'viem';
 import { run } from '../../src/cli/run.ts';
 import {
   check,
   checkShape,
   type PolicyArtifact,
+  type PolicySpec,
   parseSuite,
   prove,
+  type SuiteStep,
   snapshot,
 } from '../../src/core/index.ts';
 import { candidateSlots, emptyKeys, locate, tooLong } from '../../src/core/setup/layout.ts';
 import { setupDriverAbi } from '../../src/core/setup/run.ts';
+import { driverAbi } from '../../src/core/simulate/sequence.ts';
 import { compileSource, loadPolicy } from '../../src/node/policy.ts';
 import { loadFixture, loadSuite, replayRpc, root } from '../helpers/fixtures.ts';
 
@@ -198,6 +211,20 @@ test('artifacts load like sources, and one without a storage layout is refused',
   );
 });
 
+test('a trimmed artifact written by Foundry loads, named by its compilation target', () => {
+  const spec = {
+    ...(loadSuite('test/scenarios/hashed-key.yaml').policy as PolicySpec),
+    source: null,
+    artifact: 'test/artifacts/foundry-1.10.1-HashedKey.0.8.39.json',
+    contract: 'HashedKey',
+  };
+  const loaded = loadPolicy(spec, join(root, 'scenario.yaml'));
+  assert.equal(loaded.contract, 'HashedKey');
+  assert.ok(loaded.creationCode.startsWith('0x') && loaded.creationCode.length > 100);
+  assert.ok(loaded.storageLayout.storage.length > 0);
+  assert.deepEqual(checkShape(loaded).warnings, []);
+});
+
 // Constructed: a recorded run whose answer to the setup call is replaced by a failure report.
 test('a reverting setup call is reported with its line and reason', async () => {
   const fixture = loadFixture('check-hashed-key');
@@ -233,4 +260,90 @@ test('a reverting setup call is reported with its line and reason', async () => 
     check(replayRpc({ ...fixture, exchanges }), suite, { policy }),
     /hashed-key\.yaml:\d+: setup call add\(0x\w{40}\) reverted with Error\(not the admin\)\..*several callers are not supported/,
   );
+});
+
+// CONSTRUCTED: the recorded setup of one file, with its step turned into a direct call and the
+// node's answers to the new requests made up. It checks what wontpay asks, not what a node does.
+test('a direct call on an undeployed policy is asked as the caller, and checked against setup', async () => {
+  const fixture = loadFixture('check-ref-unconfigured');
+  const suite = loadSuite(fixture.subject.scenario as string);
+  const policy = loadPolicy(suite.policy as PolicySpec, join(root, suite.source));
+  const step = suite.steps[0] as SuiteStep;
+  const caller = suite.accounts[step.from] as Address;
+  const claimed = Object.values(suite.accounts).find((a) => a !== caller) as Address;
+  const name = Object.entries(suite.accounts).find(([, a]) => a === claimed)?.[0] as string;
+  const direct: SuiteStep = {
+    ...step,
+    willPay: {
+      sender: name,
+      to: step.to,
+      value: 0n,
+      data: step.data,
+      payerData: '0x',
+      gas: 100_000n,
+      maxFeePerGas: 'base',
+      maxPriorityFeePerGas: 0n,
+      nonce: null,
+      returns: false,
+      events: null,
+    },
+    expect: { outcome: 'success', payer: 'sender', quota: null },
+  };
+
+  const setupSelector = toFunctionSelector(setupDriverAbi[0]);
+  const dataOf = (params: readonly unknown[]) => (params[0] as { data?: Hex } | undefined)?.data;
+  const recordedSetup = fixture.exchanges.find((e) => dataOf(e.params)?.startsWith(setupSelector));
+  const output = decodeFunctionResult({
+    abi: setupDriverAbi,
+    functionName: 'wontpaySetup',
+    data: (recordedSetup as unknown as { response: { result: Hex } }).response.result,
+  });
+  const run = async (approvedAtSetup: boolean) => {
+    let asked: readonly { sender: string; gas: bigint }[] = [];
+    const rpc = replayRpc(fixture, (method, params) => {
+      const data = dataOf(params);
+      if (method === 'eth_estimateGas') return { result: '0x9c40' };
+      if (method === 'eth_getProof' && params[0] === claimed) {
+        const codeHash = keccak256('0x');
+        return { result: { balance: '0x0', nonce: '0x0', codeHash, isExist: true } };
+      }
+      if (data?.startsWith(setupSelector)) {
+        asked = decodeFunctionData({ abi: setupDriverAbi, data }).args?.[3] as typeof asked;
+        const result = { ...output, approved: [approvedAtSetup] };
+        return {
+          result: encodeFunctionResult({
+            abi: setupDriverAbi,
+            functionName: 'wontpaySetup',
+            result,
+          }),
+        };
+      }
+      // willPay called directly: it returns false.
+      if (data?.startsWith('0x1e0cf379')) return { result: `0x${'0'.repeat(64)}` };
+      if (data?.startsWith(toFunctionSelector(driverAbi[0]))) {
+        const results = [{ approved: true, bodyOk: true, quotaBefore: '0x', quotaAfter: '0x' }];
+        return {
+          result: encodeFunctionResult({
+            abi: driverAbi,
+            functionName: 'run',
+            result: results as never,
+          }),
+        };
+      }
+      return undefined;
+    });
+    const report = await check(rpc, { ...suite, quota: null, steps: [direct] }, { policy });
+    return { asked, step: report.steps[0] };
+  };
+
+  const agreeing = await run(false);
+  assert.equal(agreeing.asked[0]?.sender, caller, 'the caller asks, not the claimed account');
+  assert.ok(Number(agreeing.asked[0]?.gas) < Number(step.gas), 'its gas less the intrinsic cost');
+  assert.deepEqual(
+    [agreeing.step?.outcome, agreeing.step?.payer, agreeing.step?.willPay?.returns],
+    ['success', 'sender', false],
+  );
+  assert.equal(agreeing.step?.willPay?.context.sender, claimed);
+  // If the copy answers otherwise than the complete storage did, there is no verdict.
+  assert.equal((await run(true)).step?.outcome, 'undetermined');
 });

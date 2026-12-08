@@ -32,6 +32,18 @@ export interface PlanStep {
   nonce: Dec;
   expect: { outcome: Outcome; payer: Payer | null; quota: Dec | null };
   prediction: Prediction;
+  /**
+   * Present only for a direct call: an ordinary transaction to the sponsor whose `data` is a
+   * `willPay` call claiming a request of `sender`. `to` is then the sponsor.
+   */
+  willPay?: {
+    sender: Address;
+    /** Expected and predicted answers. Simulations only: the chain keeps no return value. */
+    expectReturns: boolean | null;
+    predictedReturns: boolean | null;
+    /** Expected number of logs the sponsor emits. */
+    expectEvents: number | null;
+  };
 }
 
 /** What is committed on chain, together with the snapshot taken at the same block. */
@@ -71,14 +83,22 @@ export interface Observation {
     status: number;
     gasUsed: Dec;
     effectiveGasPrice: Dec;
-    /** Repeats the transaction. It is not who was charged. */
-    payer: Address;
+    /** Sponsored only. Repeats the transaction; it is not who was charged. */
+    payer?: Address;
     logs: number;
   } | null;
   senderBalance: { before: Dec; after: Dec } | null;
-  /** The sponsor's locked balance. null when the transaction was not included. */
+  /** The sponsor's locked balance. null when nothing was sponsored or included. */
   vault: { before: Dec; after: Dec; reconciliation: string } | null;
+  /** For a direct call, the quota of the claimed sender. */
   quota: { before: Dec; after: Dec } | 'unreadable' | null;
+  /** Present only for an included direct call. */
+  willPay?: {
+    /** Logs emitted by the sponsor in this transaction. */
+    events: number;
+    /** NOT a chain fact: the same call simulated on the state of the block before. */
+    simulatedReturns: boolean | null;
+  };
 }
 
 export interface Send {

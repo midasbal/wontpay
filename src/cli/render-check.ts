@@ -12,6 +12,7 @@ const METHOD: Record<StepReport['method'], string> = {
   'sponsored-gas-price': 'node (gasPrice)',
   'direct-will-pay': 'direct willPay',
   'ordered-will-pay': 'ordered willPay',
+  'direct-call': 'self-paid call',
   admission: 'admission rules',
 };
 
@@ -56,21 +57,29 @@ function details(step: StepReport, index: number, shared: Set<string>, baseFee: 
   const add = (text: string) => lines.push(`   ${text}`);
   for (const mismatch of step.mismatches) add(`mismatch: ${mismatch}`);
   add(`verdict: ${step.detail}`);
-  add(
-    `${step.order === 'unaffected' ? '' : 'on its own: '}maxFeePerGas form ${forms.maxFee.outcome}; gasPrice form ${forms.gasPrice.outcome}; call alone ${forms.bodyOnly.outcome}` +
-      (step.direct ? `; willPay asked directly: ${step.direct}` : ''),
-  );
+  if (forms) {
+    add(
+      `${step.order === 'unaffected' ? '' : 'on its own: '}maxFeePerGas form ${forms.maxFee.outcome}; gasPrice form ${forms.gasPrice.outcome}; call alone ${forms.bodyOnly.outcome}` +
+        (step.direct ? `; willPay asked directly: ${step.direct}` : ''),
+    );
+  }
+  if (step.willPay) {
+    const { context, returns } = step.willPay;
+    add(
+      `direct call to willPay, claiming a request of ${context.sender === step.from.address ? 'its own' : context.sender} with gas ${count(context.gasLimit)}; returns ${returns ?? 'unknown'} (simulated, never visible on chain)`,
+    );
+  }
   if (step.feeFormsDisagree) {
     add('The node answers differently depending on how the fee is written in the request.');
     // Said only where it holds: a base fee, zero tip request that can be included at all.
     const usual = gas.maxPriorityFeePerGas === 0n && gas.maxFeePerGas === baseFee;
-    if (usual && step.alone.outcome === forms.gasPrice.outcome) {
+    if (usual && step.alone.outcome === forms?.gasPrice.outcome) {
       add('For a send at the base fee with no tip the gasPrice form has matched the chain.');
     }
   }
   const estimate = gas.estimate === null ? '' : ` (node estimate ${count(gas.estimate)})`;
   add(
-    `gas ${count(gas.limit)}${estimate}; maxFeePerGas ${gwei(gas.maxFeePerGas)}, tip ${gwei(gas.maxPriorityFeePerGas)}; reserves at most ${formatAmount(gas.reservation)}`,
+    `gas ${count(gas.limit)}${estimate}; maxFeePerGas ${gwei(gas.maxFeePerGas)}, tip ${gwei(gas.maxPriorityFeePerGas)}; ${step.willPay ? 'the claim would reserve' : 'reserves at most'} ${formatAmount(gas.reservation)}`,
   );
   if (quota === 'unreadable') add('quota: unreadable');
   else if (quota) {

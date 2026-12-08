@@ -97,7 +97,7 @@ function artifactOf(name: string, compiled: Compiled, where: string): PolicyArti
   }
   if (!compiled.storageLayout?.storage) {
     throw new InputError(
-      `${where} has no storageLayout, which is needed to copy storage. Foundry: forge build --extra-output storageLayout. Hardhat: add "storageLayout" to outputSelection and pass the build-info file.`,
+      `${where} has no storageLayout, which is needed to copy storage. Foundry: forge build --extra-output storageLayout, or extra_output = ["storageLayout"] in foundry.toml. Hardhat: add "storageLayout" to outputSelection and pass the build-info file.`,
     );
   }
   return {
@@ -123,7 +123,11 @@ function fromArtifact(path: string, wanted: string | null): PolicyArtifact {
     const [name, compiled] = choose(all, wanted, path);
     return artifactOf(name, compiled, path);
   }
-  const name = (json.contractName as string | undefined) ?? basename(path, '.json');
+  // Hardhat names the contract; Foundry records it as the compilation target. The file name is
+  // only a fallback: Foundry may add a compiler version or profile to it.
+  const meta = json.metadata as { settings?: { compilationTarget?: Json } } | undefined;
+  const target = Object.values(meta?.settings?.compilationTarget ?? {})[0] as string | undefined;
+  const name = (json.contractName as string | undefined) ?? target ?? basename(path, '.json');
   if (wanted !== null && wanted !== name) {
     throw new InputError(`${path} holds ${name}, not ${wanted}.`);
   }

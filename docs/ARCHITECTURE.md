@@ -61,6 +61,10 @@ Core modules (folders appear with their first code):
 | `evidence` | pack format and verification | M3 |
 | `setup` | run a policy's real constructor and setup calls, build the overlay | M5 |
 
+A **direct call** step (an ordinary transaction to `willPay`) goes through the same `suite`, `prove`
+and `evidence` modules. For ordering, it is a driver step whose stand-in sponsor always approves and
+whose body is the `willPay` call, so the driver contract is the same for both kinds.
+
 ## Library API
 
 Plain functions over an `Rpc` value, so a browser bundle keeps only what it imports. All results

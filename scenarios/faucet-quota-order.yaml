@@ -1,5 +1,6 @@
 # Two requests that are each fine alone and are not fine one after the other.
-# Needs at least 0.006 PHRS of today's allowance for the account (it renews daily).
+# To prove it with your own account, that account needs 0.006 PHRS of today's allowance (it
+# renews daily).
 version: 1
 name: FaucetSponsor quota across ordered requests
 
@@ -11,7 +12,9 @@ quota:
   field: remaining
 
 accounts:
-  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479 # our funded test wallet
+  # The burn address: it exists, and having no key, nobody can use up its daily allowance.
+  # With --key user=..., prove uses the key's address instead.
+  user: 0x000000000000000000000000000000000000dEaD
 
 steps:
   - name: first large request

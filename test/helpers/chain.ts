@@ -2,7 +2,8 @@
  * A CONSTRUCTED chain, for the send loop and its failure cases. None of this is chain data.
  *
  * It models only what `prove` and `verify` ask: one sponsor with a quota per sender that reserves
- * gas x price, a refused sender charged 31,000 gas, and a node that rejects a sender that does not
+ * gas x price and only lets a sender claim its own request, a refused sender charged 31,000 gas,
+ * a direct `willPay` call that behaves the same way, and a node that rejects a sender that does not
  * exist. One block per transaction.
  */
 import {
@@ -54,6 +55,13 @@ interface Mined {
 }
 
 const word = (value: bigint) => pad(numberToHex(value));
+const WILL_PAY = '0x1e0cf379';
+const claimOf = (data: Hex) => decodeFunctionData({ abi: sponsorAbi, data }).args[0];
+
+/** What the constructed sponsor's willPay does with a request, as `caller`. */
+function authorizes(ctx: ReturnType<typeof claimOf>, caller: string, quota: bigint): boolean {
+  return ctx.sender.toLowerCase() === caller.toLowerCase() && ctx.gasLimit * BASE_FEE <= quota;
+}
 const reverted: RpcResponse = { error: { code: 3, message: 'execution reverted' } };
 const ok = (result: unknown): RpcResponse => ({ result });
 const copy = (state: State): State => ({
@@ -122,10 +130,22 @@ export function constructedChain(
       const from = await recoverTransactionAddress({
         serializedTransaction: raw as TransactionSerialized,
       });
+      const direct = tx.to === SPONSOR.toLowerCase() && tx.data?.startsWith(WILL_PAY);
+      const gasUsed = direct ? 45_000n : 21_512n;
       const sender = { ...account(state, from) };
-      sender.balance -= 21_512n * BASE_FEE;
+      sender.balance -= gasUsed * BASE_FEE;
       sender.nonce += 1n;
       state.accounts.set(from.toLowerCase(), sender);
+      const logs: object[] = [];
+      if (direct) {
+        const ctx = claimOf(tx.data as Hex);
+        const claimed = { ...account(state, ctx.sender) };
+        if (authorizes(ctx, from, claimed.quota)) {
+          claimed.quota -= ctx.gasLimit * BASE_FEE;
+          state.accounts.set(ctx.sender.toLowerCase(), claimed);
+          logs.push({ address: SPONSOR.toLowerCase(), topics: [word(1n)], data: '0x' });
+        }
+      }
       mine(
         hash,
         from,
@@ -136,12 +156,13 @@ export function constructedChain(
           value: '0x0',
           input: tx.data,
           nonce: numberToHex(tx.nonce ?? 0),
+          gas: numberToHex(tx.gas ?? 0n),
         },
         {
           status: '0x1',
-          gasUsed: numberToHex(21_512),
+          gasUsed: numberToHex(gasUsed),
           effectiveGasPrice: numberToHex(BASE_FEE),
-          logs: [],
+          logs,
         },
       );
       return ok(hash);
@@ -198,18 +219,20 @@ export function constructedChain(
     let state = copy(stateAt(tag));
     const results = steps.map((step) => {
       const own = carry ? state : copy(stateAt(tag));
-      const sender = { ...account(own, step.sender) };
-      const [ctx] = decodeFunctionData({ abi: sponsorAbi, data: step.willPay }).args;
-      const before = sender.quota;
-      const approved = ctx.gasLimit * BASE_FEE <= sender.quota;
-      if (approved) sender.quota -= ctx.gasLimit * BASE_FEE;
-      own.accounts.set(step.sender.toLowerCase(), sender);
+      const ctx = claimOf(step.willPay);
+      const claimed = { ...account(own, ctx.sender) };
+      const before = claimed.quota;
+      const approved = authorizes(ctx, step.sender, before);
+      if (approved) claimed.quota -= ctx.gasLimit * BASE_FEE;
+      own.accounts.set(ctx.sender.toLowerCase(), claimed);
       state = own;
+      // A direct step goes through a stand-in that always approves; its body is the call.
+      const direct = step.to === SPONSOR;
       return {
-        approved,
-        bodyOk: approved,
+        approved: direct || approved,
+        bodyOk: direct || approved,
         quotaBefore: `${word(before)}${word(0n).slice(2)}` as Hex,
-        quotaAfter: `${word(sender.quota)}${word(0n).slice(2)}` as Hex,
+        quotaAfter: `${word(claimed.quota)}${word(0n).slice(2)}` as Hex,
       };
     });
     return ok(encodeFunctionResult({ abi: driverAbi, functionName: 'run', result: results }));
@@ -234,9 +257,9 @@ export function constructedChain(
         ? ok(word(state.vault))
         : ok(`${word(0n)}${word(0n).slice(2)}`);
     }
-    if (request.to === SPONSOR && request.data?.startsWith('0x1e0cf379')) {
-      const [ctx] = decodeFunctionData({ abi: sponsorAbi, data: request.data as Hex }).args;
-      const approved = ctx.gasLimit * BASE_FEE <= account(state, ctx.sender).quota;
+    if (request.to === SPONSOR && request.data?.startsWith(WILL_PAY)) {
+      const ctx = claimOf(request.data as Hex);
+      const approved = authorizes(ctx, request.from as string, account(state, ctx.sender).quota);
       return ok(word(approved ? 1n : 0n));
     }
     if (request.to === SPONSOR) {

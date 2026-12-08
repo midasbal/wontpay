@@ -29,7 +29,7 @@ maximum gas price set. We have not done that: the level is far beyond faucet amo
 | What | How |
 |---|---|
 | Scenarios in [scenarios/reference-policy](../scenarios/reference-policy/) | `wontpay check`, node simulation on a copy |
-| Caller check, owner only functions, rule removal, call shape, ERC-165 | [test/QuotaSponsorChecks.sol](test/QuotaSponsorChecks.sol), run on the node |
+| Caller check, owner only functions, rule removal, call shape, ERC-165 | `test/QuotaSponsorChecks.sol` (in the repository), run on the node |
 | A real deployment behaves as the copy did | [evidence/overlay-validation](../evidence/overlay-validation/) |
 | `lock`, `requestWithdraw`, `claim` with real funds | same folder |
 

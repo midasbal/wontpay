@@ -20,6 +20,8 @@ gas as the gas limit**, and the tip as the fee.
 
 ## Reproduce it
 
+From a clone of the repository:
+
 ```
 npm ci
 npm run demo:field-order

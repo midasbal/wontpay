@@ -8,7 +8,7 @@
 import { type Hex, numberToHex } from 'viem';
 import { readAccount, readVault } from '../admission/state.ts';
 import { CannotJudgeError, WontpayError } from '../errors.ts';
-import { missed, observeAbsent, observeIncluded } from '../evidence/observe.ts';
+import { missed, observeAbsent, observeDirect, observeIncluded } from '../evidence/observe.ts';
 import type { PackStep, PlanStep, Send } from '../evidence/types.ts';
 import { type Json, object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
@@ -160,7 +160,7 @@ async function simulateNow(
   step: PlanStep,
   notBefore: bigint,
   options: RunOptions,
-): Promise<PackStep['beforeSigning']> {
+): Promise<{ answer: boolean | null; recorded: PackStep['beforeSigning'] }> {
   for (let attempt = 0; ; attempt += 1) {
     const header = object(await rpc.result('eth_getBlockByNumber', ['latest', false]), 'block');
     const block = {
@@ -173,9 +173,14 @@ async function simulateNow(
       const account = await readAccount(rpc, step.sender, at);
       const vault = await readVault(rpc, state.plan.sponsor, at);
       const suite = suiteOf(state.plan);
-      const judged = await judgeStep(rpc, suite, stepOf(step), account, vault, block);
-      const { outcome, method, detail } = judged;
-      return { block: `${block.number}`, outcome, method, detail };
+      const planned = stepOf(state.plan, step);
+      const claimed = { address: step.willPay?.sender ?? step.sender, nonce: account.nonce };
+      const judged = await judgeStep(rpc, suite, planned, account, vault, block, claimed);
+      const { outcome, method, detail, returns } = judged;
+      return {
+        answer: returns,
+        recorded: { block: `${block.number}`, outcome, method, detail },
+      };
     }
     if (attempt === 5) {
       throw new CannotJudgeError(`The endpoint is still behind block ${notBefore}.`);
@@ -194,10 +199,12 @@ async function signStep(
 ): Promise<LedgerStep | Stop> {
   const signer = options.signers[step.from];
   if (signer?.address !== step.sender) return refused(`no key for ${step.from} (${step.sender})`);
-  const beforeSigning = await simulateNow(rpc, state, step, notBefore, options);
-  if (beforeSigning.outcome !== step.prediction.outcome) {
+  const now = await simulateNow(rpc, state, step, notBefore, options);
+  const beforeSigning = now.recorded;
+  const answerChanged = step.willPay && now.answer !== step.willPay.predictedReturns;
+  if (beforeSigning.outcome !== step.prediction.outcome || answerChanged) {
     return refused(
-      `step ${step.index}: the node now says ${beforeSigning.outcome} (${beforeSigning.detail}), not ${step.prediction.outcome}. Nothing was signed.`,
+      `step ${step.index}: the node now says ${beforeSigning.outcome} (${beforeSigning.detail}), not what was committed. Nothing was signed.`,
     );
   }
   const nonce = await pendingNonce(rpc, step.sender);
@@ -211,22 +218,27 @@ async function signStep(
   const capped = overCap(state, cost.expected, options);
   if (capped) return capped;
 
-  const signed = await signSponsoredTx(
-    {
-      chainId: BigInt(state.plan.chainId),
-      nonce,
-      maxPriorityFeePerGas: BigInt(step.maxPriorityFeePerGas),
-      maxFeePerGas: BigInt(step.maxFeePerGas),
-      gas: BigInt(step.gas),
-      to: step.to,
-      value: BigInt(step.value),
-      data: step.data,
-      accessList: [],
-      payer: state.plan.sponsor,
-      payerData: step.payerData,
-    },
-    signer,
-  );
+  const common = {
+    chainId: BigInt(state.plan.chainId),
+    nonce,
+    maxPriorityFeePerGas: BigInt(step.maxPriorityFeePerGas),
+    maxFeePerGas: BigInt(step.maxFeePerGas),
+    gas: BigInt(step.gas),
+    to: step.to,
+    data: step.data,
+  };
+  const signed = step.willPay
+    ? await signPlainTx(common, signer)
+    : await signSponsoredTx(
+        {
+          ...common,
+          value: BigInt(step.value),
+          accessList: [],
+          payer: state.plan.sponsor,
+          payerData: step.payerData,
+        },
+        signer,
+      );
   const entry: LedgerStep = {
     txHash: signed.hash,
     raw: signed.raw,
@@ -282,7 +294,8 @@ export async function continueRun(
       );
     }
     if (receipt) {
-      entry.observed = await observeIncluded(rpc, state.plan, step, entry.txHash);
+      const observe = step.willPay ? observeDirect : observeIncluded;
+      entry.observed = await observe(rpc, state.plan, step, entry.txHash);
     } else {
       const head = quantity(await rpc.result('eth_blockNumber', []), 'block number');
       const blocks = { before: BigInt(entry.beforeSigning.block), after: head };

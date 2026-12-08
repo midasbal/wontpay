@@ -8,6 +8,7 @@
       "!**/.wontpay",
       "!**/package-lock.json",
       "!test/fixtures",
+      "!test/artifacts",
       "!evidence",
       "!**/*.md"
     ]

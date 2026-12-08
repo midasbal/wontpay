@@ -6,11 +6,19 @@ import { InputError } from '../errors.ts';
 import type { Outcome, Payer } from '../outcome/types.ts';
 import type { ArgValue, PolicySpec } from '../setup/types.ts';
 import { parseAmount } from './amount.ts';
-import type { Fee, QuotaExpectation, QuotaView, Suite, SuiteStep } from './types.ts';
+import type {
+  ClaimedRequest,
+  Fee,
+  QuotaExpectation,
+  QuotaView,
+  Suite,
+  SuiteStep,
+} from './types.ts';
 
 const OUTCOMES: Outcome[] = ['success', 'app-revert', 'refused', 'rejected', 'undetermined'];
 const PAYERS: Payer[] = ['sponsor', 'sender', 'nobody', 'undetermined'];
 const NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
+const ZERO = '0x0000000000000000000000000000000000000000';
 
 export interface ParseOptions {
   /** Shown in messages. */
@@ -291,13 +299,41 @@ function readPolicy(
   };
 }
 
-function readExpect(reader: Reader, node: Node | null, hasQuota: boolean): SuiteStep['expect'] {
+/** Fills `claim.returns` and `claim.events` for a direct call. */
+function readExpect(
+  reader: Reader,
+  node: Node | null,
+  hasQuota: boolean,
+  claim: ClaimedRequest | null,
+): SuiteStep['expect'] {
   const expect: SuiteStep['expect'] = { outcome: 'undetermined', payer: null, quota: null };
   if (!node) return expect;
-  const fields = reader.map(node, 'expect', ['outcome', 'payer', 'quota']);
+  const fields = reader.map(node, 'expect', ['outcome', 'payer', 'quota', 'returns', 'events']);
   const outcome = reader.require(fields, 'outcome', node, 'expect');
   expect.outcome = reader.oneOf(outcome, 'expect.outcome', OUTCOMES) ?? 'undetermined';
   expect.payer = reader.oneOf(fields.get('payer'), 'expect.payer', PAYERS) ?? null;
+
+  for (const key of ['returns', 'events']) {
+    if (!claim && fields.has(key)) {
+      reader.fail(fields.get(key), `expect.${key} only applies to a step with "willPay"`);
+    }
+  }
+  if (claim) {
+    // Words that describe sponsorship would mislead here: nothing is sponsored.
+    if (expect.outcome === 'refused') {
+      reader.fail(
+        outcome,
+        'a direct call is an ordinary transaction and is never "refused": use "outcome: success" with "returns: false"',
+      );
+    }
+    if (expect.payer === 'sponsor') {
+      reader.fail(fields.get('payer'), 'a direct call is paid by its sender, never by the sponsor');
+    }
+    const returns = reader.oneOf(fields.get('returns'), 'expect.returns', ['true', 'false']);
+    claim.returns = returns === undefined ? null : returns === 'true';
+    const events = reader.amount(fields.get('events'), 'expect.events');
+    claim.events = events === undefined ? null : Number(events);
+  }
 
   const quotaNode = fields.get('quota');
   if (!quotaNode) return expect;
@@ -336,8 +372,20 @@ function readStep(
     'gas',
     'maxFeePerGas',
     'maxPriorityFeePerGas',
+    'willPay',
     'expect',
   ]);
+  const direct = fields.get('willPay');
+  if (direct) {
+    for (const key of ['to', 'value', 'data', 'payerData']) {
+      if (fields.has(key)) {
+        reader.fail(
+          fields.get(key),
+          `a direct call goes to the sponsor; put "${key}" under "willPay" to claim it`,
+        );
+      }
+    }
+  }
   const need = (key: string) => reader.require(fields, key, node, 'step') ?? null;
   const name = reader.text(need('name'), 'step.name') ?? 'unnamed';
 
@@ -352,33 +400,75 @@ function readStep(
     );
   }
 
-  const toNode = need('to');
-  const toText = reader.text(toNode, 'step.to');
-  const to =
-    toText !== undefined && declared.has(toText)
-      ? accounts[toText]
-      : reader.address(toNode, 'step.to (an account name or an address)');
+  const target = (node: Node | null, what: string) => {
+    const text = reader.text(node, what);
+    return text !== undefined && declared.has(text)
+      ? accounts[text]
+      : reader.address(node, `${what} (an account name or an address)`);
+  };
+  const to = direct ? undefined : target(need('to'), 'step.to');
 
   const gasNode = need('gas');
   const gas = reader.amount(gasNode, 'step.gas');
   if (gas !== undefined && gas < 21_000n) reader.fail(gasNode, 'step.gas must be at least 21000');
 
+  const maxFeePerGas = reader.fee(fields.get('maxFeePerGas'), 'step.maxFeePerGas', 'base');
+  const maxPriorityFeePerGas = reader.fee(
+    fields.get('maxPriorityFeePerGas'),
+    'step.maxPriorityFeePerGas',
+    0n,
+  );
+
+  let willPay: ClaimedRequest | null = null;
+  if (direct) {
+    const claimed = reader.map(direct, 'willPay', [
+      'sender',
+      'to',
+      'value',
+      'data',
+      'payerData',
+      'gas',
+      'maxFeePerGas',
+      'maxPriorityFeePerGas',
+    ]);
+    const senderNode = claimed.get('sender');
+    const sender = reader.text(senderNode, 'willPay.sender') ?? from;
+    if (senderNode && !accounts[sender]) {
+      reader.fail(senderNode, 'willPay.sender must name an account that has an address');
+    }
+    const toNode = claimed.get('to');
+    willPay = {
+      sender,
+      to: (toNode ? target(toNode, 'willPay.to') : accounts[sender]) ?? ZERO,
+      value: reader.amount(claimed.get('value'), 'willPay.value') ?? 0n,
+      data: reader.bytes(claimed.get('data'), 'willPay.data'),
+      payerData: reader.bytes(claimed.get('payerData'), 'willPay.payerData'),
+      gas: reader.amount(claimed.get('gas'), 'willPay.gas') ?? gas ?? 0n,
+      maxFeePerGas: reader.fee(claimed.get('maxFeePerGas'), 'willPay.maxFeePerGas', maxFeePerGas),
+      maxPriorityFeePerGas: reader.fee(
+        claimed.get('maxPriorityFeePerGas'),
+        'willPay.maxPriorityFeePerGas',
+        maxPriorityFeePerGas,
+      ),
+      nonce: null,
+      returns: null,
+      events: null,
+    };
+  }
+
   return {
     name,
     line: reader.line(node),
     from,
-    to: to ?? '0x0000000000000000000000000000000000000000',
-    value: reader.amount(fields.get('value'), 'step.value') ?? 0n,
-    data: reader.bytes(fields.get('data'), 'step.data'),
-    payerData: reader.bytes(fields.get('payerData'), 'step.payerData'),
+    to: willPay?.to ?? to ?? ZERO,
+    value: willPay?.value ?? reader.amount(fields.get('value'), 'step.value') ?? 0n,
+    data: willPay?.data ?? reader.bytes(fields.get('data'), 'step.data'),
+    payerData: willPay?.payerData ?? reader.bytes(fields.get('payerData'), 'step.payerData'),
     gas: gas ?? 0n,
-    maxFeePerGas: reader.fee(fields.get('maxFeePerGas'), 'step.maxFeePerGas', 'base'),
-    maxPriorityFeePerGas: reader.fee(
-      fields.get('maxPriorityFeePerGas'),
-      'step.maxPriorityFeePerGas',
-      0n,
-    ),
-    expect: readExpect(reader, need('expect'), hasQuota),
+    maxFeePerGas,
+    maxPriorityFeePerGas,
+    willPay,
+    expect: readExpect(reader, need('expect'), hasQuota, willPay),
   };
 }
 

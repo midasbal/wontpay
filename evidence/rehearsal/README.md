@@ -1,17 +1,22 @@
 # Rehearsal runs
 
-Two real `wontpay prove` runs against FaucetSponsor on Pharos Atlantic, 2026-12-08, with our own
-test accounts. Check either without a key:
+Real `wontpay prove` runs against FaucetSponsor on Pharos Atlantic, 2026-12-08, with our own test
+accounts. Check any of them without a key:
 
 ```
 npm ci && npm run build
 node dist/cli/main.js verify evidence/rehearsal/faucet-sponsor
 node dist/cli/main.js verify evidence/rehearsal/faucet-quota-order
+node dist/cli/main.js verify evidence/rehearsal/faucet-direct-calls
 ```
 
 | Pack | Scenario | What it shows |
 |---|---|---|
 | `faucet-sponsor` | `scenarios/faucet-sponsor.yaml` | an approval; two refusals the sender paid for, one that the node's `maxFeePerGas` simulation approves; a never-funded sender rejected by the node |
 | `faucet-quota-order` | `scenarios/faucet-quota-order.yaml` | two identical requests, each fine alone: the second is refused after the first used the quota |
+| `faucet-direct-calls` | `scenarios/faucet-direct-calls.yaml` | `willPay` called directly: with the caller's own request it used 0.0002 PHRS of allowance and sponsored nothing; with another account's it changed nothing |
+
+The scenario files name a keyless default account today; each pack holds the accounts it was run
+with.
 
 These are rehearsals on a public sponsor. They are not the challenge's isolation cases.

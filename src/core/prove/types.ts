@@ -35,7 +35,7 @@ export interface LedgerState {
   snapshot: PlainSnapshot;
   hash: Hex;
   commitmentFees: { gas: Dec; maxFeePerGas: Dec };
-  /** Per step, an estimate of what a refusal would cost in gas; null when there is none. */
+  /** Per step, the gas its sender is likely to pay for (a refusal or a direct call), or null. */
   refusedGas: (Dec | null)[];
   commitment: LedgerCommitment | null;
   steps: (LedgerStep | null)[];

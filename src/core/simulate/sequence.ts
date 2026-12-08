@@ -25,10 +25,22 @@ export const driverAbi = parseAbi([
 
 const ZERO: Address = '0x0000000000000000000000000000000000000000';
 
+/**
+ * Code that answers `true`, laid over a spare address. A direct call is then a driver step whose
+ * "sponsor" always approves and whose body is the call to `willPay`: it runs as an ordinary call,
+ * so what it writes stays even when it returns false. The driver itself is unchanged.
+ */
+const APPROVE_ALL: { address: Address; code: Hex } = {
+  address: '0x77706179000000000000000000000000000000d1',
+  code: '0x600160005260206000f3',
+};
+
 export interface SequenceStep {
   request: SimRequest & { to: Address };
   context: PaymentContext;
   quota: { target: Address; data: Hex } | null;
+  /** Run `willPay` as an ordinary call, not as the authorization of a sponsored request. */
+  direct?: boolean;
 }
 
 export interface SequenceOutcome {
@@ -65,13 +77,13 @@ export async function runSequence(
     abi: driverAbi,
     functionName: 'run',
     args: [
-      steps.map(({ request, context, quota }) => ({
+      steps.map(({ request, context, quota, direct }) => ({
         sender: request.from,
-        sponsor: request.payer,
+        sponsor: direct ? APPROVE_ALL.address : request.payer,
         willPay: willPayCalldata(context),
-        to: request.to,
-        value: request.value,
-        data: request.data,
+        to: direct ? request.payer : request.to,
+        value: direct ? 0n : request.value,
+        data: direct ? willPayCalldata(context) : request.data,
         gas: capped(request.gas),
         quotaTarget: quota?.target ?? ZERO,
         quotaCall: quota?.data ?? '0x',
@@ -81,6 +93,9 @@ export async function runSequence(
   });
   const overrides: Record<string, { code: Hex; balance?: Hex }> = {};
   for (const sender of senders) overrides[sender] = { code: DRIVER_CODE };
+  if (steps.some((step) => step.direct)) {
+    overrides[APPROVE_ALL.address] = { code: APPROVE_ALL.code };
+  }
   overrides[root] = {
     code: DRIVER_CODE,
     balance: numberToHex(options.rootBalance + gas * options.gasPrice),

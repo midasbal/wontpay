@@ -2,8 +2,17 @@
  * Reads an included sponsored transaction and works out who paid, from chain data only. `explain`,
  * `prove` and `verify` all judge through here.
  */
-import { type Address, encodeFunctionData, type Hex, numberToHex, pad, parseAbi } from 'viem';
+import {
+  type Address,
+  encodeFunctionData,
+  type Hex,
+  numberToHex,
+  pad,
+  parseAbi,
+  toFunctionSelector,
+} from 'viem';
 import { ATLANTIC } from '../chain.ts';
+import { sponsorAbi } from '../context/payment-context.ts';
 import { CannotJudgeError, InputError, WontpayError } from '../errors.ts';
 import { readCall } from '../rpc/call.ts';
 import { address, array, hex, type Json, object, quantity } from '../rpc/parse.ts';
@@ -18,6 +27,8 @@ import {
 import { type Classification, classify } from './classify.ts';
 import type { BlockTx } from './types.ts';
 import { checkVault, type VaultCheck } from './vault.ts';
+
+const WILL_PAY = toFunctionSelector(sponsorAbi[0]);
 
 const registryAbi = parseAbi(['function lockedBalanceOf(address) view returns (uint256)']);
 
@@ -43,6 +54,11 @@ export async function loadSponsored(rpc: Rpc, hash: Hex): Promise<Loaded> {
   }
   const json = object(found, 'transaction');
   if (json.type !== SPONSORED_TX_TYPE) {
+    if (String(json.input).startsWith(WILL_PAY)) {
+      throw new InputError(
+        'This is a direct call to willPay: an ordinary transaction, not a sponsored one. Its sender paid for it like any other, and what willPay returned is not recorded on chain.',
+      );
+    }
     throw new InputError(
       `This is a type ${String(json.type)} transaction, not a sponsored (0x53) one. wontpay explains only sponsored transactions.`,
     );

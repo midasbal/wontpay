@@ -19,6 +19,28 @@ export interface QuotaView {
   words: number;
 }
 
+/**
+ * The request a direct `willPay` call claims to be about. The call itself is an ordinary
+ * transaction to the sponsor, paid by `from`; nothing is sponsored.
+ */
+export interface ClaimedRequest {
+  /** Account whose request is claimed; its quota is the one watched. */
+  sender: string;
+  to: Address;
+  value: bigint;
+  data: Hex;
+  payerData: Hex;
+  gas: bigint;
+  maxFeePerGas: Fee;
+  maxPriorityFeePerGas: Fee;
+  /** Fixed only in a committed plan; otherwise the claimed account's current nonce. */
+  nonce: bigint | null;
+  /** willPay's answer. Never visible on chain, so only simulations can be asked. */
+  returns: boolean | null;
+  /** Logs the sponsor must emit in the receipt. Only the chain can show this. */
+  events: number | null;
+}
+
 export interface SuiteStep {
   name: string;
   line: number;
@@ -31,6 +53,8 @@ export interface SuiteStep {
   gas: bigint;
   maxFeePerGas: Fee;
   maxPriorityFeePerGas: Fee;
+  /** Set for a direct call; then `to`, `value`, `data` and `payerData` are those of the claim. */
+  willPay: ClaimedRequest | null;
   expect: { outcome: Outcome; payer: Payer | null; quota: QuotaExpectation | null };
 }
 

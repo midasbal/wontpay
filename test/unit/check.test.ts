@@ -23,13 +23,24 @@ test('the bundled FaucetSponsor file passes, with the fee form trap reported', a
   const trap = report.steps[1] as StepReport;
   assert.equal(trap.feeFormsDisagree, true);
   assert.deepEqual(
-    [trap.forms.maxFee.outcome, trap.forms.gasPrice.outcome],
+    [trap.forms?.maxFee.outcome, trap.forms?.gasPrice.outcome],
     ['success', 'refused'],
   );
   assert.equal(trap.direct, 'refused');
   assert.equal(report.steps[2]?.feeFormsDisagree, false);
   // The simulation alone approves a sender that does not exist.
-  assert.equal(report.steps[3]?.forms.gasPrice.outcome, 'success');
+  assert.equal(report.steps[3]?.forms?.gasPrice.outcome, 'success');
+});
+
+test('direct calls on the live sponsor: own claim reserves, another claim is refused', async () => {
+  const report = await recorded('check-direct');
+  assert.equal(report.passed, 2);
+  const [own, other] = report.steps as [StepReport, StepReport];
+  assert.deepEqual([own.outcome, own.payer, own.willPay?.returns], ['success', 'sender', true]);
+  assert.equal(own.quota !== 'unreadable' && own.quota?.change, -own.gas.reservation);
+  assert.deepEqual([other.outcome, other.willPay?.returns], ['success', false]);
+  assert.equal(other.quota !== 'unreadable' && other.quota?.change, 0n);
+  assert.notEqual(other.willPay?.context.sender, other.from.address);
 });
 
 test('an ordered file: the second request depends on the first', async () => {

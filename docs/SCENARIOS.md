@@ -57,6 +57,54 @@ steps:                         # in the order you would send them
 - `order: independent` (top level, default `sequential`) judges every step from the same starting
   state, like separate tests. `prove` does not accept such a file.
 
+## A direct call to willPay
+
+Anyone can call `willPay` in an ordinary transaction. Nothing is sponsored, but a policy cannot
+always tell the difference, so a call can spend a quota. A step with `willPay` describes one:
+
+```yaml
+  - name: context of another account
+    from: user                 # sends and pays for an ordinary transaction to the sponsor
+    gas: 150_000               # its gas limit (the fee fields of the step are its fees too)
+    willPay:                   # the request it claims; every key is optional
+      sender: other            # default: from
+      to: other                # default: the claimed sender
+      value: 0
+      data: 0x
+      payerData: 0x
+      gas: 200_000             # claimed gas limit, what a policy reserves on; default: the step's
+      maxFeePerGas: base       # claimed; default: the step's
+      maxPriorityFeePerGas: 0
+    expect:
+      outcome: success         # of the transaction: success, app-revert, rejected, undetermined
+      payer: sender            # sender, nobody
+      returns: false           # willPay's answer. Simulation only, see below
+      quota: unchanged         # of the claimed sender
+      events: 0                # logs the sponsor emits. Checked on chain only
+```
+
+The claimed nonce is the claimed account's own. `reserved` means the claimed gas times the claimed
+fee.
+
+**What can be known.** The chain does not keep return values, and a call that returns `false` has
+status 1 like any other. So:
+
+| Expectation | `check` | `prove` and `verify` |
+|---|---|---|
+| `outcome` | simulation | the receipt |
+| `quota` | simulation | read at the block before and the block of the transaction |
+| `events` | **not simulated** | counted in the receipt |
+| `returns` | simulation | **never asserted**: simulated again on the previous block's state and labelled so |
+
+- `refused` is never used for a direct call: that word means a sponsored transaction that was
+  included after `willPay` said no.
+- A policy that writes and logs nothing when it approves gives a direct call no visible effect at
+  all. Then the chain cannot tell `true` from `false`.
+- The quota is a difference between two blocks, so another transaction in the same block that
+  touches it would show too.
+- Unlike a sponsored refusal, which the node rolls back, **what a direct call writes stays** even
+  when it returns `false`. `check` models that when ordering steps.
+
 ## A policy that is not deployed
 
 Instead of `address`, give the contract and how you would set it up:
@@ -82,11 +130,29 @@ sponsor:
 
 - Paths are relative to the scenario file. A source is compiled with solc 0.8.39, optimizer on,
   `cancun`. For other settings pass an artifact with creation bytecode and `storageLayout`: a
-  Foundry one built with `--extra-output storageLayout`, or a Hardhat build-info file.
+  Foundry artifact or a Hardhat build-info file (see below).
 - Arguments are written plainly: account names, addresses, numbers or `<n> gwei` / `<n> PHRS`,
   lists for arrays and structs. A `bytes4` may be a function signature.
 - A `storage` entry names a variable, a mapping entry or a struct member (or a hex slot with a hex
   value). Values may be `now`, `now / N`, `now / N - K`. Reports call these out as raw writes.
+
+### Using a Foundry artifact
+
+Add one line to `foundry.toml` (or build with `forge build --extra-output storageLayout`):
+
+```toml
+[profile.default]
+extra_output = ["storageLayout"]   # required: wontpay copies storage by it
+evm_version = "cancun"             # recommended for Pharos
+```
+
+then name the artifact: `artifact: out/MySponsor.sol/MySponsor.json`.
+
+- **Tried** with Foundry 1.10.1 on the reference policy. Its default settings (EVM `osaka`, no
+  optimizer) also passed on Atlantic for one file, but `cancun` is what we have used throughout.
+- With `solc = "0.8.39"`, `optimizer = true`, `optimizer_runs = 200`, `evm_version = "cancun"` and
+  `bytecode_hash = "none"` Foundry produces the same bytes wontpay does from source.
+- Hardhat is read from the documented formats but has **not** been tried with a Hardhat project.
 
 ### How it works, and what the answer is worth
 
@@ -118,6 +184,7 @@ is never printed back.
 |---|---|
 | `node (gasPrice)` | the node's sponsored simulation, `gasPrice` form |
 | `direct willPay` | `willPay` asked directly with the exact context (see below) |
+| `self-paid call` | the step is a direct call: simulated as the ordinary transaction it is |
 | `ordered willPay` | the answer depends on earlier steps and comes from replaying the order |
 | `admission rules` | the request would never be included |
 | `fee forms disagree` | the node says different things for the two ways of writing the fee |

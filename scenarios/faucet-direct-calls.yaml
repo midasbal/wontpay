@@ -1,0 +1,37 @@
+# Calling willPay yourself, on the live FaucetSponsor on Pharos Atlantic.
+#   wontpay check scenarios/faucet-direct-calls.yaml                       read only
+#   wontpay prove scenarios/faucet-direct-calls.yaml --key user=VARIABLE   two ordinary sends
+#
+# A direct call is an ordinary transaction: nothing is sponsored and the caller pays. The chain
+# keeps no return value, so what the answer was shows only in the effects: quota and events.
+version: 1
+name: FaucetSponsor direct willPay calls
+
+sponsor:
+  address: 0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356
+
+quota:
+  view: allowanceOf(address) returns (uint256 remaining, uint256 period)
+  field: remaining
+
+accounts:
+  # The burn address: it exists, and having no key, nobody can use up its daily allowance.
+  # With --key user=..., prove uses the key's address instead.
+  user: 0x000000000000000000000000000000000000dEaD
+  other: 0x2222222222222222222222222222222222222222
+
+steps:
+  # Claiming your own request spends your own allowance, with no sponsorship in return.
+  - name: own context, called directly
+    from: user
+    gas: 150_000 # of the ordinary transaction
+    willPay:
+      gas: 200_000 # of the claimed request: this times the fee is what gets reserved
+    expect: { outcome: success, payer: sender, returns: true, quota: reserved, events: 1 }
+
+  # Claiming somebody else's request must not touch their allowance.
+  - name: context of another account
+    from: user
+    gas: 150_000
+    willPay: { sender: other, gas: 200_000 }
+    expect: { outcome: success, payer: sender, returns: false, quota: unchanged, events: 0 }

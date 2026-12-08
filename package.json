@@ -30,6 +30,8 @@
     "contracts",
     "!contracts/test",
     "scenarios",
+    "docs",
+    "evidence",
     "!dist/**/.tsbuildinfo*"
   ],
   "scripts": {

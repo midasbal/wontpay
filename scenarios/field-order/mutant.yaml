@@ -1,7 +1,7 @@
 # The reference policy with the starter kit's struct field order. This expects what the policy is
 # meant to do, so check FAILS: the node refuses an ordinary request. See docs/FIELD-ORDER.md.
 version: 1
-name: "Field order mutant: an ordinary request"
+name: "Field order mutant, wrong on purpose: this check is meant to FAIL"
 
 sponsor:
   policy:

@@ -29,6 +29,18 @@ Two steps are refusals the funded account pays for. In our run the whole thing c
 0.000084 PHRS. The signed transaction of the rejected step stays in the run folder; it would become
 valid if that address were ever funded.
 
+## Direct calls
+
+```
+wontpay prove scenarios/faucet-direct-calls.yaml --key user=WONTPAY_PRIVATE_KEY
+```
+
+Two ordinary transactions: the account claims its own request, which spends its own allowance, then
+another account's, which must not. Both are paid by the sender, about 0.00005 PHRS each. They are
+committed to like every step. Before signing, the node is asked again, and the step is not signed if
+the outcome **or** the simulated answer differs from what was committed. What can be asserted on
+chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
+
 ## Keys
 
 - `--key <account>=<VARIABLE>` says which variable holds the key of a scenario account. Scenario
@@ -80,7 +92,7 @@ of unknown fate, a new run for the same account is refused.
 | `plan.json` | the committed requests, expectations and predictions |
 | `snapshot-before.json` | sponsor, vault and account state at the planning block |
 | `commitment.json` | the hash and the transaction that published it |
-| `steps/NN.json` | transaction, signed bytes, receipt, sender balance and vault before and after, quota, verdict |
+| `steps/NN.json` | transaction, signed bytes, receipt, sender balance and vault before and after, quota, verdict; for a direct call also the sponsor's log count and the simulated answer |
 | `snapshot-after.json` | the same state after the run |
 | `attribution.md` | who paid and how we know, generated from the files above |
 
@@ -101,4 +113,7 @@ that still serves state at those blocks.
 Exit codes: 0 the pack matches and every step went as committed; 1 the pack differs from the chain,
 or a step missed its prediction; 3 not every planned step was run, or it cannot be judged.
 
-The two packs in [evidence/rehearsal](../evidence/rehearsal/) are real runs.
+A direct call is checked the same way: the signed bytes against the plan (including whose request it
+claims), status, logs, quota, and the simulation of its answer on the previous block, repeated.
+
+The packs in [evidence/rehearsal](../evidence/rehearsal/) are real runs.

@@ -45,6 +45,13 @@ const CREATION: Address = '0x00000000000000000000000000000000776f6e74';
 /** Enough for a large constructor, many setup calls and one full authorization. */
 const SETUP_GAS = 20_000_000n;
 
+/** A request to put to willPay while the complete storage is there. */
+export interface SetupAsk {
+  context: PaymentContext;
+  /** Set for a direct call: who calls, and the gas limit of that ordinary transaction. */
+  call?: { from: Address; gas: bigint };
+}
+
 export interface SetupInput {
   source: string;
   policy: PolicyArtifact;
@@ -53,7 +60,7 @@ export interface SetupInput {
   /** Every address of the scenario, and the selectors it calls: possible mapping keys. */
   addresses: Address[];
   selectors: Hex[];
-  asks: PaymentContext[];
+  asks: SetupAsk[];
   block: { number: bigint; baseFee: bigint; timestamp: bigint };
 }
 
@@ -245,14 +252,19 @@ export async function runSetup(rpc: Rpc, input: SetupInput): Promise<SetupResult
   const slots = [...new Set(wanted)];
 
   // What the node would hand willPay: the gas limit less the intrinsic cost.
-  const asks = input.asks.map((context) => {
-    const bytes = `${context.calls[0]?.data.slice(2) ?? ''}${context.payerData.slice(2)}`;
+  const asks = input.asks.map(({ context, call }) => {
+    const data = willPayCalldata(context);
+    // A direct call carries the willPay calldata itself; a sponsored one the request's data.
+    const bytes = call
+      ? data.slice(2)
+      : `${context.calls[0]?.data.slice(2) ?? ''}${context.payerData.slice(2)}`;
     const zeros = (bytes.match(/../g) ?? []).filter((byte) => byte === '00').length;
     const intrinsic = 21_000n + BigInt(4 * zeros + 16 * (bytes.length / 2 - zeros));
-    const left = context.gasLimit > intrinsic ? context.gasLimit - intrinsic : 0n;
+    const limit = call?.gas ?? context.gasLimit;
+    const left = limit > intrinsic ? limit - intrinsic : 0n;
     return {
-      sender: context.sender,
-      data: willPayCalldata(context),
+      sender: call?.from ?? context.sender,
+      data,
       gas: left < MAX_AUTHORIZATION_GAS ? left : MAX_AUTHORIZATION_GAS,
     };
   });

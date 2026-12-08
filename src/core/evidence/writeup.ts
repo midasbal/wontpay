@@ -1,7 +1,7 @@
 /** The attribution write-up, generated from the pack's data and nothing else. */
 import { formatUnits } from 'viem';
 import { ATLANTIC } from '../chain.ts';
-import type { CommitmentRecord, PackStep, Plan } from './types.ts';
+import type { CommitmentRecord, PackStep, Plan, PlanStep } from './types.ts';
 
 const amount = (wei: bigint) => `${formatUnits(wei, 18)} ${ATLANTIC.symbol}`;
 
@@ -10,15 +10,24 @@ const change = (pair: { before: string; after: string }) => {
   return delta === 0n ? 'unchanged' : `${delta > 0n ? '+' : ''}${amount(delta)}`;
 };
 
-function evidence(step: PackStep): string[] {
+function evidence(planned: PlanStep, step: PackStep): string[] {
   const { observed } = step;
   const { receipt, quota } = observed;
   const lines = [`- Transaction \`${step.txHash}\``];
+  if (planned.willPay) {
+    lines.push(
+      `- A direct call: an ordinary transaction to the sponsor's \`willPay\`, claiming a request of \`${planned.willPay.sender}\`. Nothing is sponsored.`,
+    );
+  }
   if (receipt) {
     lines.push(
       `- Block ${receipt.blockNumber}, status ${receipt.status}, ${receipt.logs} log(s), gas used ${receipt.gasUsed}`,
-      `- Receipt \`payer\` field: \`${receipt.payer}\` (it repeats the transaction and does not show who paid)`,
     );
+    if (receipt.payer !== undefined) {
+      lines.push(
+        `- Receipt \`payer\` field: \`${receipt.payer}\` (it repeats the transaction and does not show who paid)`,
+      );
+    }
   } else {
     lines.push(
       '- Not included. Nobody paid: the sender nonce was not used and its balance did not move.',
@@ -31,8 +40,16 @@ function evidence(step: PackStep): string[] {
       `- Sponsor vault: ${change(observed.vault)} (block reconciliation: ${observed.vault.reconciliation}; the vault is shared, so this alone attributes nothing)`,
     );
   }
+  const whose = planned.willPay ? 'Quota of the claimed sender' : 'Sender quota';
   if (quota === 'unreadable') lines.push('- Quota: unreadable');
-  else if (quota) lines.push(`- Sender quota: ${change(quota)}`);
+  else if (quota) lines.push(`- ${whose}: ${change(quota)}`);
+  if (observed.willPay) {
+    const { events, simulatedReturns } = observed.willPay;
+    lines.push(
+      `- Logs emitted by the sponsor: ${events}`,
+      `- \`willPay\` returned (SIMULATED on the state of block ${observed.blocks.before}; the chain keeps no return value): ${simulatedReturns ?? 'no answer'}`,
+    );
+  }
   lines.push(`- Verdict decided by: ${observed.decidedBy}`);
   return lines;
 }
@@ -59,7 +76,7 @@ export function writeup(plan: Plan, commitment: CommitmentRecord, steps: PackSte
   for (const planned of plan.steps) {
     const step = found.get(planned.index);
     if (!step) continue;
-    lines.push('', `## ${planned.index}. ${planned.name}`, '', ...evidence(step));
+    lines.push('', `## ${planned.index}. ${planned.name}`, '', ...evidence(planned, step));
     for (const difference of step.differences) lines.push(`- **Mismatch:** ${difference}`);
   }
   lines.push(
@@ -68,6 +85,9 @@ export function writeup(plan: Plan, commitment: CommitmentRecord, steps: PackSte
     '',
     '- The commitment shows that this plan existed before these transactions. It does not show that no other run was made and left out.',
     '- The node answers recorded just before each signature are not part of the commitment.',
+    ...(plan.steps.some((s) => s.willPay)
+      ? ['- What `willPay` returned in a direct call. Only its effects are on chain.']
+      : []),
     '',
   );
   return lines.join('\n');

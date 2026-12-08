@@ -1,5 +1,6 @@
 /** Turns a passed `check` into the plan that is committed, and says what sending it can cost. */
-import type { Address } from 'viem';
+import { type Address, decodeFunctionData } from 'viem';
+import { sponsorAbi, willPayCalldata } from '../context/payment-context.ts';
 import type { Plan, PlanStep } from '../evidence/types.ts';
 import type { CheckReport } from '../suite/check.ts';
 import type { Suite, SuiteStep } from '../suite/types.ts';
@@ -18,15 +19,36 @@ export function buildPlan(suite: Suite, report: CheckReport, committer: Address)
     // A rejected request is never included, so it uses no nonce.
     if (checked.outcome !== 'rejected') next.set(sender, nonce + 1n);
     const { quota } = step.expect;
+    const claim = step.willPay;
+    let sent: Pick<PlanStep, 'to' | 'value' | 'data' | 'payerData' | 'willPay'> = {
+      to: step.to,
+      value: `${step.value}`,
+      data: step.data,
+      payerData: step.payerData,
+    };
+    if (claim && checked.willPay) {
+      const { context, returns } = checked.willPay;
+      // A claim about the sender itself carries the nonce this transaction will have.
+      const claimed = context.sender === sender ? { ...context, nonce } : context;
+      sent = {
+        to: suite.sponsor.address,
+        value: '0',
+        data: willPayCalldata(claimed),
+        payerData: '0x',
+        willPay: {
+          sender: context.sender,
+          expectReturns: claim.returns,
+          predictedReturns: returns,
+          expectEvents: claim.events,
+        },
+      };
+    }
     return {
       index: i + 1,
       name: step.name,
       from: step.from,
       sender,
-      to: step.to,
-      value: `${step.value}`,
-      data: step.data,
-      payerData: step.payerData,
+      ...sent,
       gas: `${step.gas}`,
       maxFeePerGas: `${checked.gas.maxFeePerGas}`,
       maxPriorityFeePerGas: `${checked.gas.maxPriorityFeePerGas}`,
@@ -91,12 +113,12 @@ export function suiteOf(plan: Plan): Suite {
       : null,
     quota: plan.quota,
     accounts: plan.accounts,
-    steps: plan.steps.map(stepOf),
+    steps: plan.steps.map((step) => stepOf(plan, step)),
   };
 }
 
-export function stepOf(step: PlanStep): SuiteStep {
-  return {
+export function stepOf(plan: Plan, step: PlanStep): SuiteStep {
+  const fixed: SuiteStep = {
     name: step.name,
     line: 0,
     from: step.from,
@@ -107,7 +129,34 @@ export function stepOf(step: PlanStep): SuiteStep {
     gas: BigInt(step.gas),
     maxFeePerGas: BigInt(step.maxFeePerGas),
     maxPriorityFeePerGas: BigInt(step.maxPriorityFeePerGas),
+    willPay: null,
     expect: { outcome: step.expect.outcome, payer: step.expect.payer, quota: null },
+  };
+  if (!step.willPay) return fixed;
+
+  // The claim is read back from the committed calldata, which is what will be signed.
+  const [context] = decodeFunctionData({ abi: sponsorAbi, data: step.data }).args;
+  const call = context.calls[0] ?? { to: step.to, value: 0n, data: '0x' as const };
+  const name = Object.entries(plan.accounts).find(([, a]) => a === step.willPay?.sender)?.[0];
+  return {
+    ...fixed,
+    to: call.to,
+    value: call.value,
+    data: call.data,
+    payerData: context.payerData,
+    willPay: {
+      sender: name ?? step.from,
+      to: call.to,
+      value: call.value,
+      data: call.data,
+      payerData: context.payerData,
+      gas: context.gasLimit,
+      maxFeePerGas: context.maxFeePerGas,
+      maxPriorityFeePerGas: context.maxPriorityFeePerGas,
+      nonce: context.nonce,
+      returns: step.willPay.expectReturns,
+      events: step.willPay.expectEvents,
+    },
   };
 }
 
@@ -120,12 +169,17 @@ export interface StepCost {
   sponsorWorst: bigint;
 }
 
-export function stepCost(step: PlanStep, refusedGas: bigint | null): StepCost {
+/** `likelyGas`: an estimate of the gas a sender pays for, in a refusal or a direct call. */
+export function stepCost(step: PlanStep, likelyGas: bigint | null): StepCost {
   const gas = BigInt(step.gas);
   const price = BigInt(step.maxFeePerGas);
   const value = step.to === step.sender ? 0n : BigInt(step.value);
   const { outcome } = step.prediction;
+  if (step.willPay) {
+    const expected = outcome === 'rejected' ? 0n : (likelyGas ?? gas) * price;
+    return { expected, senderWorst: gas * price, sponsorWorst: 0n };
+  }
   const expected =
-    outcome === 'refused' ? (refusedGas ?? gas) * price : outcome === 'success' ? value : 0n;
+    outcome === 'refused' ? (likelyGas ?? gas) * price : outcome === 'success' ? value : 0n;
   return { expected, senderWorst: gas * price + value, sponsorWorst: gas * price };
 }

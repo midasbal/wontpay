@@ -4,6 +4,7 @@
  * Needs no key.
  */
 import {
+  decodeFunctionData,
   type Hex,
   keccak256,
   parseTransaction,
@@ -11,6 +12,7 @@ import {
   type TransactionSerialized,
 } from 'viem';
 import { ATLANTIC } from '../chain.ts';
+import { sponsorAbi } from '../context/payment-context.ts';
 import { CannotJudgeError, InputError } from '../errors.ts';
 import { suiteOf } from '../prove/plan.ts';
 import { memoRpc } from '../rpc/memo.ts';
@@ -19,7 +21,7 @@ import type { Rpc } from '../rpc/rpc.ts';
 import { checkHistory } from '../rpc/self-test.ts';
 import { snapshot } from '../suite/snapshot.ts';
 import { parseSponsoredTx, recoverSender, SPONSORED_TX_TYPE } from '../tx/sponsored.ts';
-import { missed, observeAbsent, observeIncluded } from './observe.ts';
+import { missed, observeAbsent, observeDirect, observeIncluded } from './observe.ts';
 import { indexOf, type PackContent, type PackFiles, stepFile } from './pack.ts';
 import { commitmentHash, differences, toPlain } from './plain.ts';
 import type {
@@ -115,7 +117,10 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
   let lastBlock = committedAt.block;
   for (const planned of plan.steps) {
     const path = stepFile(planned.index);
-    const predicted = `${planned.prediction.outcome}, ${planned.prediction.payer} pays`;
+    const events = planned.willPay?.expectEvents;
+    const predicted =
+      `${planned.prediction.outcome}, ${planned.prediction.payer} pays` +
+      (events === undefined || events === null ? '' : `, ${events} sponsor event(s)`);
     const row = { index: planned.index, name: planned.name, predicted };
     if (files[path] === undefined) {
       verified.push({ ...row, txHash: null, observed: null, asPredicted: null });
@@ -130,7 +135,9 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
     verified.push({
       ...row,
       txHash: step.txHash,
-      observed: `${observed.outcome}, ${observed.paidBy} pays`,
+      observed:
+        `${observed.outcome}, ${observed.paidBy} pays` +
+        (observed.willPay ? `, ${observed.willPay.events} sponsor event(s)` : ''),
       asPredicted: mismatches.length === 0,
     });
   }
@@ -167,6 +174,11 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
   if (steps.some((s) => !s.observed.included)) {
     notes.push(
       'For a step that was not included, the chain shows only that nothing happened. The node message in the pack cannot be re-derived.',
+    );
+  }
+  if (plan.steps.some((s) => s.willPay)) {
+    notes.push(
+      'The chain keeps no return value: what willPay answered in a direct call is a simulation on the previous block, repeated here.',
     );
   }
   notes.push('The node answers recorded just before each signature are not verifiable.');
@@ -275,8 +287,10 @@ async function verifyStep(
   let included = step.observed.included;
   if (included) {
     const tx = await rpc.result('eth_getTransactionByHash', [step.txHash]);
-    if (tx === null || object(tx, 'transaction').type !== SPONSORED_TX_TYPE) {
-      found.push(`${path}: the chain has no sponsored transaction ${step.txHash}`);
+    const type = planned.willPay ? '0x2' : SPONSORED_TX_TYPE;
+    if (tx === null || object(tx, 'transaction').type !== type) {
+      const kind = planned.willPay ? 'ordinary' : 'sponsored';
+      found.push(`${path}: the chain has no ${kind} transaction ${step.txHash}`);
       included = false;
     }
   }
@@ -298,6 +312,8 @@ async function verifyStep(
 
   if (step.raw === null || keccak256(step.raw) !== step.txHash) {
     found.push(`${path}: the raw bytes do not hash to the transaction`);
+  } else if (planned.willPay) {
+    found.push(...(await directAgainstPlan(plan, planned, step.raw, path)));
   } else {
     // The transaction that ran must be the one that was planned.
     const tx = parseSponsoredTx(step.raw);
@@ -332,7 +348,8 @@ async function verifyStep(
     };
     found.push(...differences(sent, wanted, `${path} transaction against the plan`));
   }
-  const observed = await observeIncluded(rpc, plan, planned, step.txHash);
+  const observe = planned.willPay ? observeDirect : observeIncluded;
+  const observed = await observe(rpc, plan, planned, step.txHash);
   found.push(...differences(step.observed, observed, path));
   const at = BigInt(observed.blocks.after);
   const position = observed.receipt?.transactionIndex ?? 0;
@@ -340,6 +357,44 @@ async function verifyStep(
     found.push(`${path}: mined before the commitment`);
   }
   return observed;
+}
+
+/** A direct call must be the planned one, and claim the account the plan says it watches. */
+async function directAgainstPlan(
+  plan: Plan,
+  planned: PlanStep,
+  raw: Hex,
+  path: string,
+): Promise<string[]> {
+  const serialized = raw as TransactionSerialized;
+  const tx = parseTransaction(serialized);
+  const [context] = decodeFunctionData({ abi: sponsorAbi, data: planned.data }).args;
+  const sent = {
+    sender: await recoverTransactionAddress({ serializedTransaction: serialized }),
+    to: tx.to,
+    value: `${tx.value ?? 0n}`,
+    data: tx.data,
+    gas: `${tx.gas}`,
+    maxFeePerGas: `${tx.maxFeePerGas}`,
+    maxPriorityFeePerGas: `${tx.maxPriorityFeePerGas ?? 0n}`,
+    nonce: `${tx.nonce}`,
+    chainId: `${tx.chainId}`,
+    claimedSender: context.sender,
+  };
+  const { sender, data, gas, maxFeePerGas, maxPriorityFeePerGas, nonce } = planned;
+  const wanted = {
+    sender,
+    to: plan.sponsor,
+    value: '0',
+    data,
+    gas,
+    maxFeePerGas,
+    maxPriorityFeePerGas,
+    nonce,
+    chainId: plan.chainId,
+    claimedSender: planned.willPay?.sender,
+  };
+  return differences(sent, wanted, `${path} transaction against the plan`);
 }
 
 /**

@@ -114,10 +114,18 @@ function chooseCommitter(suite: Suite, report: CheckReport, options: ProveOption
   return report.accounts[name]?.address as Address;
 }
 
-/** A gas estimate of `willPay` itself, as a guide to what a refused sender is charged. */
-async function refusalGas(rpc: Rpc, plan: Plan): Promise<(string | null)[]> {
+/**
+ * Per step, the gas its sender is likely to pay for: for a refusal a gas estimate of `willPay`, for
+ * a direct call the one the check already made.
+ */
+async function likelyGas(rpc: Rpc, plan: Plan, report: CheckReport): Promise<(string | null)[]> {
   const estimates: (string | null)[] = [];
-  for (const step of plan.steps) {
+  for (const [i, step] of plan.steps.entries()) {
+    if (step.willPay) {
+      const estimate = report.steps[i]?.gas.estimate ?? null;
+      estimates.push(estimate === null ? null : `${estimate}`);
+      continue;
+    }
     if (step.prediction.outcome !== 'refused') {
       estimates.push(null);
       continue;
@@ -209,7 +217,7 @@ export async function prove(rpc: Rpc, suite: Suite, options: ProveOptions): Prom
       gas: `${(estimate * 12n) / 10n}`,
       maxFeePerGas: `${2n * report.block.baseFee}`,
     },
-    refusedGas: await refusalGas(rpc, plan),
+    refusedGas: await likelyGas(rpc, plan, report),
     commitment: null,
     steps: plan.steps.map(() => null),
   };

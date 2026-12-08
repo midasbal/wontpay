@@ -90,7 +90,14 @@ export {
 } from './suite/check.ts';
 export { type ParseOptions, parseSuite } from './suite/parse.ts';
 export { type Snapshot, snapshot } from './suite/snapshot.ts';
-export type { Fee, QuotaExpectation, QuotaView, Suite, SuiteStep } from './suite/types.ts';
+export type {
+  ClaimedRequest,
+  Fee,
+  QuotaExpectation,
+  QuotaView,
+  Suite,
+  SuiteStep,
+} from './suite/types.ts';
 export { type Signature, type Signer, signPlainTx, signSponsoredTx } from './tx/signer.ts';
 export {
   fromRpcTransaction,

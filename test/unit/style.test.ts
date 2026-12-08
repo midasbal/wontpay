@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -22,4 +22,24 @@ test('no em or en dashes in code, comments or docs', () => {
     .filter((path) => longDashes.test(readFileSync(path, 'utf8')))
     .map((path) => relative(root, path));
   assert.deepEqual(offenders, []);
+});
+
+test('every relative link in a shipped document points at a shipped file', () => {
+  const { files } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const shipped = (path: string) =>
+    ['README.md', 'LICENSE'].includes(path) ||
+    ((files as string[]).some((entry) => path === entry || path.startsWith(`${entry}/`)) &&
+      !path.startsWith('contracts/test'));
+  const broken = sourceFiles(root)
+    .map((path) => relative(root, path))
+    .filter((path) => path.endsWith('.md') && shipped(path))
+    .flatMap((path) =>
+      [...readFileSync(join(root, path), 'utf8').matchAll(/\]\(([^)\s]+)\)/g)]
+        .map((match) => String(match[1]).split('#')[0] as string)
+        .filter((target) => target !== '' && !target.startsWith('http'))
+        .map((target) => relative(root, join(root, dirname(path), target)))
+        .filter((target) => !(shipped(target) && existsSync(join(root, target))))
+        .map((target) => `${path} -> ${target}`),
+    );
+  assert.deepEqual(broken, []);
 });

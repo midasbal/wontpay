@@ -3,8 +3,10 @@
  * with this same code.
  */
 import { type Hex, numberToHex } from 'viem';
+import { CannotJudgeError } from '../errors.ts';
 import { attribute, loadSponsored } from '../outcome/attribute.ts';
-import { address, quantity } from '../rpc/parse.ts';
+import { readCall } from '../rpc/call.ts';
+import { address, array, hex, object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
 import { checkHistory } from '../rpc/self-test.ts';
 import { readQuota } from '../suite/quota.ts';
@@ -12,8 +14,9 @@ import type { Observation, Plan, PlanStep } from './types.ts';
 
 async function quotaAt(rpc: Rpc, plan: Plan, step: PlanStep, before: bigint, after: bigint) {
   if (!plan.quota) return null;
-  const was = await readQuota(rpc, plan.quota, step.sender, numberToHex(before));
-  const is = await readQuota(rpc, plan.quota, step.sender, numberToHex(after));
+  const account = step.willPay?.sender ?? step.sender;
+  const was = await readQuota(rpc, plan.quota, account, numberToHex(before));
+  const is = await readQuota(rpc, plan.quota, account, numberToHex(after));
   return was === null || is === null
     ? ('unreadable' as const)
     : { before: `${was}`, after: `${is}` };
@@ -55,6 +58,86 @@ export async function observeIncluded(
         ? { before: `${vault.before}`, after: `${vault.after}`, reconciliation: vaultCheck.status }
         : null,
     quota: await quotaAt(rpc, plan, step, number - 1n, number),
+  };
+}
+
+/**
+ * An included direct call. Status, logs and quota are chain facts. What `willPay` returned is not
+ * kept by the chain: it is simulated on the state of the previous block, which lacks whatever
+ * earlier transactions of the same block wrote.
+ */
+export async function observeDirect(
+  rpc: Rpc,
+  plan: Plan,
+  step: PlanStep,
+  hash: Hex,
+): Promise<Observation> {
+  const tx = object(await rpc.result('eth_getTransactionByHash', [hash]), 'transaction');
+  const number = quantity(tx.blockNumber, 'block number');
+  const at = numberToHex(number);
+  const previous = numberToHex(number - 1n);
+  const receipt = object(await rpc.result('eth_getTransactionReceipt', [hash]), 'receipt');
+  const header = object(await rpc.result('eth_getBlockByNumber', [at, true]), 'block');
+  if (header.hash !== receipt.blockHash) {
+    throw new CannotJudgeError('The block changed while it was being read. Try again.');
+  }
+  const from = address(tx.from, 'from');
+  const index = Number(quantity(receipt.transactionIndex, 'index'));
+  const earlier = array(header.transactions, 'transactions').filter((entry) => {
+    const other = object(entry, 'transaction');
+    return (
+      address(other.from, 'from') === from && quantity(other.transactionIndex, 'index') < index
+    );
+  }).length;
+  const history = await checkHistory(rpc, {
+    account: from,
+    blockNumber: number - 1n,
+    nonce: quantity(tx.nonce, 'nonce') - BigInt(earlier),
+  });
+  if (!history.passed) {
+    throw new CannotJudgeError(
+      `The endpoint does not serve old state correctly: ${history.detail}.`,
+    );
+  }
+  const balanceAt = async (block: Hex) =>
+    quantity(await rpc.result('eth_getBalance', [from, block]), 'balance');
+  const status = Number(quantity(receipt.status, 'status'));
+  const price = quantity(receipt.effectiveGasPrice, 'gas price');
+  const logs = array(receipt.logs, 'logs');
+  const sponsor = plan.sponsor.toLowerCase();
+  const call = {
+    from,
+    to: address(tx.to, 'to'),
+    data: hex(tx.input, 'input'),
+    gas: numberToHex(quantity(tx.gas, 'gas')),
+    gasPrice: numberToHex(price),
+  };
+  const answer = readCall(await rpc.request('eth_call', [call, previous]));
+  return {
+    included: true,
+    outcome: status === 1 ? 'success' : 'app-revert',
+    // An ordinary transaction: its sender pays, whatever willPay answered.
+    paidBy: 'sender',
+    decidedBy: 'receipt',
+    blocks: { before: `${number - 1n}`, after: `${number}` },
+    receipt: {
+      blockNumber: `${number}`,
+      blockHash: receipt.blockHash as Hex,
+      transactionIndex: index,
+      status,
+      gasUsed: `${quantity(receipt.gasUsed, 'gas used')}`,
+      effectiveGasPrice: `${price}`,
+      logs: logs.length,
+    },
+    senderBalance: { before: `${await balanceAt(previous)}`, after: `${await balanceAt(at)}` },
+    vault: null,
+    quota: await quotaAt(rpc, plan, step, number - 1n, number),
+    willPay: {
+      events: logs.filter((log) => String(object(log, 'log').address).toLowerCase() === sponsor)
+        .length,
+      simulatedReturns:
+        answer.kind === 'ok' ? answer.data.length === 66 && BigInt(answer.data) === 1n : null,
+    },
   };
 }
 
@@ -101,6 +184,10 @@ export function missed(step: PlanStep, observed: Observation): string[] {
   };
   compare('outcome', prediction.outcome, observed.outcome);
   compare('payer', prediction.payer, observed.paidBy);
+  const events = step.willPay?.expectEvents;
+  if (events !== undefined && events !== null) {
+    compare('sponsor events', `${events}`, `${observed.willPay?.events ?? 0}`);
+  }
   if (prediction.quotaChange !== null) {
     const { quota } = observed;
     compare(

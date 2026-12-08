@@ -85,7 +85,7 @@ test('a send that breaks off is reported as possibly sent, with its hash', async
   const { code, out } = await example(t, '60000', 'eth_sendRawTransaction');
   assert.equal(code, 3, out);
   assert.match(out, /It may have been sent: do not resend\./);
-  assert.match(out, /wontpay explain 0x[0-9a-f]{64}/);
+  assert.match(out, /node dist\/cli\/main\.js explain 0x[0-9a-f]{64}/);
 });
 
 test('preflight with a quota view says what the request would do to it', async () => {

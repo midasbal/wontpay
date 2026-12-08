@@ -66,7 +66,12 @@ export interface Written {
   claim: string | null;
 }
 
-export function renderProbe(report: ProbeReport, files: Written | null, color: boolean): string {
+export function renderProbe(
+  report: ProbeReport,
+  files: Written | null,
+  color: boolean,
+  command = 'wontpay',
+): string {
   const { account, third, request } = report;
   const quota = typeof account.quota === 'bigint' ? `, quota ${formatAmount(account.quota)}` : '';
   const lines = [
@@ -127,7 +132,7 @@ export function renderProbe(report: ProbeReport, files: Written | null, color: b
   lines.push('', 'Cannot know', ...report.cannotKnow.map((limit) => `  - ${limit}`), '');
   lines.push(
     files
-      ? `Written: ${files.scenario}${files.claim ? ` and ${files.claim}` : ''}. Judge with wontpay check; send one line with wontpay prove --step.`
+      ? `Written: ${files.scenario}${files.claim ? ` and ${files.claim}` : ''}. Judge with ${command} check; send one line with ${command} prove --step.`
       : 'Add --out <file.yaml> to keep every line as a scenario for check and prove.',
   );
   return `${lines.join('\n')}\n`;

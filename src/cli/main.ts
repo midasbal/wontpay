@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { basename, relative, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { run } from './run.ts';
 
@@ -14,7 +15,16 @@ const ask = async () => {
   return next.done ? '' : next.value;
 };
 
+/** `wontpay` when installed; otherwise the command that was typed, so a printed one can be pasted. */
+function command(): string {
+  const script = process.argv[1] ?? 'wontpay';
+  if (basename(script) === 'wontpay') return 'wontpay';
+  const path = relative(process.cwd(), script).split(sep).join('/');
+  return path.includes(' ') ? `node "${path}"` : `node ${path}`;
+}
+
 process.exitCode = await run(process.argv.slice(2), {
+  command: command(),
   out: (text) => process.stdout.write(text),
   err: (text) => process.stderr.write(text),
   env: process.env,

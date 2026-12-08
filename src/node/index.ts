@@ -3,5 +3,5 @@
 export { readText, writeNewFile } from './files.ts';
 export { createKeyFile, DEFAULT_KEY_NAME, envSigners, type KeyOptions } from './keys.ts';
 export { type FileLedger, fileLedger, newRunId, RUNS_DIR, unfinishedRuns } from './ledger.ts';
-export { readPack, writePack } from './pack.ts';
+export { readPack, recordedTransactions, writePack } from './pack.ts';
 export { loadPolicy } from './policy.ts';

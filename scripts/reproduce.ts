@@ -1,0 +1,325 @@
+/**
+ * What this repository claims, re-run on your machine.
+ *
+ *   npm run reproduce          no key, no funds, nothing is sent
+ *   npm run reproduce:send     your own testnet account sends the bundled proofs
+ *
+ *   node scripts/reproduce.ts --quick                  packs and demos only
+ *   node scripts/reproduce.ts --send [--only <name>]... [--yes] [--max-spend "0.001 PHRS"]
+ *       [--key-file <path>] [--key-name <VARIABLE>]
+ *
+ * One process, so one request window covers everything and a passed endpoint test is not repeated.
+ * Run it from the repository folder. The endpoint is WONTPAY_RPC_URL or the public one.
+ */
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { type Io, run } from '../src/cli/run.ts';
+import { ATLANTIC, createRpc, httpTransport, type Rpc, WontpayError } from '../src/core/index.ts';
+import { keepSelfTests } from '../src/core/rpc/self-test.ts';
+import { demonstrate as fieldOrder } from './field-order.ts';
+import { demonstrate as identity } from './identity.ts';
+import { COMMAND, send } from './reproduce-send.ts';
+
+export interface ReproduceIo {
+  out: (text: string) => void;
+  env: Record<string, string | undefined>;
+  ask?: () => Promise<string>;
+  /** Tests: the endpoint, where output goes, the clock, and what stage 2 sends. */
+  rpc?: Rpc;
+  dir?: string;
+  sleep?: (ms: number) => Promise<void>;
+  proofs?: Proof[];
+  onItem?: (name: string) => void;
+}
+
+/** A scenario stage 2 can prove, with our recorded run of it for the likely cost. */
+export interface Proof {
+  name: string;
+  file: string;
+  recorded: string | null;
+  proves: string;
+}
+
+export interface Row {
+  item: string;
+  result: string;
+  shows: string;
+}
+
+/** What a stage is given: the shared endpoint and the CLI, run in process. */
+export interface Context {
+  io: ReproduceIo;
+  rpc: Rpc;
+  /** Where this run's output and packs go. */
+  folder: string;
+  runsDir: string;
+  cli: (argv: string[], out: (text: string) => void) => Promise<number>;
+  requests: () => number;
+}
+
+/** Files that must FAIL check: they run a deliberately flawed policy and expect a sound one. */
+const MUST_FAIL = new Set(['scenarios/probe/field-order.yaml']);
+/** The demos run these two, and check more than their exit code. */
+const IN_DEMOS = new Set(['scenarios/field-order/mutant.yaml', 'scenarios/identity/mutant.yaml']);
+
+const SHOWS: Record<string, string> = {
+  'evidence/rehearsal/faucet-sponsor': 'our run: approval, paid refusals, no account',
+  'evidence/rehearsal/faucet-quota-order': 'our run: the second equal request is refused',
+  'evidence/rehearsal/faucet-direct-calls': 'our run: calling willPay spends your quota',
+  'evidence/rehearsal/faucet-direct-calls-watch': "our run: another account's quota did not move",
+  'scenarios/faucet-sponsor.yaml': 'approval, refusals, a missing account predicted',
+  'scenarios/faucet-quota-order.yaml': 'request order changes the verdict',
+  'scenarios/faucet-direct-calls.yaml': 'direct willPay calls on a live sponsor',
+  'scenarios/reference-policy/rules.yaml': 'the reference policy keeps its rules',
+  'scenarios/reference-policy/shared-quota.yaml': "one account's use leaves the other's quota",
+  'scenarios/reference-policy/direct-calls.yaml': 'what direct calls leave in the policy',
+  'scenarios/reference-policy/spent-today.yaml': 'a mostly used quota refuses a large request',
+  'scenarios/reference-policy/spent-yesterday.yaml': "last period's use no longer counts",
+  'scenarios/reference-policy/unconfigured.yaml': 'an unconfigured policy sponsors nothing',
+  'scenarios/probe/identity.yaml': 'the identity flaw passes an ordinary request',
+  'scenarios/probe/field-order.yaml': 'FAILS, as it must: the mutant refuses it',
+};
+
+const walk = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    return entry.isDirectory() ? walk(path) : [path];
+  });
+
+export const bundledPacks = (): string[] =>
+  walk('evidence')
+    .filter((path) => basename(path) === 'pack.json')
+    .map(dirname)
+    .sort();
+
+export const bundledScenarios = (): string[] =>
+  walk('scenarios')
+    .filter((path) => path.endsWith('.yaml'))
+    .sort();
+
+interface Item {
+  item: string;
+  shows: string;
+  /** The exit code that means the claim holds. */
+  want: 0 | 1;
+  run: (out: (text: string) => void) => Promise<number>;
+}
+
+function items(context: Context, quick: boolean): Item[] {
+  const { rpc, cli } = context;
+  const demo = (item: string, shows: string, demonstrate: typeof identity): Item => ({
+    item,
+    shows,
+    want: 0,
+    run: async (out) => {
+      try {
+        return (await demonstrate(rpc, (line) => out(`${line}\n`))) ? 0 : 1;
+      } catch (error) {
+        if (!(error instanceof WontpayError)) throw error;
+        out(`${error.message}\n`);
+        return error.kind === 'rpc' ? 4 : 3;
+      }
+    },
+  });
+  const packs: Item[] = bundledPacks().map((dir) => ({
+    item: `verify ${dir}`,
+    shows: SHOWS[dir] ?? 'the pack is what the chain says',
+    want: 0,
+    run: (out) => cli(['verify', dir], out),
+  }));
+  const demos = [
+    demo('demo:field-order', 'a unit test passes what the node refuses', fieldOrder),
+    demo('demo:identity', "a flaw lets a stranger spend a user's quota", identity),
+  ];
+  const checks: Item[] = bundledScenarios()
+    .filter((file) => !IN_DEMOS.has(file))
+    .map((file) => ({
+      item: `check ${file}`,
+      shows: SHOWS[file] ?? 'the node answers as the file expects',
+      want: MUST_FAIL.has(file) ? 1 : 0,
+      run: (out) => cli(['check', file], out),
+    }));
+  return quick ? [...packs, ...demos] : [...packs, ...demos, ...checks];
+}
+
+const NOT_AS_CLAIMED: Record<number, string> = {
+  0: 'FAIL',
+  1: 'FAIL',
+  3: 'NO VERDICT',
+  4: 'RPC FAILURE',
+};
+
+async function readOnly(context: Context, quick: boolean): Promise<Row[]> {
+  const { io, folder } = context;
+  const list = items(context, quick);
+  const rows: Row[] = [];
+  let unreachable = false;
+  io.out(`${list.length} items, read only: no key is read and nothing is sent.\n\n`);
+  for (const [i, { item, shows, want, run: attempt }] of list.entries()) {
+    if (unreachable) {
+      rows.push({ item, result: 'NOT RUN', shows });
+      continue;
+    }
+    io.onItem?.(item);
+    io.out(`[${i + 1}/${list.length}] ${item}\n`);
+    let output = '';
+    const [began, before] = [Date.now(), context.requests()];
+    const code = await attempt((text) => {
+      output += text;
+    });
+    const result = code === want ? 'PASS' : (NOT_AS_CLAIMED[code] ?? 'FAIL');
+    const log = join(folder, `${String(i + 1).padStart(2, '0')}.txt`);
+    writeFileSync(log, `${item}\n\n${output}`);
+    const spentTime = Math.round((Date.now() - began) / 1000);
+    io.out(`        ${result}, ${context.requests() - before} requests, ${spentTime} s\n`);
+    if (code !== want) io.out(`${output.trimEnd().split('\n').slice(-12).join('\n')}\n`);
+    rows.push({ item, result, shows });
+    unreachable = code === 4;
+  }
+  return rows;
+}
+
+export function table(rows: Row[]): string {
+  const width = (key: 'item' | 'result', title: string) =>
+    Math.max(title.length, ...rows.map((row) => row[key].length));
+  const [item, result] = [width('item', 'item'), width('result', 'result')];
+  const line = (a: string, b: string, c: string) => `${a.padEnd(item)}  ${b.padEnd(result)}  ${c}`;
+  return `${[line('item', 'result', 'what it shows'), ...rows.map((r) => line(r.item, r.result, r.shows))].join('\n')}\n`;
+}
+
+/** 0 everything as claimed, 1 something failed, 3 not established, 5 refused to send. */
+export function exitCode(rows: Row[]): number {
+  const some = (start: string) => rows.some((row) => row.result.startsWith(start));
+  if (some('FAIL')) return 1;
+  if (some('REFUSED')) return 5;
+  return rows.every((row) => row.result.startsWith('PASS')) ? 0 : 3;
+}
+
+/** The shared endpoint: counted, paced by the library, and loud while it waits. */
+function sharedRpc(io: ReproduceIo) {
+  let requests = 0;
+  const url = io.env.WONTPAY_RPC_URL;
+  const inner = io.rpc ?? null;
+  const transport = inner ? null : httpTransport(url ?? ATLANTIC.rpcUrl);
+  const wait = io.sleep ?? ((ms: number) => delay(ms));
+  const rpc = createRpc({
+    transport: {
+      host: inner?.host ?? (transport as NonNullable<typeof transport>).host,
+      send: (method, params) => {
+        requests += 1;
+        return inner
+          ? inner.request(method, params)
+          : (transport as NonNullable<typeof transport>).send(method, params);
+      },
+    },
+    onWait: (ms, why) => {
+      // A full window frees one slot at a time; only real pauses are worth a line.
+      if (ms < 5000) return;
+      io.out(
+        why.includes('request budget')
+          ? `\nPausing ${Math.ceil(ms / 1000)} s. Nothing is stuck: the public endpoint allows 500 requests per 5 minutes, and this run keeps below that.\n`
+          : `\n${why}\n`,
+      );
+    },
+    sleep: async (ms) => {
+      for (let left = ms; left > 0; left -= 15_000) {
+        await wait(Math.min(left, 15_000));
+        if (left > 15_000) io.out(`        ... ${Math.ceil((left - 15_000) / 1000)} s left\n`);
+      }
+    },
+  });
+  keepSelfTests(rpc);
+  return { rpc, requests: () => requests };
+}
+
+function options(argv: string[]) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      send: { type: 'boolean' },
+      quick: { type: 'boolean' },
+      yes: { type: 'boolean' },
+      only: { type: 'string', multiple: true },
+      'max-spend': { type: 'string' },
+      'key-file': { type: 'string' },
+      'key-name': { type: 'string' },
+    },
+  });
+  const sendOnly = ['yes', 'only', 'max-spend', 'key-file', 'key-name'] as const;
+  const stray = values.send ? undefined : sendOnly.find((f) => values[f]);
+  if (stray) throw new TypeError(`--${stray} only applies with --send.`);
+  if (values.send && values.quick) throw new TypeError('--quick does not apply with --send.');
+  return values;
+}
+
+export type Options = ReturnType<typeof options>;
+
+export async function reproduce(argv: string[], io: ReproduceIo): Promise<number> {
+  let values: Options;
+  try {
+    values = options(argv);
+  } catch (error) {
+    io.out(`${(error as Error).message}\n`);
+    return 2;
+  }
+  const began = Date.now();
+  const base = io.dir ?? '.wontpay';
+  const folder = join(base, 'reproduce', new Date().toISOString().replace(/[:.]/g, '-'));
+  mkdirSync(folder, { recursive: true });
+  const { rpc, requests } = sharedRpc(io);
+  const cli: Context['cli'] = (args, out) => {
+    const inner: Io = {
+      out,
+      err: out,
+      env: io.env,
+      color: false,
+      rpc,
+      command: COMMAND,
+      runsDir: join(base, 'runs'),
+      ...(io.sleep ? { sleep: io.sleep } : {}),
+    };
+    return run(args, inner);
+  };
+  const context: Context = { io, rpc, folder, runsDir: join(base, 'runs'), cli, requests };
+
+  let rows: Row[];
+  try {
+    rows = values.send
+      ? await send(context, values)
+      : await readOnly(context, values.quick === true);
+  } catch (error) {
+    if (!(error instanceof WontpayError)) throw error;
+    io.out(`${error.message}\n`);
+    return error.kind === 'input' ? 2 : error.kind === 'refused' ? 5 : error.kind === 'rpc' ? 4 : 3;
+  }
+  if (rows.length > 0) io.out(`\n${table(rows)}`);
+  const code = rows.length > 0 ? exitCode(rows) : 5;
+  const seconds = Math.round((Date.now() - began) / 1000);
+  io.out(
+    `\n${requests()} requests in ${seconds} s. Output of each item: ${folder}\n${
+      values.send
+        ? ''
+        : `${code === 0 ? 'Everything as claimed.' : 'NOT everything as claimed.'}${values.quick ? ' Quick run: the scenario files were not checked.' : ''} To send the proofs with your own account: npm run reproduce:send\n`
+    }`,
+  );
+  return code;
+}
+
+if (import.meta.main) {
+  // One reader for the whole run, opened only if something is asked.
+  let reader: ReturnType<typeof createInterface> | undefined;
+  const ask = async () => {
+    reader ??= createInterface({ input: process.stdin });
+    const next = await reader[Symbol.asyncIterator]().next();
+    return next.done ? '' : next.value;
+  };
+  process.exitCode = await reproduce(process.argv.slice(2), {
+    out: (text) => process.stdout.write(text),
+    env: process.env,
+    ask,
+  });
+  reader?.close();
+}

@@ -35,6 +35,7 @@ import {
   RUNS_DIR,
   readPack,
   readText,
+  recordedTransactions,
   unfinishedRuns,
   writeNewFile,
   writePack,
@@ -123,6 +124,10 @@ export interface Io {
   ask?: () => Promise<string>;
   /** Where run folders go; default `.wontpay/runs`. */
   runsDir?: string;
+  /** Where published packs are, whose transactions are never signed again. */
+  evidenceDir?: string;
+  /** How this CLI was started, for the commands it prints; default `wontpay`. */
+  command?: string;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -340,7 +345,7 @@ async function runProbe(files: string[], values: Values, io: Io): Promise<number
   io.out(
     values.json
       ? toJson({ schemaVersion: 1, command: 'probe', endpointHost: rpc.host, report })
-      : renderProbe(report, written, io.color && !values['no-color']),
+      : renderProbe(report, written, io.color && !values['no-color'], io.command),
   );
   return report.concluded ? EXIT.ok : EXIT.cannotJudge;
 }
@@ -431,6 +436,7 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
         signers,
         ledger,
         ...limit,
+        recorded: recordedTransactions(io.evidenceDir),
         ...(values.rebroadcast
           ? {
               rebroadcast: true,
@@ -447,7 +453,7 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
       });
       if (result.files) writePack(pack, result.files);
       const where = { pack: result.files ? pack : null, run: runDir };
-      say(renderResult(result, spent(result.state), where, color));
+      say(renderResult(result, spent(result.state), where, color, io.command));
       results.push({
         runDir,
         packDir: where.pack,
@@ -501,7 +507,7 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
       const open = unfinishedRuns(runsDir, addresses);
       if (open.length > 0) {
         throw new RefusedError(
-          `An earlier run has a transaction whose fate is unknown: ${open.join(', ')}. Resume it (wontpay prove --resume) or delete it.`,
+          `An earlier run has a transaction whose fate is unknown: ${open.join(', ')}. Resume it (${io.command ?? 'wontpay'} prove --resume) or delete it.`,
         );
       }
       const runId = newRunId();
@@ -515,7 +521,7 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
           ...(values['allow-moves'] ? { allowMoves: true } : {}),
           ...(values.committer === undefined ? {} : { committer: values.committer }),
           confirm: async (summary) => {
-            say(renderPlan(summary, limit.maxSpend, color));
+            say(renderPlan(summary, limit.maxSpend, color, io.command));
             const question = `Type yes to send ${summary.plan.steps.length + 1} transactions: `;
             const answer = await confirm(question, values, io);
             say('\n');
@@ -581,7 +587,11 @@ export async function run(argv: string[], io: Io): Promise<number> {
     }
     const [command, ...args] = positionals;
     if (values.help || command === undefined) {
-      io.out(HELP);
+      io.out(
+        io.command === undefined || io.command === 'wontpay'
+          ? HELP
+          : `${HELP}Here wontpay means: ${io.command}\n`,
+      );
       return values.help ? EXIT.ok : EXIT.usage;
     }
     if (!Object.hasOwn(COMMANDS, command)) {

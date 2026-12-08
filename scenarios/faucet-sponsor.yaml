@@ -1,5 +1,5 @@
 # Pre-send checks against the live FaucetSponsor on Pharos Atlantic.
-# Read only: no key, no funds, nothing is sent. Run:  wontpay check scenarios/faucet-sponsor.yaml
+# Read only: no key, no funds, nothing is sent. Run:  node dist/cli/main.js check scenarios/faucet-sponsor.yaml
 #
 # FaucetSponsor gives each account 0.01 PHRS of allowance a day, and reserves gas x price of it.
 version: 1
@@ -26,7 +26,7 @@ steps:
     expect: { outcome: success, payer: sponsor, quota: reserved }
 
   # More than a day's allowance at 1 gwei, yet the node's maxFeePerGas form says yes. This shape
-  # was refused on chain: wontpay explain 0xeadb61214406162630a6ce02033790edd4e816b1f3676a3d70ffa7d3c218082a
+  # was refused on chain: node dist/cli/main.js explain 0xeadb61214406162630a6ce02033790edd4e816b1f3676a3d70ffa7d3c218082a
   - name: over the allowance, no tip
     from: user
     to: user

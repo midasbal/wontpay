@@ -36,6 +36,10 @@ export function renderVerify(report: VerifyReport, color: boolean): string {
     lines.push(`Differences (${report.differences.length})`);
     lines.push(...report.differences.map((d) => `  - ${d}`), '');
   }
+  if (report.later.length > 0) {
+    lines.push('After the run (not part of the verdict)');
+    lines.push(...report.later.map((l) => `  - ${l}`), '');
+  }
   lines.push('What this cannot show', ...report.notes.map((n) => `  - ${n}`));
   return `${lines.join('\n')}\n`;
 }

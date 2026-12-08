@@ -56,6 +56,8 @@ export interface VerifyReport {
   differences: string[];
   steps: VerifiedStep[];
   notes: string[];
+  /** What happened to bytes of this pack after its run. Never part of the verdict. */
+  later: string[];
 }
 
 function parse<T>(files: PackFiles, path: string): T {
@@ -116,6 +118,8 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
 
   const steps: PackStep[] = [];
   const verified: VerifiedStep[] = [];
+  const later: string[] = [];
+  const end = runEnd(files, plan, after);
   let lastBlock = committedAt.block;
   for (const planned of plan.steps) {
     const path = stepFile(planned.index);
@@ -132,7 +136,8 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
     }
     const step = parse<PackStep>(files, path);
     steps.push(step);
-    const observed = await verifyStep(rpc, plan, planned, step, committedAt, found);
+    const run = { committedAt, end, found, later };
+    const observed = await verifyStep(rpc, plan, planned, step, run);
     const mismatches = missed(planned, observed);
     found.push(...differences(step.differences, mismatches, `${path} differences`));
     lastBlock = BigInt(observed.blocks.after);
@@ -203,7 +208,17 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
     differences: found,
     steps: verified,
     notes,
+    later,
   };
+}
+
+/** The last block the pack speaks about: its final snapshot, or the last step's. */
+function runEnd(files: PackFiles, plan: Plan, after: PlainSnapshot | null): bigint {
+  const blocks = plan.steps
+    .filter((step) => files[stepFile(step.index)] !== undefined)
+    .map((step) => parse<PackStep>(files, stepFile(step.index)).observed.blocks.after);
+  if (after !== null) blocks.push(after.block.number);
+  return blocks.map(BigInt).reduce((last, block) => (block > last ? block : last), 0n);
 }
 
 interface Answers {
@@ -332,9 +347,9 @@ async function verifyStep(
   plan: Plan,
   planned: PlanStep,
   step: PackStep,
-  committedAt: Position,
-  found: string[],
+  run: { committedAt: Position; end: bigint; found: string[]; later: string[] },
 ) {
+  const { committedAt, end, found, later } = run;
   const path = stepFile(planned.index);
   if (step.index !== planned.index) found.push(`${path} carries index ${step.index}`);
 
@@ -359,7 +374,24 @@ async function verifyStep(
     if (!step.observed.included && step.raw !== null) {
       found.push(`${path} carries raw bytes for a step that is not on chain`);
     }
-    const observed = await observeAbsent(rpc, plan, planned, step.txHash, blocks);
+    const { observed, listed } = await observeAbsent(rpc, plan, planned, step.txHash, blocks, end);
+    if (listed !== null) {
+      const { block } = listed;
+      const subject = `Step ${planned.index}, ${step.txHash}`;
+      if (block === null) {
+        later.push(
+          `${subject}: pending at the node now, after the run ended (block ${end}). No block holds it.`,
+        );
+      } else if (block > end) {
+        later.push(
+          `${subject}: included later, at block ${block}, after the run ended (block ${end}).`,
+        );
+      } else {
+        found.push(
+          `${path}: included at block ${block}, during the run, which ended at block ${end}`,
+        );
+      }
+    }
     found.push(...differences(step.observed, observed, path));
     return observed;
   }

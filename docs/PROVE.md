@@ -5,12 +5,21 @@ and keeps the evidence. `verify` lets anyone re-derive that evidence without a k
 
 ## A first run
 
+Commands here are run in a clone of the repository, after `npm ci` and `npm run build`.
+
 ```
-wontpay key new                        # writes .env, prints only the address
-# send that address a little PHRS from a faucet: an account that never received anything cannot send
-wontpay prove my-scenario.yaml --key user=WONTPAY_PRIVATE_KEY
-wontpay verify .wontpay/runs/<run>/pack
+node dist/cli/main.js key new          # writes .env, prints only the address
 ```
+
+Send that address a little PHRS from a faucet (an account that never received anything cannot send),
+then:
+
+```
+node dist/cli/main.js prove scenarios/faucet-direct-calls.yaml --key user=WONTPAY_PRIVATE_KEY
+```
+
+It ends with the command that verifies the pack it made. Use your own scenario file the same way.
+`npm run reproduce:send` does all of this for the bundled proofs ([below](#the-bundled-proofs-in-one-command)).
 
 ## The bundled FaucetSponsor file
 
@@ -18,22 +27,53 @@ The bundled FaucetSponsor files name the burn address as `user`, so that `check`
 anyone's remaining allowance. With `--key user=...` your account takes its place.
 
 Its last step shows the node rejecting an account that does not exist, so it takes a second key that
-is **never funded**:
+is **never funded and new for every run**:
 
 ```
-wontpay key new                                                   # fund this one
-wontpay key new --key-file .env.unfunded --name UNFUNDED_KEY      # never fund this one
-wontpay prove scenarios/faucet-sponsor.yaml --allow-charged --key-file .env --key-file .env.unfunded --key user=WONTPAY_PRIVATE_KEY --key unfunded=UNFUNDED_KEY
+node dist/cli/main.js key new --key-file .env.funded --name FUNDED_KEY             # fund this one
+node dist/cli/main.js key new --key-file .env.unfunded --name UNFUNDED_KEY      # never fund this one
+node dist/cli/main.js prove scenarios/faucet-sponsor.yaml --allow-charged --key-file .env.funded --key-file .env.unfunded --key user=FUNDED_KEY --key unfunded=UNFUNDED_KEY
 ```
 
 Two steps are refusals the funded account pays for. In our run the whole thing cost it
 0.000084 PHRS. The signed transaction of the rejected step stays in the run folder; it would become
 valid if that address were ever funded.
 
+For another run, make another never-funded key (under a new file name). Signing is deterministic: the
+same key, nonce and request give the same bytes, so a reused key sends an old transaction again.
+`prove` refuses, before anything is paid, to sign bytes recorded in a pack under `evidence/`. It does
+not know about packs of yours that are elsewhere.
+
+## The bundled proofs in one command
+
+```
+npm ci
+npm run reproduce:send
+```
+
+It makes your key if it is not there (`.env.reproduce`, ignored by git) and a never-funded key for
+this run alone (in the run's folder under `.wontpay/reproduce/`). It stops before sending anything if
+your account is unfunded (it prints the address and the faucets) or if today's FaucetSponsor
+allowance is too low. It shows what you are likely to pay and the most you could, asks once for `yes`, proves the
+three FaucetSponsor files and verifies each pack it made. Packs go under `.wontpay/reproduce/`;
+the committed ones are not touched.
+
+Flags go to the script itself (this form works in every shell):
+
+```
+node scripts/reproduce.ts --send --only faucet-sponsor --only faucet-direct-calls
+node scripts/reproduce.ts --send --key-file .env --key-name WONTPAY_PRIVATE_KEY
+```
+
+`--only` picks files. `--yes` does not ask. `--max-spend` (default 0.001 PHRS) is the most it lets
+your account pay.
+`faucet-quota-order` needs 0.006 of the 0.01 PHRS daily allowance, so one account can prove all
+three once a day.
+
 ## Direct calls
 
 ```
-wontpay prove scenarios/faucet-direct-calls.yaml --key user=WONTPAY_PRIVATE_KEY
+node dist/cli/main.js prove scenarios/faucet-direct-calls.yaml --key user=WONTPAY_PRIVATE_KEY
 ```
 
 Two ordinary transactions: the account claims its own request, which spends its own allowance, then
@@ -77,7 +117,10 @@ chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
 6. The evidence pack is written, also after a stop.
 
 A step predicted `rejected` is sent too: that is how the rejection is shown. It costs nothing if the
-node refuses it.
+node refuses it. `rejected` says what happened **during the run**: no block up to its end holds the
+transaction, and the sender's nonce and balance did not move. A node may go on listing a refused
+transaction as pending for a while; that is printed as a note. An account that exists could still see
+such a transaction included later, so read the note.
 
 `--max-spend "0.001 PHRS"` stops before a send whose likely cost would take the senders past that.
 The likely cost of a refusal is a gas estimate of `willPay`, so this is a guard, not a guarantee:
@@ -90,7 +133,7 @@ broadcast, so it is ignored by git and, on Linux and macOS, readable only by you
 the permissions of the folder you run in).
 
 ```
-wontpay prove --resume .wontpay/runs/<run> --key user=WONTPAY_PRIVATE_KEY
+node dist/cli/main.js prove --resume .wontpay/runs/<run> --key user=WONTPAY_PRIVATE_KEY
 ```
 
 A step that was already signed is looked up by its hash. Nothing new is ever signed for it. If the
@@ -123,6 +166,11 @@ produces.
 It cannot show: that no other run was made and left out; the node's message for a rejected step
 (a rejection leaves no record); the node answers recorded just before signing. It needs an endpoint
 that still serves state at those blocks.
+
+A step that was not included is judged against the run's own window, up to the block of the pack's
+final snapshot. A transaction included in that window fails the pack. If the node lists the same
+bytes as pending when you verify, or a later block holds them, that is reported under **After the
+run** and does not change the verdict.
 
 With [`watch`](SCENARIOS.md#watching-other-accounts) the watched quotas are read again at every
 step, and a step on which one moved did not go as committed.

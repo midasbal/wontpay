@@ -1,4 +1,4 @@
-# Input for `wontpay probe`: the reference policy with the starter kit's struct field order
+# Input for `probe`: the reference policy with the starter kit's struct field order
 # (contracts/mutant, never deploy it) and one ordinary request. See docs/PROBE.md.
 version: 1
 name: "Field order mutant: where are its limits?"

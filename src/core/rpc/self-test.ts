@@ -156,12 +156,30 @@ function lacking({ name, detail }: SelfTestCheck): string {
   return '`payer` with code overrides in eth_call';
 }
 
+const kept = new WeakMap<Rpc, Map<string, SelfTestReport>>();
+
+/**
+ * From here on, a self-test this endpoint passed is not run again for the same question. For a
+ * process that judges many files in a row; each command on its own always asks.
+ */
+export function keepSelfTests(rpc: Rpc): void {
+  kept.set(rpc, new Map());
+}
+
 export async function requireSelfTest(
   rpc: Rpc,
   options: SelfTestOptions = {},
 ): Promise<SelfTestReport> {
+  const known = kept.get(rpc);
+  const { chainId, payer, atBlock, storageOverride } = options;
+  const asked = [chainId, payer?.toLowerCase(), atBlock, storageOverride === true].join();
+  const before = known?.get(asked);
+  if (before) return before;
   const report = await selfTest(rpc, options);
-  if (report.passed) return report;
+  if (report.passed) {
+    known?.set(asked, report);
+    return report;
+  }
   const failed = report.checks.filter((check) => !check.passed);
   const needs = [...new Set(failed.map(lacking))].join('; ');
   throw new CannotJudgeError(

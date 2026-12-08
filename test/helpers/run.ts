@@ -41,6 +41,8 @@ export function workspace(t: TestContext) {
   const pack = join(dir, 'pack');
   const keys = ['--key-file', envFile, '--key', 'user=USER_KEY', '--key', 'stranger=STRANGER_KEY'];
 
+  /** Packs counted as published, none unless a test puts one there. */
+  const evidenceDir = join(dir, 'published');
   async function cli(argv: string[], rpc?: Rpc, answer: string | string[] = '') {
     let out = '';
     let err = '';
@@ -55,6 +57,7 @@ export function workspace(t: TestContext) {
       color: false,
       ask: async () => (Array.isArray(answer) ? (answer.shift() ?? '') : answer),
       runsDir,
+      evidenceDir,
       sleep: async () => {},
       ...(rpc ? { rpc } : {}),
     });
@@ -69,5 +72,5 @@ export function workspace(t: TestContext) {
       if (entry.isDirectory()) return written(path);
       return path === envFile ? [] : [readFileSync(path, 'utf8')];
     });
-  return { dir, envFile, scenario, runsDir, pack, keys, prove, cli, written };
+  return { dir, envFile, scenario, runsDir, pack, evidenceDir, keys, prove, cli, written };
 }

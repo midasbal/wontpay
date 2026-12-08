@@ -1,6 +1,8 @@
 /** Evidence packs as folders. */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Hex } from 'viem';
 import { InputError, type PackFiles } from '../core/index.ts';
 
 const FILES = [
@@ -41,4 +43,21 @@ export function writePack(dir: string, files: PackFiles): void {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), text);
   }
+}
+
+/** The evidence published with wontpay. */
+const PUBLISHED = fileURLToPath(new URL('../../evidence', import.meta.url));
+
+/** Every transaction recorded in a pack under `dir`, by hash, with the pack and file. */
+export function recordedTransactions(dir: string = PUBLISHED): Map<Hex, string> {
+  const found = new Map<Hex, string>();
+  if (!existsSync(dir)) return found;
+  const entries = readdirSync(dir, { recursive: true, encoding: 'utf8' });
+  for (const entry of entries) {
+    const path = entry.split(sep).join('/');
+    if (!/(^|\/)(commitment\.json|steps\/[^/]+\.json)$/.test(path)) continue;
+    const { txHash } = JSON.parse(readFileSync(join(dir, entry), 'utf8')) as { txHash: Hex };
+    found.set(txHash, `${relative(dirname(dir), dir).split(sep).join('/')}/${path}`);
+  }
+  return found;
 }

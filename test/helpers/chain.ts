@@ -84,6 +84,8 @@ export interface Options {
    * simulation as well.
    */
   leak?: { account: string; in: 'chain' | 'both'; evenWhenRefusing?: boolean };
+  /** A node that goes on listing a transaction it refused, as pending. */
+  listsRefused?: boolean;
   /** An endpoint whose eth_getProof does not say whether an account exists. */
   noIsExist?: boolean;
 }
@@ -355,6 +357,11 @@ export function constructedChain(
           if (lost === 'lost-before') throw new Error('constructed interruption');
           sent.push(raw);
           const response = await send(raw);
+          if (options.listsRefused && 'error' in response) {
+            byHash.set(keccak256(raw), {
+              tx: { hash: keccak256(raw), blockNumber: null },
+            } as unknown as Mined);
+          }
           if (lost === 'lost-after') throw new Error('constructed interruption');
           return response;
         }

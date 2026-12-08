@@ -6,7 +6,7 @@
  *   npm run build
  *   node examples/send-sponsored.ts --key-file .env [--key VARIABLE] [--gas 100000] [--sponsor 0x..]
  *
- * The key is a testnet key in a file only you can read (`wontpay key new` writes one). The endpoint
+ * The key is a testnet key in a file only you can read (`node dist/cli/main.js key new` writes one). The endpoint
  * is WONTPAY_RPC_URL, or the public Pharos Atlantic RPC.
  */
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -68,7 +68,7 @@ async function run(signer: Signer): Promise<number> {
   const sent = await rpc.request('eth_sendRawTransaction', [raw]).catch((error: Error) => error);
   if (sent instanceof Error) {
     console.log(`${sent.message.replace(/\.$/, '')}. It may have been sent: do not resend.`);
-    console.log(`look later with: wontpay explain ${hash}`);
+    console.log(`look later with: node dist/cli/main.js explain ${hash}`);
     return 3;
   }
   if ('error' in sent) {
@@ -81,7 +81,9 @@ async function run(signer: Signer): Promise<number> {
     receipt = await rpc.result('eth_getTransactionReceipt', [hash]);
   }
   if (!receipt) {
-    console.log(`no receipt yet. Do not resend; look later with: wontpay explain ${hash}`);
+    console.log(
+      `no receipt yet. Do not resend; look later with: node dist/cli/main.js explain ${hash}`,
+    );
     return 3;
   }
 

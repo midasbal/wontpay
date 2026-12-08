@@ -53,3 +53,13 @@ test('every relative link in a shipped document points at a shipped file', () =>
     );
   assert.deepEqual(broken, []);
 });
+
+// `wontpay` is not on the PATH of a clone, and `npx` would fetch whoever owns that name.
+test('documented commands are written as they work in a clone', () => {
+  const command = /\b(npx wontpay|wontpay (check|prove|verify|probe|snapshot|explain|key)\b)/;
+  const offenders = sourceFiles(root)
+    .filter((path) => /\.(md|yaml)$/.test(path))
+    .filter((path) => command.test(readFileSync(path, 'utf8')))
+    .map(inRepo);
+  assert.deepEqual(offenders, []);
+});

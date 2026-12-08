@@ -1,11 +1,13 @@
 # Scenario files
 
-A scenario says what you expect a sponsor to do with a list of requests. `wontpay check` asks the
+A scenario says what you expect a sponsor to do with a list of requests. `check` asks the
 node and compares. Nothing is sent and no key is involved.
 
+In a clone of the repository, after `npm ci` and `npm run build`:
+
 ```
-wontpay check scenarios/faucet-sponsor.yaml
-wontpay snapshot scenarios/faucet-sponsor.yaml --out before.json
+node dist/cli/main.js check scenarios/faucet-sponsor.yaml
+node dist/cli/main.js snapshot scenarios/faucet-sponsor.yaml --out before.json
 ```
 
 ## Format (version 1)
@@ -55,8 +57,8 @@ steps:                         # in the order you would send them
 - In `data` and `payerData` (also under `willPay`), `{name}` stands for the 20 bytes of that
   account's address, whether it is in the file or supplied. Padding is written out: an ABI encoded
   address is `"0x000000000000000000000000{user}"`. Quote the value inside `{ ... }`.
-- `refused` means included after `willPay` said no: **the sender pays**. `rejected` means never
-  included: nobody pays.
+- `refused` means included after `willPay` said no: **the sender pays**. `rejected` means not
+  included while the run lasted: nobody paid.
 - `reserved` means the quota falls by exactly `gas x maxFeePerGas`. A policy that reserves at the
   effective price reserves less when `maxFeePerGas` is above the base fee; give the number then.
 - An unknown key is an error. Every problem is reported as `file:line:column: message`.

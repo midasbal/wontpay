@@ -1,6 +1,6 @@
 # Calling willPay yourself, on the live FaucetSponsor on Pharos Atlantic.
-#   wontpay check scenarios/faucet-direct-calls.yaml                       read only
-#   wontpay prove scenarios/faucet-direct-calls.yaml --key user=VARIABLE   two ordinary sends
+#   node dist/cli/main.js check scenarios/faucet-direct-calls.yaml                       read only
+#   node dist/cli/main.js prove scenarios/faucet-direct-calls.yaml --key user=VARIABLE   two ordinary sends
 #
 # A direct call is an ordinary transaction: nothing is sponsored and the caller pays. The chain
 # keeps no return value, so what the answer was shows only in the effects: quota and events.

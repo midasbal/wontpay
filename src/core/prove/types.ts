@@ -65,6 +65,8 @@ export type ProveEvent =
       txHash: Hex;
       observed: Observation;
       differences: string[];
+      /** Something the node said that the observation does not hold. */
+      note?: string;
     };
 
 export interface RunOptions {
@@ -77,6 +79,8 @@ export interface RunOptions {
   confirmRebroadcast?: (stored: { what: string; txHash: Hex }) => Promise<boolean>;
   /** Stop before a send that could take what the senders have paid in this run above this. */
   maxSpend?: bigint;
+  /** Transactions of published evidence, by hash, with where. None of them is signed again. */
+  recorded?: ReadonlyMap<Hex, string>;
   report?: (event: ProveEvent) => void;
   sleep?: (ms: number) => Promise<void>;
 }

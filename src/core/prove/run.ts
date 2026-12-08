@@ -13,7 +13,7 @@ import type { PackStep, PlanStep, Send } from '../evidence/types.ts';
 import { type Json, object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
 import { judgeStep, predictMoves } from '../suite/check.ts';
-import { signPlainTx, signSponsoredTx } from '../tx/signer.ts';
+import { type Signer, signPlainTx, signSponsoredTx } from '../tx/signer.ts';
 import { stepCost, stepOf, suiteOf } from './plan.ts';
 import type { LedgerState, LedgerStep, RunOptions, Stop } from './types.ts';
 
@@ -234,6 +234,50 @@ async function simulateNow(
   }
 }
 
+/** The bytes of a step. Signing is deterministic: the same key and plan give the same bytes. */
+async function signRequest(state: LedgerState, step: PlanStep, signer: Signer) {
+  const common = {
+    chainId: BigInt(state.plan.chainId),
+    nonce: BigInt(step.nonce),
+    maxPriorityFeePerGas: BigInt(step.maxPriorityFeePerGas),
+    maxFeePerGas: BigInt(step.maxFeePerGas),
+    gas: BigInt(step.gas),
+    to: step.to,
+    data: step.data,
+  };
+  return step.willPay
+    ? signPlainTx(common, signer)
+    : signSponsoredTx(
+        {
+          ...common,
+          value: BigInt(step.value),
+          accessList: [],
+          payer: state.plan.sponsor,
+          payerData: step.payerData,
+        },
+        signer,
+      );
+}
+
+/**
+ * Refuses, before anything is paid for, a run that would sign a transaction already in published
+ * evidence. One that never reached a block is otherwise valid still, and sending it again changes
+ * what the node says about that evidence.
+ */
+async function reusesEvidence(state: LedgerState, options: RunOptions): Promise<Stop | null> {
+  for (const step of state.plan.steps) {
+    const signer = options.signers[step.from];
+    if (state.steps[step.index - 1] || signer?.address !== step.sender) continue;
+    const { hash } = await signRequest(state, step, signer);
+    const where = options.recorded?.get(hash);
+    if (where === undefined) continue;
+    return refused(
+      `step ${step.index}: it would sign exactly the bytes of ${hash}, already recorded in ${where}. Use a new key for ${step.from}. Nothing was stored or sent.`,
+    );
+  }
+  return null;
+}
+
 /** Signs and sends a new step, or says why nothing was signed. */
 async function signStep(
   rpc: Rpc,
@@ -266,27 +310,8 @@ async function signStep(
   const capped = overCap(state, cost.expected, options);
   if (capped) return capped;
 
-  const common = {
-    chainId: BigInt(state.plan.chainId),
-    nonce,
-    maxPriorityFeePerGas: BigInt(step.maxPriorityFeePerGas),
-    maxFeePerGas: BigInt(step.maxFeePerGas),
-    gas: BigInt(step.gas),
-    to: step.to,
-    data: step.data,
-  };
-  const signed = step.willPay
-    ? await signPlainTx(common, signer)
-    : await signSponsoredTx(
-        {
-          ...common,
-          value: BigInt(step.value),
-          accessList: [],
-          payer: state.plan.sponsor,
-          payerData: step.payerData,
-        },
-        signer,
-      );
+  // The nonce was just compared with the plan's.
+  const signed = await signRequest(state, step, signer);
   const entry: LedgerStep = {
     txHash: signed.hash,
     raw: signed.raw,
@@ -308,6 +333,8 @@ export async function continueRun(
   state: LedgerState,
   options: RunOptions,
 ): Promise<Stop | null> {
+  const reused = await reusesEvidence(state, options);
+  if (reused) return reused;
   const uncommitted = await commit(rpc, state, options);
   if (uncommitted) return uncommitted;
   let notBefore = BigInt(state.commitment?.included?.blockNumber ?? 0);
@@ -341,13 +368,18 @@ export async function continueRun(
         `step ${step.index}: ${entry.txHash} is not included after a minute; resume later`,
       );
     }
+    let note: string | undefined;
     if (receipt) {
       const observe = step.willPay ? observeDirect : observeIncluded;
       entry.observed = await observe(rpc, state.plan, step, entry.txHash);
     } else {
       const head = quantity(await rpc.result('eth_blockNumber', []), 'block number');
       const blocks = { before: BigInt(entry.beforeSigning.block), after: head };
-      entry.observed = await observeAbsent(rpc, state.plan, step, entry.txHash, blocks);
+      const absent = await observeAbsent(rpc, state.plan, step, entry.txHash, blocks);
+      entry.observed = absent.observed;
+      if (absent.listed?.block === null) {
+        note = `the node refused it but still lists it as pending. No block up to ${head} holds it.`;
+      }
     }
     entry.differences = missed(step, entry.observed);
     options.ledger.save(state);
@@ -358,6 +390,7 @@ export async function continueRun(
       txHash: entry.txHash,
       observed: entry.observed,
       differences: entry.differences,
+      ...(note === undefined ? {} : { note }),
     });
     if (entry.differences.length > 0) return mismatch(step, entry);
     notBefore = BigInt(entry.observed.blocks.after);

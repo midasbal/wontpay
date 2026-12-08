@@ -4,9 +4,11 @@
 request your policy approves, change one thing at a time, and see what the node answers and where
 each limit is. It sends nothing and needs no key.
 
+In a clone of the repository, after `npm ci` and `npm run build`:
+
 ```
-wontpay probe scenarios/probe/identity.yaml
-wontpay probe scenarios/faucet-sponsor.yaml --step 1 --out limits.yaml
+node dist/cli/main.js probe scenarios/probe/identity.yaml
+node dist/cli/main.js probe scenarios/faucet-sponsor.yaml --step 1 --out limits.yaml
 ```
 
 | Argument | Meaning |
@@ -124,9 +126,13 @@ change `outcome` to `refused`): `check` then fails and names the account.
 
 ### Sending a line
 
+`user` is the key in `.env` (`key new`), `third` a second one. Both need a little PHRS.
+
 ```
-wontpay prove limits.claim.yaml --key user=WONTPAY_PRIVATE_KEY --key third=THIRD_KEY
-wontpay prove limits.yaml --step 6 --key third=THIRD_KEY --allow-moves
+node dist/cli/main.js key new                                            # skip if you have a .env
+node dist/cli/main.js key new --key-file .env.third --name THIRD_KEY
+node dist/cli/main.js prove limits.claim.yaml --key-file .env --key-file .env.third --key user=WONTPAY_PRIVATE_KEY --key third=THIRD_KEY
+node dist/cli/main.js prove limits.yaml --step 6 --key-file .env.third --key third=THIRD_KEY --allow-moves
 ```
 
 - Probe with the account whose key you hold (`--account user=0x...`, or the address in the file):

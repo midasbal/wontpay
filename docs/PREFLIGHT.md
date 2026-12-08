@@ -73,7 +73,7 @@ node examples/send-sponsored.ts --key-file .env --gas 12000000    # over the all
 
 It uses FaucetSponsor by default (`--sponsor` for another) and sends a call from your account to
 itself. Replace `to` and `data` with your own. Exit codes: 0 sent and the sponsor paid; 1 not sent,
-or the chain says otherwise; 3 sent and no receipt yet (do not resend: `wontpay explain <hash>`).
+or the chain says otherwise; 3 sent and no receipt yet (do not resend: `node dist/cli/main.js explain <hash>`).
 
 It has no retry, no reservation of quota across requests in flight and no gas adjustment: each
 would promise more than a prediction can.

@@ -1,4 +1,4 @@
-# Input for `wontpay probe`: a DELIBERATELY FLAWED policy (contracts/mutant/PayerDataIdentity.sol,
+# Input for `probe`: a DELIBERATELY FLAWED policy (contracts/mutant/PayerDataIdentity.sol,
 # never deploy it) and the user's ordinary request. See docs/PROBE.md and docs/IDENTITY.md.
 version: 1
 name: "Payer data identity mutant: what does the policy react to?"

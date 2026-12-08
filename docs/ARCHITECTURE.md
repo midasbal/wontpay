@@ -98,7 +98,7 @@ type Outcome = 'success' | 'app-revert' | 'refused' | 'rejected' | 'undetermined
 type Payer = 'sponsor' | 'sender' | 'nobody' | 'undetermined';
 ```
 
-`refused` means included on chain after `willPay` said no. `rejected` means never included. Each
+`refused` means included on chain after `willPay` said no. `rejected` means not included while the run lasted. Each
 judgement carries the observations behind it, its method (`sponsored-gas-price`,
 `sponsored-max-fee`, `direct-will-pay`, `ordered-will-pay`, `admission`, `body-only`, `receipt`,
 `balances`) and its caveats.
@@ -109,16 +109,16 @@ is not an importable API.
 ## CLI
 
 ```
-wontpay explain <txHash> [--payer <address>]
-wontpay check <suite>... [--account <name=address>]... [--block <number>] [--payer <address>]
-wontpay probe <suite> [--step <n>] [--account <name=address>]... [--out <file>] [--payer <address>]
-wontpay snapshot <suite>... [--account <name=address>]... [--out <file>]
-wontpay prove <suite>... [--key <name=VARIABLE>]... [--key-file <path>]... [--allow-charged]
-              [--allow-moves] [--step <n>]... [--max-spend <amount>] [--committer <name>]
-              [--pack <dir>] [--yes]
-wontpay prove --resume <runDir> [--rebroadcast]
-wontpay verify <packDir>
-wontpay key new [--key-file <path>] [--name <VARIABLE>]
+node dist/cli/main.js explain <txHash> [--payer <address>]
+node dist/cli/main.js check <suite>... [--account <name=address>]... [--block <number>] [--payer <address>]
+node dist/cli/main.js probe <suite> [--step <n>] [--account <name=address>]... [--out <file>] [--payer <address>]
+node dist/cli/main.js snapshot <suite>... [--account <name=address>]... [--out <file>]
+node dist/cli/main.js prove <suite>... [--key <name=VARIABLE>]... [--key-file <path>]... [--allow-charged]
+    [--allow-moves] [--step <n>]... [--max-spend <amount>] [--committer <name>]
+    [--pack <dir>] [--yes]
+node dist/cli/main.js prove --resume <runDir> [--rebroadcast]
+node dist/cli/main.js verify <packDir>
+node dist/cli/main.js key new [--key-file <path>] [--name <VARIABLE>]
 ```
 
 Global: `--rpc <url>` (or `WONTPAY_RPC_URL`), `--json`, `--no-color`, `--help`, `--version`.
@@ -380,7 +380,10 @@ No test framework, argument parser or logger: Node covers them.
 - Paths written into files use `/`, and `.gitattributes` keeps every text file LF, because sources
   are compiled and the evidence write-up compared byte for byte (`verify` forgives CRLF).
 - A sender that does not exist is rejected at send time with `errcode: 80004
-  INVALID_ACCOUNT_ADDRESS` (**observed**, one send). The specification does not state the rule.
+  INVALID_ACCOUNT_ADDRESS` (**observed**, two sends of the same bytes). The specification does not
+  state the rule. After the second send the node listed the transaction by hash as pending for at
+  least six minutes and had dropped it within twelve (**observed**, once). Why only then is not
+  known.
 - The challenge's A, B and C roles need several funded senders. Only one funded sender has run
   through `prove` on chain.
 - The node's simulation refuses a vault with a pending withdrawal, `errcode: 166

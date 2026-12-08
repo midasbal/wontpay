@@ -7,12 +7,37 @@ funded sponsors, prove the verdicts on-chain.
 
 **Work in progress.** Needs Node 24.2 or later, on Linux, macOS or Windows. Windows is tested by
 CI only, and there wontpay [cannot check who can read a key file](docs/PROVE.md#keys).
-In a clone, these four need no key and send nothing:
+
+## Reproduce what we claim
 
 ```
 npm ci
+npm run reproduce
+```
+
+No key, no funds, nothing is sent. It verifies every evidence pack against the chain, runs both
+demos, checks every bundled scenario, and ends with one table of what passed and what each item
+shows. The exit code is non-zero if anything did not hold.
+Our full run took 6 minutes and 571 requests, including one announced pause of about 2 minutes
+for the public endpoint's limit.
+`node scripts/reproduce.ts --quick` runs the packs and demos only, without a pause.
+
+To send the proofs yourself, with a fresh testnet account of your own:
+
+```
+npm run reproduce:send
+```
+
+It makes the keys, says where to get PHRS and how much, shows the cost and asks before sending, then
+verifies the evidence it produced. See [docs/PROVE.md](docs/PROVE.md#the-bundled-proofs-in-one-command).
+
+## Commands
+
+In a clone, after `npm ci`, these four need no key and send nothing:
+
+```
 npm run build
-node dist/cli/main.js explain <txHash>                          # what happened, and who paid
+node dist/cli/main.js explain 0xdd2aea0a44432a63107145f0564b77591e64a7a71dd486b53ffee969a76055ea   # what happened, and who paid
 node dist/cli/main.js check scenarios/faucet-sponsor.yaml       # would the node accept this?
 node dist/cli/main.js snapshot scenarios/faucet-sponsor.yaml    # starting state of accounts and sponsor
 node dist/cli/main.js verify evidence/rehearsal/faucet-sponsor  # re-derive a real run from the chain
@@ -51,8 +76,8 @@ sponsor will pay for. See [docs/PREFLIGHT.md](docs/PREFLIGHT.md).
 `prove` sends, with your own testnet key, after publishing on chain what it expects:
 
 ```
-node dist/cli/main.js key new
-node dist/cli/main.js prove <scenario.yaml> --key <account>=WONTPAY_PRIVATE_KEY
+node dist/cli/main.js key new          # then send the address it prints a little PHRS
+node dist/cli/main.js prove scenarios/faucet-direct-calls.yaml --key user=WONTPAY_PRIVATE_KEY
 ```
 
 Scenario files: [docs/SCENARIOS.md](docs/SCENARIOS.md). Sending and evidence:
@@ -74,10 +99,10 @@ Tested on Pharos Atlantic, 2026-12-08:
 | `prove` (sending) | works | not tried |
 
 **Reviewing this?** Use the default: nothing to set up. It allows 500 requests per 5 minutes, and
-one `check` or `verify` of a bundled file takes some tens. **Each command paces only itself**, so
-many run back to back can pass the limit together (all four `verify`, the bundled `check` files and
-both demos are about 600 requests). If the endpoint then says there were too many requests, wontpay
-says so, waits, and gives up after about six minutes. A send is never repeated.
+one `check` or `verify` of a bundled file takes some tens. `npm run reproduce` keeps all it does
+inside one window. **Separate commands each pace only themselves**, so many run back to back can pass
+the limit together. If the endpoint then says there were too many requests, wontpay says so, waits,
+and gives up after about six minutes. A send is never repeated.
 
 To use another endpoint, set `WONTPAY_RPC_URL`. Prefer that to `--rpc` for a URL with an API key in it,
 which would end up in your shell history. Reports and evidence packs record the host only.

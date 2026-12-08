@@ -1,6 +1,6 @@
 // `prove` and `verify` end to end against a CONSTRUCTED chain (test/helpers/chain.ts).
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { constructedChain } from '../helpers/chain.ts';
@@ -209,4 +209,32 @@ test('the commitment can come from an account that takes part in no step', async
     [USER, USER],
   );
   assert.equal((await cli(['verify', pack], chain.rpc)).code, 0);
+});
+
+test('a refused transaction the node goes on listing is still rejected, and said to be listed', async (t) => {
+  const { prove, pack, cli } = workspace(t);
+  const chain = constructedChain(FUNDED, { listsRefused: true });
+  const ran = await cli(prove, chain.rpc, 'yes');
+  assert.equal(ran.code, 0, ran.out + ran.err);
+  assert.match(ran.out, /note: the node refused it but still lists it as pending/);
+  assert.equal(json(join(pack, 'steps/03.json')).observed.outcome, 'rejected');
+  const checked = await cli(['verify', pack], chain.rpc);
+  assert.equal(checked.code, 0, checked.out);
+  assert.match(checked.out, /After the run \(not part of the verdict\)/);
+});
+
+test('bytes already in a published pack are not signed again, and nothing is paid first', async (t) => {
+  const { prove, pack, evidenceDir, cli } = workspace(t);
+  const first = constructedChain(FUNDED);
+  assert.equal((await cli(prove, first.rpc, 'yes')).code, 0);
+  // The same keys, file and chain state sign the same bytes: only the rejected step is left here,
+  // the one a second run could really repeat.
+  cpSync(join(pack, 'steps/03.json'), join(evidenceDir, 'earlier/steps/03.json'));
+
+  const second = constructedChain(FUNDED);
+  const again = await cli(prove.slice(0, -2), second.rpc, 'yes');
+  assert.equal(again.code, 5, again.out + again.err);
+  assert.match(again.out, /step 3: it would sign exactly the bytes of 0x[0-9a-f]{64}/);
+  assert.match(again.out, /published\/earlier\/steps\/03\.json\. Use a new key for stranger/);
+  assert.equal(second.sent.length, 0, 'not even the commitment');
 });

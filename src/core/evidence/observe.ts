@@ -183,9 +183,17 @@ export async function observeDirect(
   };
 }
 
+/** What the node says about the same signed bytes now. Not an observation: it can change. */
+export interface Listed {
+  /** The block that holds them, or null while they are pending. */
+  block: bigint | null;
+}
+
 /**
- * A transaction the node did not include. Nobody paid if the sender's nonce was never used and its
- * balance did not move between the two blocks.
+ * A transaction that was not included while the run lasted, which ended at block `until`. Nobody
+ * paid if no block up to there holds it, the sender's nonce was not used and its balance did not
+ * move. A node may go on listing bytes it refused, and a later block may hold them: that says
+ * nothing about the run, so it is returned apart as `listed`.
  */
 export async function observeAbsent(
   rpc: Rpc,
@@ -193,8 +201,13 @@ export async function observeAbsent(
   step: PlanStep,
   hash: Hex,
   blocks: { before: bigint; after: bigint },
-): Promise<Observation> {
+  until: bigint = blocks.after,
+): Promise<{ observed: Observation; listed: Listed | null }> {
   const found = await rpc.result('eth_getTransactionByHash', [hash]);
+  const holding = found === null ? null : object(found, 'transaction').blockNumber;
+  const listed =
+    found === null ? null : { block: holding == null ? null : quantity(holding, 'block number') };
+  const duringRun = listed !== null && listed.block !== null && listed.block <= until;
   const nonce = quantity(
     await rpc.result('eth_getTransactionCount', [step.sender, numberToHex(blocks.after)]),
     'nonce',
@@ -203,8 +216,8 @@ export async function observeAbsent(
     quantity(await rpc.result('eth_getBalance', [step.sender, numberToHex(block)]), 'balance');
   const before = await balanceAt(blocks.before);
   const after = await balanceAt(blocks.after);
-  const rejected = found === null && nonce === BigInt(step.nonce) && before === after;
-  return {
+  const rejected = !duringRun && nonce === BigInt(step.nonce) && before === after;
+  const observed: Observation = {
     included: false,
     outcome: rejected ? 'rejected' : 'undetermined',
     paidBy: rejected ? 'nobody' : 'undetermined',
@@ -216,6 +229,7 @@ export async function observeAbsent(
     quota: await quotaAt(rpc, plan, step, blocks.before, blocks.after),
     ...(await watchedAt(rpc, plan, step, blocks.before, blocks.after)),
   };
+  return { observed, listed };
 }
 
 /** Where the chain disagrees with the committed prediction. */

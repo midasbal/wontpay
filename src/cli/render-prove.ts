@@ -18,7 +18,12 @@ export function table(rows: string[][]): string[] {
   );
 }
 
-export function renderPlan(summary: PlanSummary, cap: bigint | undefined, color: boolean): string {
+export function renderPlan(
+  summary: PlanSummary,
+  cap: bigint | undefined,
+  color: boolean,
+  command = 'wontpay',
+): string {
   const { plan, report } = summary;
   const rows = plan.steps.map((step, i) => {
     const cost = summary.steps[i];
@@ -45,7 +50,9 @@ export function renderPlan(summary: PlanSummary, cap: bigint | undefined, color:
     'quota',
   ];
   const marks = report.steps.some((s) => s.feeFormsDisagree)
-    ? ['Run `wontpay check` for the details: the node answers some steps differently by fee form.']
+    ? [
+        `Run \`${command} check\` for the details: the node answers some steps differently by fee form.`,
+      ]
     : [];
   const direct = plan.steps.filter((s) => s.willPay).map((s) => s.index);
   if (direct.length > 0) {
@@ -84,7 +91,8 @@ export function renderEvent(event: ProveEvent): string {
   const held = observed.watched?.filter((w) => w.mustHold);
   const watched = held?.length ? `, ${held.length} watched account(s) checked` : '';
   const head = `${event.index}. ${event.name}: ${observed.outcome}, ${observed.paidBy} pays${logs}${watched} (${differences.length === 0 ? 'as predicted' : 'NOT as predicted'})  ${where}  ${event.txHash}`;
-  return `${[head, ...differences.map((d) => `   ${d}`)].join('\n')}\n`;
+  const note = event.note === undefined ? [] : [`   note: ${event.note}`];
+  return `${[head, ...differences.map((d) => `   ${d}`), ...note].join('\n')}\n`;
 }
 
 export function renderResult(
@@ -92,6 +100,7 @@ export function renderResult(
   paid: bigint,
   where: { pack: string | null; run: string },
   color: boolean,
+  command = 'wontpay',
 ): string {
   const { stopped, state } = result;
   const lines = [''];
@@ -112,11 +121,13 @@ export function renderResult(
   if (where.pack) {
     lines.push(
       `Evidence pack: ${where.pack}`,
-      `Check it without a key: wontpay verify ${where.pack}`,
+      `Check it without a key: ${command} verify ${where.pack}`,
     );
   }
   if (stopped && stopped.kind !== 'mismatch') {
-    lines.push(`Resume: wontpay prove --resume ${where.run}`);
+    lines.push(
+      `Resume: ${command} prove --resume ${where.run} (and the same --key and --key-file)`,
+    );
   }
   return `${lines.join('\n')}\n`;
 }

@@ -9,6 +9,8 @@
       "!**/package-lock.json",
       "!test/fixtures",
       "!test/artifacts",
+      "!limits*.yaml",
+      "!before.json",
       "!evidence",
       "!**/*.md"
     ]

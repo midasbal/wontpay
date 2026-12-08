@@ -1,5 +1,5 @@
 # A vault with a real pending withdrawal: requested at block 34160002, claimed at 34160276.
-# Run at a block in between:  wontpay check test/scenarios/admission-withdrawal.yaml --block 34160100
+# Run at a block in between:  node dist/cli/main.js check test/scenarios/admission-withdrawal.yaml --block 34160100
 version: 1
 name: Admission rules, sponsor with a pending withdrawal
 

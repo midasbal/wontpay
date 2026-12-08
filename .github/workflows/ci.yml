@@ -9,12 +9,25 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        node: [24, 26]
+        include:
+          - { os: ubuntu-latest, node: "24" }
+          - { os: ubuntu-latest, node: "26" }
+          # The oldest version package.json allows.
+          - { os: ubuntu-latest, node: "24.2.0" }
+          - { os: windows-latest, node: "24" }
+          - { os: windows-latest, node: "26" }
+          - { os: macos-latest, node: "24" }
+    defaults:
+      run:
+        shell: bash
     steps:
+      # As Git for Windows is installed by default. .gitattributes must keep the files LF anyway.
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -24,8 +37,18 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npm run lint
+      - if: runner.os == 'Linux'
+        run: npm run lint
+      - run: node dist/cli/main.js --help
       # Offline only: tests replay recorded chain data. Live tests are run by hand.
-      - run: npm test
-        env:
-          NODE_OPTIONS: --import ${{ github.workspace }}/test/helpers/no-net.mjs
+      - name: npm test, network blocked
+        run: |
+          NODE_OPTIONS="--import $(node -p 'require("node:url").pathToFileURL("test/helpers/no-net.mjs").href')" npm test
+      # Evidence as a checkout that does convert line endings would leave it. Changes the files.
+      - name: verify the bundled evidence after git converts it to CRLF
+        if: runner.os == 'Windows'
+        run: |
+          echo 'evidence/** text eol=crlf' > .git/info/attributes
+          rm -rf evidence
+          git checkout -- evidence
+          WONTPAY_EXPECT_CRLF=1 node --import "$(node -p 'require("node:url").pathToFileURL("test/helpers/no-net.mjs").href')" --test test/unit/line-endings.test.ts

@@ -1,0 +1,2 @@
+# Text is LF in every checkout, on every system: the same bytes are hashed, compiled and compared.
+* text=auto eol=lf

@@ -17,6 +17,7 @@ import {
   explain,
   formatAmount,
   preflight,
+  type Signer,
   signSponsoredTx,
   summarize,
 } from 'wontpay';
@@ -31,57 +32,65 @@ const { values } = parseArgs({
   },
 });
 const url = process.env.WONTPAY_RPC_URL;
-const rpc = createRpc(url ? { url } : {});
+const rpc = createRpc({
+  ...(url ? { url } : {}),
+  onWait: (_ms, why) => console.error(why),
+});
 const { sender } = envSigners([values['key-file']], { sender: values.key });
 if (!sender) throw new Error('no signer');
 
-// 1. What does the node predict for this request, now? Put your contract and calldata here.
-const predicted = await preflight(rpc, {
-  from: sender.address,
-  to: sender.address,
-  data: '0x',
-  gas: BigInt(values.gas),
-  payer: values.sponsor as `0x${string}`,
-});
-console.log(`sender ${sender.address}, sponsor ${predicted.transaction.payer}`);
-console.log(`gas limit ${predicted.transaction.gas}, block ${predicted.block.number}`);
-console.log(`predicted: ${predicted.outcome}, paid by ${predicted.payer} (${predicted.method})`);
-console.log(`  ${predicted.detail}`);
-console.log(`  gas estimate with the sponsor: ${predicted.gasEstimate ?? 'not asked'}`);
-console.log(`  quota reserved at most: ${formatAmount(predicted.reservation)}`);
-for (const caveat of predicted.caveats) console.log(`  - ${caveat}`);
+async function run(signer: Signer): Promise<number> {
+  // 1. What does the node predict for this request, now? Put your contract and calldata here.
+  const predicted = await preflight(rpc, {
+    from: signer.address,
+    to: signer.address,
+    data: '0x',
+    gas: BigInt(values.gas),
+    payer: values.sponsor as `0x${string}`,
+  });
+  console.log(`sender ${signer.address}, sponsor ${predicted.transaction.payer}`);
+  console.log(`gas limit ${predicted.transaction.gas}, block ${predicted.block.number}`);
+  console.log(`predicted: ${predicted.outcome}, paid by ${predicted.payer} (${predicted.method})`);
+  console.log(`  ${predicted.detail}`);
+  console.log(`  gas estimate with the sponsor: ${predicted.gasEstimate ?? 'not asked'}`);
+  console.log(`  quota reserved at most: ${formatAmount(predicted.reservation)}`);
+  for (const caveat of predicted.caveats) console.log(`  - ${caveat}`);
 
-// 2. Anything but a success paid by the sponsor stops here, before anything is signed.
-if (predicted.outcome !== 'success' || predicted.payer !== 'sponsor') {
-  console.log('NOT SENT. Nothing was signed.');
-  process.exit(1);
+  // 2. Anything but a success paid by the sponsor stops here, before anything is signed.
+  if (predicted.outcome !== 'success' || predicted.payer !== 'sponsor') {
+    console.log('NOT SENT. Nothing was signed.');
+    return 1;
+  }
+
+  // 3. Sign exactly what was judged and send it once. Never resend: it may already be on its way.
+  const { raw, hash } = await signSponsoredTx(predicted.transaction, signer);
+  console.log(`sending ${hash}`);
+  const sent = await rpc.request('eth_sendRawTransaction', [raw]).catch((error: Error) => error);
+  if (sent instanceof Error) {
+    console.log(`${sent.message.replace(/\.$/, '')}. It may have been sent: do not resend.`);
+    console.log(`look later with: wontpay explain ${hash}`);
+    return 3;
+  }
+  if ('error' in sent) {
+    console.log(`the node did not accept it: ${sent.error.message}`);
+    return 1;
+  }
+  let receipt: unknown = null;
+  for (let tries = 0; tries < 30 && !receipt; tries += 1) {
+    await sleep(2000);
+    receipt = await rpc.result('eth_getTransactionReceipt', [hash]);
+  }
+  if (!receipt) {
+    console.log(`no receipt yet. Do not resend; look later with: wontpay explain ${hash}`);
+    return 3;
+  }
+
+  // 4. Who paid, worked out from the chain, not from the prediction.
+  const story = await explain(rpc, hash);
+  console.log(`included in block ${story.block.number}: ${story.outcome}`);
+  console.log(summarize(story));
+  for (const caveat of story.caveats) console.log(`  - ${caveat}`);
+  return story.outcome === 'success' && story.paidBy === 'sponsor' ? 0 : 1;
 }
 
-// 3. Sign exactly what was judged and send it once. Never resend: it may already be on its way.
-const { raw, hash } = await signSponsoredTx(predicted.transaction, sender);
-console.log(`sending ${hash}`);
-const sent = await rpc.request('eth_sendRawTransaction', [raw]).catch((error: Error) => {
-  console.log(`${error.message}. It may have been sent: do not resend.`);
-  console.log(`look later with: wontpay explain ${hash}`);
-  process.exit(3);
-});
-if ('error' in sent) {
-  console.log(`the node did not accept it: ${sent.error.message}`);
-  process.exit(1);
-}
-let receipt: unknown = null;
-for (let tries = 0; tries < 30 && !receipt; tries += 1) {
-  await sleep(2000);
-  receipt = await rpc.result('eth_getTransactionReceipt', [hash]);
-}
-if (!receipt) {
-  console.log(`no receipt yet. Do not resend; look later with: wontpay explain ${hash}`);
-  process.exit(3);
-}
-
-// 4. Who paid, worked out from the chain, not from the prediction.
-const story = await explain(rpc, hash);
-console.log(`included in block ${story.block.number}: ${story.outcome}`);
-console.log(summarize(story));
-for (const caveat of story.caveats) console.log(`  - ${caveat}`);
-if (story.outcome !== 'success' || story.paidBy !== 'sponsor') process.exitCode = 1;
+process.exitCode = await run(sender);

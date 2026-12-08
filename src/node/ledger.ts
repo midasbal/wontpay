@@ -45,10 +45,14 @@ function lock(runDir: string): void {
   }
 }
 
-function flush(path: string): void {
-  const descriptor = openSync(path, 'r');
-  fsyncSync(descriptor);
-  closeSync(descriptor);
+/** Windows flushes only what is open for writing, and cannot flush a folder at all. */
+function flush(path: string, flags: 'r' | 'r+'): void {
+  const descriptor = openSync(path, flags);
+  try {
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
 }
 
 export interface FileLedger extends Ledger {
@@ -80,9 +84,11 @@ export function fileLedger(runDir: string): FileLedger {
       // Written aside, flushed, then renamed: a crash leaves the old file or the new one.
       const temporary = `${file}.tmp`;
       writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-      flush(temporary);
+      flush(temporary, 'r+');
       renameSync(temporary, file);
-      flush(runDir);
+      // To make the rename itself last: the folder elsewhere, the renamed file again on Windows.
+      if (process.platform === 'win32') flush(file, 'r+');
+      else flush(runDir, 'r');
     },
     close() {
       if (locked) rmSync(join(runDir, 'lock'), { force: true });

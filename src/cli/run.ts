@@ -103,7 +103,7 @@ prove
   --rebroadcast           with --resume: send stored bytes the chain does not have; asks first
 
 key new
-  --key-file <path>       new file to write, mode 600; default .env
+  --key-file <path>       new file to write, mode 600 where the system has modes; default .env
   --name <VARIABLE>       default ${DEFAULT_KEY_NAME}
 
 Only prove reads a key or sends anything.
@@ -203,7 +203,7 @@ function endpoint(values: Values, io: Io): Rpc {
     io.rpc ??
     createRpc({
       ...(url === undefined ? {} : { url }),
-      onWait: (ms) => io.err(`waiting ${Math.ceil(ms / 1000)} s for the request budget\n`),
+      onWait: (_ms, why) => io.err(`${why}\n`),
     })
   );
 }
@@ -366,10 +366,12 @@ async function runSnapshot(files: string[], values: Values, io: Io): Promise<num
   return EXIT.ok;
 }
 
-function signersFrom(values: Values): Record<string, Signer> {
+function signersFrom(values: Values, io: Io): Record<string, Signer> {
   const mapping = pairs(values.key, '--key must look like name=VARIABLE.');
   if (mapping.size === 0) return {};
-  return envSigners(values['key-file'] ?? ['.env'], Object.fromEntries(mapping));
+  return envSigners(values['key-file'] ?? ['.env'], Object.fromEntries(mapping), {
+    notice: (line) => io.err(`${line}\n`),
+  });
 }
 
 async function confirm(question: string, values: Values, io: Io): Promise<boolean> {
@@ -473,7 +475,7 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
       throw new InputError('--resume takes the run as stored: no files and no plan options.');
     }
     const runDir = values.resume;
-    const signers = signersFrom(values);
+    const signers = signersFrom(values, io);
     const rpc = endpoint(values, io);
     const { plan, steps } = fileLedger(runDir).load();
     const open = steps.filter((step) => !step?.observed).length;
@@ -491,7 +493,7 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
     if (values.step !== undefined && files.length > 1) {
       throw new InputError('--step takes one scenario file.');
     }
-    const signers = signersFrom(values);
+    const signers = signersFrom(values, io);
     const suites = loadSuites(files, values, io, signers).map((s) => chosenSteps(s, values.step));
     const rpc = endpoint(values, io);
     for (const suite of suites) {
@@ -549,11 +551,12 @@ async function runKey(args: string[], values: Values, io: Io): Promise<number> {
   const [path = '.env', ...more] = values['key-file'] ?? [];
   if (more.length > 0) throw new InputError('key new writes one file.');
   const name = values.name ?? DEFAULT_KEY_NAME;
-  const address = createKeyFile(path, name);
+  const address = createKeyFile(path, name, { notice: (line) => io.err(`${line}\n`) });
+  const mode = process.platform === 'win32' ? '' : ' (mode 600)';
   io.out(
     values.json
       ? toJson({ schemaVersion: 1, command: 'key new', address, envFile: path, variable: name })
-      : `Address  ${address}\nKey      written to ${path} as ${name} (mode 600), not printed\nThe account does not exist on chain until it receives something.\n`,
+      : `Address  ${address}\nKey      written to ${path} as ${name}${mode}, not printed\nThe account does not exist on chain until it receives something.\n`,
   );
   return EXIT.ok;
 }

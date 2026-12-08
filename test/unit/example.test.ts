@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { preflight } from '../../src/core/index.ts';
 import { constructedChain, SPONSOR } from '../helpers/chain.ts';
 import { root } from '../helpers/fixtures.ts';
@@ -51,7 +52,8 @@ async function example(t: TestContext, gas: string, drop?: string) {
   const env = {
     ...process.env,
     WONTPAY_RPC_URL: url,
-    NODE_OPTIONS: `--import ${join(root, 'test', 'helpers', 'local-only.mjs')}`,
+    // A URL: on Windows a path such as C:\\x is not one, and backslashes here are escapes.
+    NODE_OPTIONS: `--import ${pathToFileURL(join(root, 'test', 'helpers', 'no-net.mjs')).href}`,
   };
   const ran = await new Promise<{ code: number; out: string }>((done) => {
     execFile(process.execPath, args, { env, cwd: root }, (error, stdout, stderr) => {

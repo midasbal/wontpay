@@ -49,3 +49,14 @@ export class RpcError extends WontpayError {
     this.retryable = retryable;
   }
 }
+
+/** The endpoint says there were too many requests. */
+export class RateLimitError extends RpcError {
+  /** From a Retry-After header, when there was one. */
+  readonly retryAfterMs: number | null;
+
+  constructor(message: string, retryAfterMs: number | null = null) {
+    super(message);
+    this.retryAfterMs = retryAfterMs;
+  }
+}

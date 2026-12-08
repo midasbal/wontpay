@@ -1,5 +1,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { sep } from 'node:path';
 import { InputError } from '../core/index.ts';
+
+/** The same path with '/', for text that must read the same on every system. */
+export const slashed = (path: string): string => path.split(sep).join('/');
 
 const reason = (error: unknown) => (error as NodeJS.ErrnoException).code ?? 'unknown error';
 

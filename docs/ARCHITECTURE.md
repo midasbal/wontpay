@@ -238,13 +238,21 @@ Recompute the commitment hash and compare it with the transaction's data; requir
 before every step; decode each step's bytes and compare with the plan; run the same observation
 code `prove` ran, and the same snapshot code, at the same blocks; regenerate the write-up. Report
 every difference. Where the endpoint cannot answer something the pack records, there is no verdict
-rather than a difference. Needs no key. Because the write-up is compared byte for byte, changing it needs a
-new pack schema version.
+rather than a difference. Needs no key. Because the write-up is compared character for character (line
+endings aside), changing it needs a new pack schema version.
 
 ## RPC: pacing and errors
 
 The public endpoint allows 500 requests per 5 minutes. One queue per `Rpc` keeps a sliding window
-below that (default 450), configurable for a dedicated endpoint.
+below that (default 450), configurable for a dedicated endpoint. The window is in memory: separate
+processes do not know of each other, so the endpoint's own answer is handled too.
+
+**Too many requests** (HTTP 429, or an error whose message says so; never a revert): reads wait
+2, 5, 15, 30, 60, then 120 s at a time, honouring a longer `Retry-After`, and give up once the next
+wait would pass 360 s without one request getting through. `onWait` is told before each wait. Requests
+limited together share one wait. A send is not repeated, and its fate is reported as unknown. The
+public gateway was **observed** once to answer code -32011, "cu limit exceeded; Request too fast per
+second". What it answers over the five minute limit has **not** been observed.
 
 | Response | Meaning | Handling |
 |---|---|---|
@@ -254,7 +262,8 @@ below that (default 450), configurable for a dedicated endpoint.
 | code -32600, `errcode: 166` | the vault has a pending withdrawal | data: `rejected` |
 | code -32029 | sender cannot cover `value` | data: `rejected` |
 | code -32012 or -32601 | method not offered | capability error, name the method |
-| HTTP 429, 5xx, timeout | transport | retry reads up to 3 times with backoff |
+| HTTP 429, or a message saying too many requests | limited | wait and say so, see above |
+| HTTP 5xx, timeout | transport | retry reads up to 3 times with backoff |
 | anything else | unknown | `undetermined`, show the raw message |
 
 An unknown error is never reported as a refusal. `eth_sendRawTransaction` is never retried
@@ -276,7 +285,8 @@ newer state is caught.
   one without reading any. Only the variables named by `--key` are kept from a file.
 - `core` receives a `Signer` (`address`, `signHash`) and never the key.
 - Keys are never printed, logged, put in errors, ledgers, packs or fixtures.
-- Key files readable by group or others are refused. The flag is `--key-file`: Node intercepts
+- Key files readable by group or others are refused, except on Windows, which does not report this:
+  there one line says it was not checked. The flag is `--key-file`: Node intercepts
   `--env-file` even after the script name (**observed** on 26.14.0).
 - A signed, unsent transaction can be broadcast by anyone holding it, so ledgers stay in the
   ignored `.wontpay/` folder.
@@ -365,7 +375,10 @@ No test framework, argument parser or logger: Node covers them.
 
 ## Open points
 
-- Development uses Node 26; build, lint and tests also run on Node 24, the lowest supported.
+- Development uses Node 26 on Linux. CI runs build and tests on Linux (Node 24.2, the lowest
+  supported, 24 and 26), Windows (24 and 26) and macOS (24); lint on Linux only.
+- Paths written into files use `/`, and `.gitattributes` keeps every text file LF, because sources
+  are compiled and the evidence write-up compared byte for byte (`verify` forgives CRLF).
 - A sender that does not exist is rejected at send time with `errcode: 80004
   INVALID_ACCOUNT_ADDRESS` (**observed**, one send). The specification does not state the rule.
 - The challenge's A, B and C roles need several funded senders. Only one funded sender has run

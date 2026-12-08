@@ -1,4 +1,5 @@
-import { RpcError } from '../errors.ts';
+import { RateLimitError, RpcError } from '../errors.ts';
+import { limitText } from './limit.ts';
 
 export interface RpcErrorBody {
   code: number;
@@ -29,6 +30,7 @@ export function httpTransport(url: string, options: HttpOptions = {}): Transport
       id += 1;
       let status: number;
       let text: string;
+      let retryAfter: string | null;
       try {
         const response = await fetch(url, {
           method: 'POST',
@@ -37,16 +39,24 @@ export function httpTransport(url: string, options: HttpOptions = {}): Transport
           signal: AbortSignal.timeout(timeoutMs),
         });
         status = response.status;
+        retryAfter = response.headers.get('retry-after');
         text = await response.text();
       } catch (error) {
         // The underlying message can contain the full URL, so only its name is kept.
         const reason = error instanceof Error ? error.name : 'unknown error';
         throw new RpcError(`${method} to ${host} failed: ${reason}`, true);
       }
-      if (status === 429 || status >= 500) {
+      const body = parseBody(text);
+      if (status === 429 || (status !== 200 && !body && limitText(text))) {
+        const seconds = Number(retryAfter ?? Number.NaN);
+        throw new RateLimitError(
+          `HTTP ${status}`,
+          Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null,
+        );
+      }
+      if (status >= 500) {
         throw new RpcError(`${method} to ${host} failed: HTTP ${status}`, true);
       }
-      const body = parseBody(text);
       if (body) return body;
       throw new RpcError(`${method} to ${host} returned no JSON-RPC response (HTTP ${status})`);
     },

@@ -4,7 +4,8 @@ Real `wontpay prove` runs against FaucetSponsor on Pharos Atlantic, 2026-12-08, 
 accounts. Check any of them without a key:
 
 ```
-npm ci && npm run build
+npm ci
+npm run build
 node dist/cli/main.js verify evidence/rehearsal/faucet-sponsor
 node dist/cli/main.js verify evidence/rehearsal/faucet-quota-order
 node dist/cli/main.js verify evidence/rehearsal/faucet-direct-calls

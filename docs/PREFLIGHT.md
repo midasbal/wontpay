@@ -64,7 +64,8 @@ unless the prediction is a success the sponsor pays for, sign what was judged, s
 work out from the chain who paid.
 
 ```
-npm ci && npm run build
+npm ci
+npm run build
 node dist/cli/main.js key new                       # fund the address it prints
 node examples/send-sponsored.ts --key-file .env
 node examples/send-sponsored.ts --key-file .env --gas 12000000    # over the allowance: not sent

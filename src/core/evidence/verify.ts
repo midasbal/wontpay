@@ -173,7 +173,8 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
   if (index.status === 'complete' && !complete) {
     found.push('pack.json says complete, but not every step is there and matched');
   }
-  if (files['attribution.md'] !== writeup(plan, commitment, steps)) {
+  // A checkout or an archive tool may rewrite line endings: that is not a change of evidence.
+  if (files['attribution.md']?.replaceAll('\r\n', '\n') !== writeup(plan, commitment, steps)) {
     found.push('attribution.md is not what the data in the pack produces');
   }
   if (steps.some((s) => !s.observed.included)) {

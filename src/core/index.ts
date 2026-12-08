@@ -20,6 +20,7 @@ export {
   CapabilityError,
   type ErrorKind,
   InputError,
+  RateLimitError,
   RefusedError,
   RpcError,
   WontpayError,

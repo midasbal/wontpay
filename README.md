@@ -5,10 +5,13 @@ willPay? Find out before you do.
 See what the Pharos node would decide for your sponsor policy before you deploy or fund it. For
 funded sponsors, prove the verdicts on-chain.
 
-**Work in progress.** Needs Node 24 or later. In a clone, these four need no key and send nothing:
+**Work in progress.** Needs Node 24.2 or later, on Linux, macOS or Windows. Windows is tested by
+CI only, and there wontpay [cannot check who can read a key file](docs/PROVE.md#keys).
+In a clone, these four need no key and send nothing:
 
 ```
-npm ci && npm run build
+npm ci
+npm run build
 node dist/cli/main.js explain <txHash>                          # what happened, and who paid
 node dist/cli/main.js check scenarios/faucet-sponsor.yaml       # would the node accept this?
 node dist/cli/main.js snapshot scenarios/faucet-sponsor.yaml    # starting state of accounts and sponsor
@@ -70,9 +73,13 @@ Tested on Pharos Atlantic, 2026-12-08:
 | `explain`, `check`, `snapshot`, `verify` | works | works |
 | `prove` (sending) | works | not tried |
 
-**Reviewing this?** Use the default: nothing to set up. It allows 500 requests per 5 minutes and
-wontpay paces itself below that; one `check` or `verify` of a bundled file takes some tens. To use
-another endpoint, set `WONTPAY_RPC_URL`. Prefer that to `--rpc` for a URL with an API key in it,
+**Reviewing this?** Use the default: nothing to set up. It allows 500 requests per 5 minutes, and
+one `check` or `verify` of a bundled file takes some tens. **Each command paces only itself**, so
+many run back to back can pass the limit together (all four `verify`, the bundled `check` files and
+both demos are about 600 requests). If the endpoint then says there were too many requests, wontpay
+says so, waits, and gives up after about six minutes. A send is never repeated.
+
+To use another endpoint, set `WONTPAY_RPC_URL`. Prefer that to `--rpc` for a URL with an API key in it,
 which would end up in your shell history. Reports and evidence packs record the host only.
 
 Other endpoints have not been tried. `check` and `prove` test one first and stop, naming what is
@@ -82,7 +89,10 @@ read.
 ## Development
 
 ```
-npm ci && npm run build && npm run lint && npm test    # offline: tests replay recorded chain data
+npm ci
+npm run build
+npm run lint
+npm test                                               # offline: tests replay recorded chain data
 npm run test:live                                      # read only, asks the public endpoint
 ```
 

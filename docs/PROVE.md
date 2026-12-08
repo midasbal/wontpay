@@ -6,7 +6,7 @@ and keeps the evidence. `verify` lets anyone re-derive that evidence without a k
 ## A first run
 
 ```
-wontpay key new                        # writes .env (mode 600), prints only the address
+wontpay key new                        # writes .env, prints only the address
 # send that address a little PHRS from a faucet: an account that never received anything cannot send
 wontpay prove my-scenario.yaml --key user=WONTPAY_PRIVATE_KEY
 wontpay verify .wontpay/runs/<run>/pack
@@ -23,9 +23,7 @@ is **never funded**:
 ```
 wontpay key new                                                   # fund this one
 wontpay key new --key-file .env.unfunded --name UNFUNDED_KEY      # never fund this one
-wontpay prove scenarios/faucet-sponsor.yaml --allow-charged \
-  --key-file .env --key-file .env.unfunded \
-  --key user=WONTPAY_PRIVATE_KEY --key unfunded=UNFUNDED_KEY
+wontpay prove scenarios/faucet-sponsor.yaml --allow-charged --key-file .env --key-file .env.unfunded --key user=WONTPAY_PRIVATE_KEY --key unfunded=UNFUNDED_KEY
 ```
 
 Two steps are refusals the funded account pays for. In our run the whole thing cost it
@@ -49,7 +47,11 @@ chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
 - `--key <account>=<VARIABLE>` says which variable holds the key of a scenario account. Scenario
   files never name keys. The account's address becomes the key's address, whatever the file says.
 - `--key-file <path>` says where those variables are; repeat it for several files; default `.env`.
-  A file readable by group or others is refused.
+- On Linux and macOS, `key new` writes the file with mode 600, and a file readable by group or
+  others is refused.
+- **On Windows neither can be done:** the system does not report who can read a file. wontpay says
+  so in one line and uses the file. It inherits the permissions of its folder, so keep it somewhere
+  only you can read, such as inside your user folder.
 - The flag is not called `--env-file` because Node treats that argument as its own, even after the
   script name: it stops on a missing file and applies `NODE_OPTIONS` found inside.
 - Only `prove` reads a key. It is never printed or written anywhere.
@@ -82,7 +84,8 @@ the guaranteed ceiling is the "at most" column of the plan.
 ## Interruptions
 
 The run is stored in `.wontpay/runs/<run>/`. It holds signed transactions, which anyone could
-broadcast, so it is ignored by git and readable only by you.
+broadcast, so it is ignored by git and, on Linux and macOS, readable only by you (on Windows it has
+the permissions of the folder you run in).
 
 ```
 wontpay prove --resume .wontpay/runs/<run> --key user=WONTPAY_PRIVATE_KEY

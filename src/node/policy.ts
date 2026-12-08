@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { InputError, type PolicyArtifact, type PolicySpec } from '../core/index.ts';
-import { readText } from './files.ts';
+import { readText, slashed } from './files.ts';
 
 type Json = Record<string, unknown>;
 
@@ -33,12 +33,13 @@ function findImport(root: string, name: string): { contents: string } | { error:
   }
 }
 
+/** Contracts of the file itself are listed under `path` as given. */
 export function compileSource(path: string): SolcOutput {
   const solc = createRequire(import.meta.url)('solc') as {
     compile(input: string, options: object): string;
   };
   // The full path names the source, so that its relative imports resolve to real files.
-  const file = resolve(path);
+  const file = slashed(resolve(path));
   const input = {
     language: 'Solidity',
     sources: { [file]: { content: readText(path) } },
@@ -63,6 +64,11 @@ export function compileSource(path: string): SolcOutput {
     throw new InputError(
       `${path} does not compile with solc 0.8.39 (use a build artifact if it needs other settings):\n${errors.map((e) => e.formattedMessage.trim()).join('\n')}`,
     );
+  }
+  const own = output.contracts?.[file];
+  if (own && output.contracts && file !== path) {
+    delete output.contracts[file];
+    output.contracts[path] = own;
   }
   return output;
 }

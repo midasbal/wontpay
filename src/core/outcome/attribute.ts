@@ -13,7 +13,7 @@ import {
 } from 'viem';
 import { ATLANTIC } from '../chain.ts';
 import { sponsorAbi } from '../context/payment-context.ts';
-import { CannotJudgeError, InputError, WontpayError } from '../errors.ts';
+import { CannotJudgeError, InputError, RateLimitError, WontpayError } from '../errors.ts';
 import { readCall } from '../rpc/call.ts';
 import { address, array, hex, type Json, object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
@@ -167,7 +167,8 @@ export async function attempt<T>(
   try {
     return { value: await action(), error: '' };
   } catch (error) {
-    if (!(error instanceof WontpayError)) throw error;
+    // Being limited says nothing about the chain: it ends the command, not one detail of it.
+    if (!(error instanceof WontpayError) || error instanceof RateLimitError) throw error;
     return { value: null, error: error.message };
   }
 }

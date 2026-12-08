@@ -18,10 +18,29 @@ function variableName(name: string): string {
   throw new InputError('Give the name of an env variable, never a key.');
 }
 
+export interface KeyOptions {
+  /** Told when something could not be checked. Default: a line on standard error. */
+  notice?: (line: string) => void;
+}
+
+/** Windows does not report who can read a file, so there is nothing to check or to refuse. */
+const reportsPermissions = () => process.platform !== 'win32';
+
+function sayUnchecked(paths: readonly string[], options: KeyOptions): void {
+  const notice = options.notice ?? ((line: string) => void process.stderr.write(`${line}\n`));
+  notice(
+    `Note: file permissions cannot be checked on this system, so wontpay does not know who else can read ${paths.join(' and ')}.`,
+  );
+}
+
 const code = (error: unknown) => (error as NodeJS.ErrnoException).code ?? 'unknown error';
 
 /** Writes a new key to a new file readable only by its owner. Returns the address and nothing else. */
-export function createKeyFile(path: string, name: string = DEFAULT_KEY_NAME): Address {
+export function createKeyFile(
+  path: string,
+  name: string = DEFAULT_KEY_NAME,
+  options: KeyOptions = {},
+): Address {
   const variable = variableName(name);
   const key = generatePrivateKey();
   const { address } = privateKeyToAccount(key);
@@ -36,6 +55,7 @@ export function createKeyFile(path: string, name: string = DEFAULT_KEY_NAME): Ad
         : `Cannot write ${path} (${code(error)}).`,
     );
   }
+  if (!reportsPermissions()) sayUnchecked([path], options);
   return address;
 }
 
@@ -45,7 +65,7 @@ function readEnvFile(path: string, wanted: ReadonlySet<string>): Map<string, str
   try {
     const stat = statSync(path);
     if (!stat.isFile()) throw new InputError(`${path} is not a file.`);
-    if ((stat.mode & 0o077) !== 0) {
+    if (reportsPermissions() && (stat.mode & 0o077) !== 0) {
       throw new RefusedError(
         `${path} is readable by others (mode ${(stat.mode & 0o777).toString(8)}). Run: chmod 600 ${path}`,
       );
@@ -82,6 +102,7 @@ function signerFor(key: Hex): Signer {
 export function envSigners(
   files: readonly string[],
   mapping: Readonly<Record<string, string>>,
+  options: KeyOptions = {},
 ): Record<string, Signer> {
   const wanted = new Set(Object.values(mapping).map(variableName));
   const found = new Map<string, { value: string; file: string }>();
@@ -93,6 +114,7 @@ export function envSigners(
       found.set(name, { value, file });
     }
   }
+  if (!reportsPermissions()) sayUnchecked(files, options);
   return Object.fromEntries(
     Object.entries(mapping).map(([account, name]) => {
       const entry = found.get(name);

@@ -72,7 +72,10 @@ export async function demonstrate(rpc: Rpc, print: (line: string) => void): Prom
 
 if (import.meta.main) {
   const url = process.env.WONTPAY_RPC_URL;
-  const rpc = createRpc(url === undefined ? {} : { url });
+  const rpc = createRpc({
+    ...(url === undefined ? {} : { url }),
+    onWait: (_ms, why) => process.stderr.write(`${why}\n`),
+  });
   try {
     const ok = await demonstrate(rpc, (line) => process.stdout.write(`${line}\n`));
     process.exitCode = ok ? 0 : 1;

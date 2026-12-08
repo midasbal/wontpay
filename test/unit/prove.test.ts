@@ -312,12 +312,15 @@ test('constructed Ctrl-C: the resume command is printed, and nothing before the 
 test('without .env, the key file reproduce:send made is read, and this is said', async (t) => {
   const { dir, envFile, scenario, cli } = workspace(t);
   const before = process.cwd();
-  process.chdir(dir);
-  t.after(() => process.chdir(before));
   renameSync(envFile, join(dir, '.env.reproduce'));
   const argv = ['prove', scenario, '--allow-charged'];
   const keys = ['--key', 'user=USER_KEY', '--key', 'stranger=STRANGER_KEY'];
-  const got = await cli([...argv, ...keys], constructedChain(FUNDED).rpc, 'no');
+  // Back out before the test ends, not in a hook: `after` hooks run in the order they were added,
+  // so the folder would be removed first, and Windows will not remove the current folder.
+  process.chdir(dir);
+  const got = await cli([...argv, ...keys], constructedChain(FUNDED).rpc, 'no').finally(() =>
+    process.chdir(before),
+  );
   assert.equal(got.code, 5, got.out + got.err);
   assert.match(got.err, /No \.env here: reading \.env\.reproduce/);
   assert.match(got.out, /sender at most/);

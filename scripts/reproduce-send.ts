@@ -317,6 +317,6 @@ export async function send(context: Context, values: Options): Promise<Row[]> {
     stopped = code !== 0;
   }
   say(`\nYour account paid ${formatAmount(paid)}; ${sent} transactions are in the packs.`);
-  say(`Packs: ${folder} (check one again: ${COMMAND} verify <folder>/<name>)`);
+  if (sent > 0) say(`Packs: ${folder} (check one again: ${COMMAND} verify <folder>/<name>)`);
   return rows;
 }

@@ -298,12 +298,13 @@ export async function reproduce(argv: string[], io: ReproduceIo): Promise<number
   if (rows.length > 0) io.out(`\n${table(rows)}`);
   const code = rows.length > 0 ? exitCode(rows) : 5;
   const seconds = Math.round((Date.now() - began) / 1000);
+  io.out(`\n${requests()} requests in ${seconds} s.`);
+  // Only the read-only stage writes each item's output to the folder. Stage 2 prints it all, and
+  // has said above where its packs are.
   io.out(
-    `\n${requests()} requests in ${seconds} s. Output of each item: ${folder}\n${
-      values.send
-        ? ''
-        : `${code === 0 ? 'Everything as claimed.' : 'NOT everything as claimed.'}${values.quick ? ' Quick run: the scenario files were not checked.' : ''} To send the proofs with your own account: npm run reproduce:send\n`
-    }`,
+    values.send
+      ? '\n'
+      : ` Output of each item: ${folder}\n${code === 0 ? 'Everything as claimed.' : 'NOT everything as claimed.'}${values.quick ? ' Quick run: the scenario files were not checked.' : ''} To send the proofs with your own account: npm run reproduce:send\n`,
   );
   return code;
 }

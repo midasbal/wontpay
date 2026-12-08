@@ -69,6 +69,8 @@ test('stage 1, quick: every pack and both demos, one table, no key', async (t) =
   assert.match(out, /no key is read and nothing is sent/);
   for (const item of Object.keys(RECORDED)) assert.match(out, new RegExp(`\n${item} +PASS `));
   assert.match(out, /Everything as claimed\. Quick run/);
+  const folder = /Output of each item: (\S+)/.exec(out)?.[1] as string;
+  assert.equal(readdirSync(folder).length, Object.keys(RECORDED).length);
 });
 
 test('stage 1: a pack the chain does not bear out fails the run', async (t) => {
@@ -166,6 +168,7 @@ test('stage 2 asks once, with the cost, and sends nothing without a yes', async 
   assert.match(no.out, /you likely pay +you pay at most/);
   assert.match(no.out, /Type yes to send up to 4 transactions/);
   assert.match(no.out, /Nothing was signed or sent/);
+  assert.doesNotMatch(no.out, /Packs:|Output of each item/);
   assert.equal(chain.sent.length, 0);
   assert.ok(!existsSync(join(dir, 'runs')));
 });
@@ -183,7 +186,11 @@ test('stage 2 proves, verifies its own pack and adds both to the table', async (
   );
   assert.match(got.out, /\nverify [^\n]*constructed +PASS /);
   assert.ok(got.out.includes(USER) && got.out.includes('4 transactions are in the packs'));
-  assert.ok(readdirSync(join(dir, 'reproduce')).length > 0);
+  // The folder it names holds the pack and the key, not an output file per item.
+  const folder = /\nPacks: (\S+) /.exec(got.out)?.[1] as string;
+  assert.deepEqual(readdirSync(folder).sort(), ['constructed', 'never-funded.env']);
+  assert.ok(folder.startsWith(join(dir, 'reproduce')));
+  assert.doesNotMatch(got.out, /Output of each item/);
   assert.deepEqual(readdirSync('evidence/rehearsal'), committed);
   for (const key of Object.values(KEYS)) assert.ok(!got.out.includes(key.slice(2)));
 });

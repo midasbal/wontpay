@@ -52,7 +52,8 @@ steps:                         # in the order you would send them
       quota: reserved          # optional: unchanged, reserved, or a change such as -5 gwei
 ```
 
-- Amounts are wei, `<n> gwei` or `<n> PHRS`. `base` is accepted for the two fee fields.
+- Amounts are wei, `<n> gwei` or `<n> PHRS`. `base` is accepted for the two fee fields. `gas`,
+  `nonce`, `chainId`, `events` and the water level's two constants are plain whole numbers.
 - `sponsor.address` is an address, or the name of an account, so that it can be supplied at run time.
 - In `data` and `payerData` (also under `willPay`), `{name}` stands for the 20 bytes of that
   account's address, whether it is in the file or supplied. Padding is written out: an ABI encoded
@@ -188,7 +189,7 @@ sponsor:
 
 - Paths are relative to the scenario file. A source is compiled with solc 0.8.39, optimizer on,
   `cancun`. For other settings pass an artifact with creation bytecode and `storageLayout`: a
-  Foundry artifact or a Hardhat build-info file (see below).
+  Foundry artifact ([below](#using-a-foundry-artifact)) or a Hardhat build-info file (not tried).
 - Arguments are written plainly: account names, addresses, numbers or `<n> gwei` / `<n> PHRS`,
   lists for arrays and structs. A `bytes4` may be a function signature.
 - A `storage` entry names a variable, a mapping entry or a struct member (or a hex slot with a hex
@@ -233,8 +234,8 @@ tool, nonce 0, no receipt.**
 ## Account addresses
 
 In order of precedence: `--account name=0x...`, then the environment variable
-`WONTPAY_ACCOUNT_<NAME>`, then the file. Only 20-byte addresses are accepted, and a supplied value
-is never printed back.
+`WONTPAY_ACCOUNT_<NAME>`, then the file. Only 20-byte addresses are accepted, and a value that is not
+one is refused without being repeated, in case a key was pasted.
 
 ## Reading the result
 
@@ -243,6 +244,9 @@ is never printed back.
 | `node (gasPrice)` | the node's sponsored simulation, `gasPrice` form |
 | `direct willPay` | `willPay` asked directly with the exact context (see below) |
 | `self-paid call` | the step is a direct call: simulated as the ordinary transaction it is |
+| `vault` | what the sponsor has locked in the SponsorRegistry to pay fees with |
+| `fee forms` | the same request put to the node with `gasPrice`, or with `maxFeePerGas` |
+| `call alone` | the same call without a sponsor |
 | `ordered willPay` | the answer depends on earlier steps and comes from replaying the order |
 | `admission rules` | the request would never be included |
 | `fee forms disagree` | the node says different things for the two ways of writing the fee |
@@ -276,8 +280,27 @@ every step involved, taken alone. Otherwise the step is `undetermined`.
 | no pending withdrawal | specification | yes: `errcode: 166` |
 | something locked | specification | yes |
 | vault at or above the water level | specification | yes |
+| the sender holds gas x `maxFeePerGas` (direct calls only) | the rule of an ordinary transaction | no |
 
-The water level itself (`M x G x max_gasprice`) is shown only if you supply `M` and `G`.
+The **water level** is the least a vault must hold: `M x G x max_gasprice`, where `M` is the most
+transactions in a block and `G` the most gas per transaction. We do not know the chain's values, so
+it is computed only if you supply them (`waterLevel: { maxTxPerBlock, maxTxGas }`); otherwise the
+node's answer stands for it.
+
+### A past block
+
+`check --block <number>` reads the accounts, the policy and the vault as they were at that block. The
+node's three funding checks do not: **it judges a sponsor's funds as they are now**, whatever block
+is named ([observed](../evidence/overlay-validation/README.md#the-nodes-funding-checks-ignore-the-block)).
+So at a past block:
+
+- the admission rules above are read from the registry at that block, and decide;
+- a funding error from the node is not reported as that block's answer: the line reads
+  `undetermined`, a note says why, and `willPay` is asked directly at the block;
+- without `M` and `G` the water level at that block is `unknown`. If the node says the vault is below
+  it today, the step is `undetermined`.
+
+`explain` replays with the same rule.
 
 ## Snapshot
 

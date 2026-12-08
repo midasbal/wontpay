@@ -115,6 +115,14 @@ class Reader {
     return '0x';
   }
 
+  /** A count: gas, a nonce, a number of events. Money units make no sense, so they are refused. */
+  count(node: Node | null | undefined, what: string, text = this.text(node, what)) {
+    if (text === undefined) return undefined;
+    if (/^\d[\d_]*$/.test(text)) return BigInt(text.replaceAll('_', ''));
+    this.fail(node, `${what} must be a whole number such as 100_000, with no unit`);
+    return undefined;
+  }
+
   amount(node: Node | null | undefined, what: string, text = this.text(node, what)) {
     if (text === undefined) return undefined;
     return (
@@ -361,7 +369,7 @@ function readExpect(
     }
     const returns = reader.oneOf(fields.get('returns'), 'expect.returns', ['true', 'false']);
     claim.returns = returns === undefined ? null : returns === 'true';
-    const events = reader.amount(fields.get('events'), 'expect.events');
+    const events = reader.count(fields.get('events'), 'expect.events');
     claim.events = events === undefined ? null : Number(events);
   }
 
@@ -439,7 +447,7 @@ function readStep(
   const to = direct ? undefined : target(need('to'), 'step.to');
 
   const gasNode = need('gas');
-  const gas = reader.amount(gasNode, 'step.gas');
+  const gas = reader.count(gasNode, 'step.gas');
   if (gas !== undefined && gas < 21_000n) reader.fail(gasNode, 'step.gas must be at least 21000');
 
   const maxFeePerGas = reader.fee(fields.get('maxFeePerGas'), 'step.maxFeePerGas', 'base');
@@ -494,15 +502,15 @@ function readStep(
       value: first?.value ?? reader.amount(claimed.get('value'), 'willPay.value') ?? 0n,
       data: first?.data ?? reader.bytes(claimed.get('data'), 'willPay.data'),
       payerData: reader.bytes(claimed.get('payerData'), 'willPay.payerData'),
-      gas: reader.amount(claimed.get('gas'), 'willPay.gas') ?? gas ?? 0n,
+      gas: reader.count(claimed.get('gas'), 'willPay.gas') ?? gas ?? 0n,
       maxFeePerGas: reader.fee(claimed.get('maxFeePerGas'), 'willPay.maxFeePerGas', maxFeePerGas),
       maxPriorityFeePerGas: reader.fee(
         claimed.get('maxPriorityFeePerGas'),
         'willPay.maxPriorityFeePerGas',
         maxPriorityFeePerGas,
       ),
-      nonce: reader.amount(claimed.get('nonce'), 'willPay.nonce') ?? null,
-      chainId: reader.amount(claimed.get('chainId'), 'willPay.chainId') ?? null,
+      nonce: reader.count(claimed.get('nonce'), 'willPay.nonce') ?? null,
+      chainId: reader.count(claimed.get('chainId'), 'willPay.chainId') ?? null,
       calls,
       returns: null,
       events: null,
@@ -566,9 +574,13 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
   const lineCounter = new LineCounter();
   const document = parseDocument(text, { lineCounter, intAsBigInt: true, prettyErrors: false });
   const reader = new Reader(source, lineCounter);
-  for (const error of document.errors) {
-    const { line, col } = lineCounter.linePos(error.pos[0]);
-    reader.problems.push(`${source}:${line}:${col}: ${error.message}`);
+  // One is enough: a file that is not YAML would otherwise bring a page of them.
+  const [broken] = document.errors;
+  if (broken) {
+    const { line, col } = lineCounter.linePos(broken.pos[0]);
+    reader.problems.push(
+      `${source}:${line}:${col}: not a YAML scenario file: ${broken.message.split('\n')[0]}`,
+    );
   }
   const stop = () => {
     if (reader.problems.length > 0) throw new InputError(reader.problems.join('\n'));
@@ -597,7 +609,7 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
   }
   const name = reader.text(need('name'), 'name') ?? source;
   const chainNode = top.get('chainId');
-  const chainId = reader.amount(chainNode, 'chainId') ?? ATLANTIC.chainId;
+  const chainId = reader.count(chainNode, 'chainId') ?? ATLANTIC.chainId;
 
   const given = options.accounts ?? {};
   const { accounts, declared } = readAccounts(
@@ -650,7 +662,7 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
   if (water) {
     const fields = reader.map(water, 'waterLevel', ['maxTxPerBlock', 'maxTxGas']);
     const part = (key: string) =>
-      reader.amount(reader.require(fields, key, water, 'waterLevel'), `waterLevel.${key}`) ?? 0n;
+      reader.count(reader.require(fields, key, water, 'waterLevel'), `waterLevel.${key}`) ?? 0n;
     waterLevel = { maxTxPerBlock: part('maxTxPerBlock'), maxTxGas: part('maxTxGas') };
   }
 

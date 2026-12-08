@@ -83,7 +83,7 @@ function setup(t: Parameters<typeof workspace>[0], options: Options = {}, quota 
 }
 
 test('probe writes files that pass check as written, and sends nothing', async (t) => {
-  const { scenario, out, claimOut, cli, chain } = setup(t);
+  const { scenario, out, claimOut, cli, chain, dir } = setup(t);
   const ran = await cli(['probe', scenario, '--out', out, '--json'], chain.rpc);
   assert.equal(ran.code, 0, ran.out + ran.err);
   const { report } = JSON.parse(ran.out);
@@ -107,10 +107,19 @@ test('probe writes files that pass check as written, and sends nothing', async (
   assert.match(written, /watch: \[user\]/);
   assert.match(readFileSync(claimOut, 'utf8'), /order: sequential[\s\S]*sender: user/);
   for (const file of [out, claimOut]) {
+    // `wontpay` is not on the PATH of a clone, and these files may be left lying in one.
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /wontpay (check|prove|probe)\b/);
     const checked = await cli(['check', file], chain.rpc);
     assert.equal(checked.code, 0, checked.out);
   }
   assert.equal(chain.sent.length, 0);
+  // The command it prints names the files, so it runs as printed.
+  const second = join(dir, 'second.yaml');
+  const printed = await cli(['probe', scenario, '--out', second], chain.rpc);
+  assert.ok(
+    printed.out.includes(`check ${second} ${join(dir, 'second.claim.yaml')}\n`),
+    printed.out,
+  );
 
   // Nothing is overwritten, and it says so before asking the node anything.
   const again = await cli(['probe', scenario, '--out', out], chain.rpc);

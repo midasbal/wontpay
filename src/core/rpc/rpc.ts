@@ -31,7 +31,9 @@ const NOT_OFFERED = new Set([-32012, -32601]);
  */
 const LIMIT_WAITS = [2_000, 5_000, 15_000, 30_000, 60_000, 120_000];
 const LIMIT_GIVE_UP = 360_000;
-const PUBLIC_LIMIT = 'the public endpoint allows 500 requests per 5 minutes';
+/** Both limits of the public endpoint, said only when its own words do not name one. */
+const PUBLIC_LIMIT = 'the public endpoint limits requests per second, and to 500 per 5 minutes';
+const PER_SECOND = /per[ -]second|too fast|\bqps\b/i;
 
 export function createRpc(options: RpcOptions = {}): Rpc {
   const transport = options.transport ?? httpTransport(options.url ?? ATLANTIC.rpcUrl);
@@ -55,10 +57,13 @@ export function createRpc(options: RpcOptions = {}): Rpc {
     if (paused || pauses !== sentAfter) return paused ?? undefined;
     const planned = LIMIT_WAITS[Math.min(limitWaits, LIMIT_WAITS.length - 1)] as number;
     const wait = Math.max(planned, error.retryAfterMs ?? 0);
-    const answer = `"${error.message.slice(0, 90)}"`;
+    // The endpoint's own words decide what is said about the limit.
+    const answer = `"${error.message.slice(0, 120)}"`;
+    const fast = PER_SECOND.test(error.message);
+    const about = fast || !known ? '' : ` (${known})`;
     if (limitWaited + wait > LIMIT_GIVE_UP) {
       throw new RateLimitError(
-        `${transport.host} ${limitWaited > 0 ? `was still limiting requests after ${seconds(limitWaited)} s of waiting` : `asks for a longer wait than ${seconds(LIMIT_GIVE_UP)} s`}: ${answer}${known ? ` (${known}, counted across everything you run)` : ''}. Wait a few minutes and run it again, or set WONTPAY_RPC_URL to another endpoint.`,
+        `${transport.host} ${limitWaited > 0 ? `was still limiting requests after ${seconds(limitWaited)} s of waiting` : `asks for a longer wait than ${seconds(LIMIT_GIVE_UP)} s`}: ${answer}${about}. Wait a few minutes and run it again, or set WONTPAY_RPC_URL to another endpoint.`,
       );
     }
     pauses += 1;
@@ -66,7 +71,7 @@ export function createRpc(options: RpcOptions = {}): Rpc {
     limitWaited += wait;
     options.onWait?.(
       wait,
-      `${transport.host} says too many requests, ${answer}${known ? ` (${known})` : ''}: waiting ${seconds(wait)} s, ${seconds(limitWaited)} s of at most ${seconds(LIMIT_GIVE_UP)} s`,
+      `${transport.host} ${fast ? 'says requests come too fast (a limit per second)' : 'says too many requests'}: ${answer}${about}. Waiting ${seconds(wait)} s (${seconds(limitWaited)} s so far; gives up after ${seconds(LIMIT_GIVE_UP)} s).`,
     );
     paused = sleep(wait).finally(() => {
       paused = null;

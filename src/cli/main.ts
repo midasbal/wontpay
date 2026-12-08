@@ -23,6 +23,16 @@ function command(): string {
   return path.includes(' ') ? `node "${path}"` : `node ${path}`;
 }
 
+/** Ctrl-C: say how to go on, then stop with the shell's code for it. */
+function onInterrupt(say: () => string): () => void {
+  const stop = () => {
+    process.stderr.write(say());
+    process.exit(130);
+  };
+  process.once('SIGINT', stop);
+  return () => void process.off('SIGINT', stop);
+}
+
 process.exitCode = await run(process.argv.slice(2), {
   command: command(),
   out: (text) => process.stdout.write(text),
@@ -30,5 +40,6 @@ process.exitCode = await run(process.argv.slice(2), {
   env: process.env,
   color: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR,
   ask,
+  onInterrupt,
 });
 reader?.close();

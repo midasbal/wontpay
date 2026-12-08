@@ -128,11 +128,25 @@ export function renderProbe(
       `In order: ${third.name} claims the request (${answer(claim)}${watched(claim) ? `, ${watched(claim)}` : ''}), then ${account.name} sends it (${answer(send)}).`,
     );
   }
-  if (report.notes.length > 0) lines.push('', ...report.notes.map((note) => `! ${note}`));
+  // The line that shows a flaw is pointed at, not left to be found in the table.
+  const moved = [...report.variants, ...report.claims].flatMap((line) =>
+    line.bystanders
+      .filter(({ change }) => change !== null && change !== 0n)
+      .map(
+        ({ name }) =>
+          `Step ${line.step ?? '-'} (${line.label}): the quota of ${name} moves although ${name} takes no part.`,
+      ),
+  );
+  const notes = [...moved, ...report.notes];
+  if (notes.length > 0) lines.push('', ...notes.map((note) => `! ${note}`));
   lines.push('', 'Cannot know', ...report.cannotKnow.map((limit) => `  - ${limit}`), '');
   lines.push(
     files
-      ? `Written: ${files.scenario}${files.claim ? ` and ${files.claim}` : ''}. Judge with ${command} check; send one line with ${command} prove --step.`
+      ? [
+          `Written: ${files.scenario}${files.claim ? ` and ${files.claim}` : ''}.`,
+          `Judge every line:  ${command} check ${files.scenario}${files.claim ? ` ${files.claim}` : ''}`,
+          `Send one line:     ${command} prove ${files.scenario} --step <number> --key <account>=<VARIABLE>`,
+        ].join('\n')
       : 'Add --out <file.yaml> to keep every line as a scenario for check and prove.',
   );
   return `${lines.join('\n')}\n`;

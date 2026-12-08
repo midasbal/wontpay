@@ -6,6 +6,9 @@
  *
  * The deployed policy is not funded, so the node's sponsored path will not run it. The comparison is
  * with `willPay` called directly on it, as the sender, with the same context.
+ *
+ * The overlay side is NOT run here: it is replayed from test/fixtures/check-ref-*.json, recorded from
+ * the same endpoint. Everything about the deployment is asked live.
  */
 import { join } from 'node:path';
 import {
@@ -19,10 +22,12 @@ import {
   numberToHex,
   parseAbi,
 } from 'viem';
+import { readVault } from '../src/core/admission/state.ts';
 import {
   check,
   createRpc,
   directWillPay,
+  formatAmount,
   type PaymentContext,
   readCall,
 } from '../src/core/index.ts';
@@ -90,6 +95,9 @@ if (!rules.overlay) throw new Error('the recording holds no overlay');
 const code = (await live.result('eth_getCode', [deployed, 'latest'])) as Hex;
 const sameCode = code === rules.overlay.code;
 out(`Deployed ${deployed}`);
+out(
+  `Overlay side: replayed from test/fixtures/check-ref-*.json (block ${rules.report.block.number}). Deployed side: asked of ${live.host} now.`,
+);
 out();
 out(
   `Runtime code: ${sameCode ? 'identical' : 'DIFFERENT'} (${(code.length - 2) / 2} bytes deployed, ${(rules.overlay.code.length - 2) / 2} laid over).`,
@@ -198,9 +206,13 @@ const probe = readCall(
     numberToHex(rules.report.block.number),
   ]),
 );
+const then = await readVault(live, deployed, numberToHex(rules.report.block.number));
 out();
 out(
   `The node's sponsored path with the deployed contract as payer: ${probe.kind === 'rejected' ? `rejected, ${probe.reason}` : probe.kind}.`,
+);
+out(
+  `That answer is about the vault as it is now: the node ignores the block for it. At block ${rules.report.block.number} the vault held ${formatAmount(then.locked)} with ${formatAmount(then.pendingWithdrawal.amount)} being withdrawn.`,
 );
 out(`Disagreements: ${disagreements}.`);
 process.exitCode = sameCode && unequal.length === 0 && disagreements === 0 ? 0 : 1;

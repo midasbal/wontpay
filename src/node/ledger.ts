@@ -97,6 +97,34 @@ export function fileLedger(runDir: string): FileLedger {
   };
 }
 
+export interface OpenRun {
+  dir: string;
+  /** Steps without a result, of how many. */
+  open: number;
+  total: number;
+}
+
+/**
+ * Earlier runs of these accounts that sent a commitment and stopped before the last step: finishing
+ * one costs less than starting over. A run that ended in a mismatch is finished.
+ */
+export function openRuns(root: string, addresses: ReadonlySet<string>): OpenRun[] {
+  if (!existsSync(root)) return [];
+  return readdirSync(root).flatMap((name) => {
+    const dir = join(root, name);
+    const file = join(dir, 'ledger.json');
+    if (!existsSync(file)) return [];
+    const { commitment, steps, plan } = JSON.parse(readFileSync(file, 'utf8')) as LedgerState;
+    const open = steps.filter((step) => !step?.observed).length;
+    const ours = plan.steps.some((step) => addresses.has(step.sender));
+    const over =
+      commitment === null ||
+      commitment.send?.accepted === false ||
+      steps.some((step) => (step?.differences.length ?? 0) > 0);
+    return ours && open > 0 && !over ? [{ dir, open, total: plan.steps.length }] : [];
+  });
+}
+
 /**
  * Earlier runs that signed something whose fate is unknown, for any of these accounts. Starting
  * a new run next to one could spend the same quota twice.

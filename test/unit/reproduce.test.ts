@@ -132,11 +132,12 @@ test('stage 2 makes its keys, then stops on an unfunded account with the faucets
   const chain = constructedChain({});
   const first = await ran(argv, { ...io, rpc: chain.rpc });
   assert.equal(first.code, 5, first.out);
-  const address = /Address: (0x[0-9a-fA-F]{40})/.exec(first.out)?.[1] as string;
+  const address = /Fund YOUR account: (0x[0-9a-fA-F]{40})/.exec(first.out)?.[1] as string;
   assert.match(first.out, /holds 0 PHRS, and these proofs need/);
   for (const faucet of FAUCETS) assert.ok(first.out.includes(faucet));
-  assert.match(first.out, /is enough for all of it\. Nothing was sent/);
-  assert.match(first.out, /NEVER send anything to it/);
+  assert.match(first.out, /is a guard, not a guarantee\.\nNothing was sent\./);
+  assert.doesNotMatch(first.out, /is enough/);
+  assert.match(first.out, /DO NOT FUND 0x[0-9a-fA-F]{40}/);
   assert.equal(chain.sent.length, 0);
 
   // Run folders are named by the millisecond.
@@ -182,10 +183,10 @@ test('stage 2 proves, verifies its own pack and adds both to the table', async (
   assert.equal(chain.sent.length, 4);
   assert.match(
     got.out,
-    /\nprove [^\n]*proof\.yaml +PASS +a constructed proof \(4 transactions, you/,
+    /\nprove [^\n]*proof\.yaml +PASS +a constructed proof \(4 sent, 3 on chain, you/,
   );
   assert.match(got.out, /\nverify [^\n]*constructed +PASS /);
-  assert.ok(got.out.includes(USER) && got.out.includes('4 transactions are in the packs'));
+  assert.ok(got.out.includes(USER) && got.out.includes('4 transactions sent, 3 on chain'));
   // The folder it names holds the pack and the key, not an output file per item.
   const folder = /\nPacks: (\S+) /.exec(got.out)?.[1] as string;
   assert.deepEqual(readdirSync(folder).sort(), ['constructed', 'never-funded.env']);
@@ -203,6 +204,26 @@ test('stage 2 stops before sending when the allowance is too low', async (t) => 
   assert.match(got.out, /allowance of your account has .* left, and these proofs reserve/);
   assert.match(got.out, /renews daily at 00:00 UTC/);
   assert.equal(poor.sent.length, 0);
+});
+
+test('an endpoint that does not answer is not reported as a claim that failed', async (t) => {
+  const dir = temp(t);
+  const dead = ['--quick', '--rpc', 'http://127.0.0.1:9'];
+  const got = await ran(dead, { dir, sleep: async () => {} });
+  assert.equal(got.code, 4, got.out);
+  assert.match(got.out, /Cannot reach 127\.0\.0\.1:9/);
+  assert.match(got.out, /Nothing could be checked: 127\.0\.0\.1:9 did not answer/);
+  assert.doesNotMatch(got.out, /NOT everything|reproduce:send/);
+});
+
+test('help is given, and an unknown option leaves no folder behind', async (t) => {
+  const dir = temp(t);
+  const help = await ran(['--help'], { dir });
+  assert.equal(help.code, 0);
+  assert.match(help.out, /--rpc <url>[\s\S]*--only <name>/);
+  const wrong = await ran(['--send', '--only', 'nothing-like-it'], { dir });
+  assert.equal(wrong.code, 2, wrong.out);
+  assert.deepEqual(readdirSync(join(dir, 'reproduce')), []);
 });
 
 test('flags that only apply to sending are refused without it', async (t) => {

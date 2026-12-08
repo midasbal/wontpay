@@ -88,6 +88,8 @@ export interface Options {
   listsRefused?: boolean;
   /** An endpoint whose eth_getProof does not say whether an account exists. */
   noIsExist?: boolean;
+  /** The node's funding check of the sponsor fails with this errcode, whatever block is asked. */
+  nodeFunding?: 164 | 165 | 166;
 }
 
 export function constructedChain(
@@ -292,6 +294,10 @@ export function constructedChain(
     if (code) return code.startsWith('0x600060') ? reverted : ok(word(1n));
     const state = stateAt(params[1]);
     if (request.payer) {
+      if (options.nodeFunding && request.payer.toLowerCase() === SPONSOR) {
+        const message = `errcode: ${options.nodeFunding}, errmsg: CONSTRUCTED`;
+        return { error: { code: -32600, message } };
+      }
       const gas = BigInt(request.gas as Hex);
       // The maxFeePerGas form with no tip runs at price zero, like the real node.
       const price = request.gasPrice ? BASE_FEE : 0n;

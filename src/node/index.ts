@@ -2,6 +2,14 @@
 
 export { readText, writeNewFile } from './files.ts';
 export { createKeyFile, DEFAULT_KEY_NAME, envSigners, type KeyOptions } from './keys.ts';
-export { type FileLedger, fileLedger, newRunId, RUNS_DIR, unfinishedRuns } from './ledger.ts';
+export {
+  type FileLedger,
+  fileLedger,
+  newRunId,
+  type OpenRun,
+  openRuns,
+  RUNS_DIR,
+  unfinishedRuns,
+} from './ledger.ts';
 export { readPack, recordedTransactions, writePack } from './pack.ts';
 export { loadPolicy } from './policy.ts';

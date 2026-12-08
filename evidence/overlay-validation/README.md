@@ -10,6 +10,17 @@ comparison is between the node's sponsored verdict on the copy and `willPay` cal
 deployment, as the sender, at the same block. The two spent quota cases apply the same raw storage
 preset to the deployment as a call override; the unconfigured case reads the block of the deployment.
 
+## What is asked live, and what is replayed
+
+| Side | Where it comes from |
+|---|---|
+| Overlay: the code laid over the borrowed address, its storage, the node's sponsored verdicts, the quota left | **Replayed** from `test/fixtures/check-ref-*.json`, recorded from the public endpoint at block 34183171 on 2026-12-08 |
+| Deployment: its code, 43 storage slots, `willPay` and `preview` on each case, its vault | **Asked live** every time the script runs |
+
+So the script shows that the deployment still matches what the overlay answered. To run the overlay
+side live as well: `node dist/cli/main.js check scenarios/reference-policy/rules.yaml` and the other
+files there (they run at the latest block).
+
 Reproduce, read only (needs an endpoint that still serves those blocks):
 
 ```
@@ -19,6 +30,7 @@ node scripts/compare-deployed.ts 0x0a6BaEc9cadB840B58b7eC71A69Ca757Ce9e161c 3418
 ## Result
 
 Deployed 0x0a6BaEc9cadB840B58b7eC71A69Ca757Ce9e161c
+Overlay side: replayed from test/fixtures/check-ref-*.json (block 34183171). Deployed side: asked of atlantic.dplabs-internal.com now.
 
 Runtime code: identical (5228 bytes deployed, 5228 laid over).
 Storage: 43 of 43 slots equal (7 of them hold a value), at block 34183171.
@@ -42,9 +54,27 @@ Storage: 43 of 43 slots equal (7 of them hold a value), at block 34183171.
 | S12 the quota has renewed | success | approved | 3000000000000000 / 3000000000000000 | OK | yes |
 | S16 nothing is allowed yet | refused | refused | 0 / 0 | NO_QUOTA | yes |
 
-The node's sponsored path with the deployed contract as payer, at that block: rejected, `errcode: 166,
-errmsg: TX_SPONSOR_WITHDRAW_PENDING` (a withdrawal was pending, see below).
+The node's sponsored path with the deployed contract as payer: rejected, gas price above the sponsor vault maximum, or the payer has no funded vault.
+That answer is about the vault as it is now: the node ignores the block for it. At block 34183171 the vault held 0.001 PHRS with 0.001 PHRS being withdrawn.
 Disagreements: 0.
+
+### The node's funding checks ignore the block
+
+On the first run of this comparison, while the withdrawal was pending, the same call answered
+`errcode: 166 TX_SPONSOR_WITHDRAW_PENDING`. After the claim it answers `errcode: 165` for the same
+block. The node's three checks of a sponsor's vault (164 water level, 165 max gas price, 166 pending
+withdrawal) use the vault as it is when asked, whatever block the call names:
+
+| Asked 2026-12-08, after both withdrawals were claimed | The vault's own state at that block | Node's answer |
+|---|---|---|
+| `0x7843...ac43`, block 34150000, before it ever locked | nothing locked, max price 0 | 164, as for its vault now |
+| `0x7843...ac43`, block 34160100 | 0.065 locked, being withdrawn | 164, not 166 |
+| this deployment, block 34183171 | 0.001 locked, being withdrawn | 165, not 166 |
+
+(`0x7843...ac43` is an earlier test sponsor of ours, used by
+`test/scenarios/admission-withdrawal.yaml` in the repository.) The
+registry's own getters and storage do answer for the block asked, so `check --block` takes the vault
+from them and treats the node's funding answer as saying nothing about that block.
 
 ## The funds path on the deployment
 

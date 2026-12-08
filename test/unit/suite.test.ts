@@ -55,7 +55,7 @@ test('the bundled files parse', () => {
 
 test('problems name their line and column', () => {
   const cases: [string, string, RegExp][] = [
-    ['gas: 50000', 'gas: lots', /f\.yaml:12:10: step\.gas must be wei/],
+    ['gas: 50000', 'gas: lots', /f\.yaml:12:10: step\.gas must be a whole number/],
     ['gas: 50000', 'gas: 100', /f\.yaml:12:10: step\.gas must be at least 21000/],
     ['to: b', 'to: nobody', /f\.yaml:11:9: step\.to .* must be a 20-byte address/],
     ['from: a', 'from: z', /f\.yaml:10:11: step\.from must name an account/],

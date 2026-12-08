@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { type Address, numberToHex } from 'viem';
 import { type AccountState, readAccount } from '../src/core/admission/state.ts';
 import {
+  ATLANTIC,
   formatAmount,
   InputError,
   parseAmount,
@@ -21,11 +22,7 @@ import type { Context, Options, Proof, Row } from './reproduce.ts';
 
 export const COMMAND = 'node dist/cli/main.js';
 
-export const FAUCETS = [
-  'https://port.pharos.xyz/faucet/',
-  'https://faucets.chain.link/pharos-atlantic-testnet',
-  'https://zan.top/faucet/pharos',
-];
+export const FAUCETS: readonly string[] = ATLANTIC.faucets;
 
 /** In the order sent: the one that needs most of the day's allowance is last. */
 export const PROOFS: Proof[] = [
@@ -64,20 +61,22 @@ interface Planned {
   allowance: bigint;
 }
 
-/** What a pack shows was sent, and what the committing account paid for it. */
-export function sentBy(pack: string): { transactions: number; gas: bigint; paid: bigint } {
+/** What a pack shows was sent and included, and what the committing account paid for it. */
+export function sentBy(pack: string) {
   const read = (path: string) => JSON.parse(readFileSync(join(pack, path), 'utf8'));
   const commitment = read('commitment.json');
   let gas = BigInt(commitment.gasUsed);
   let paid = gas * BigInt(commitment.effectiveGasPrice);
   const steps = readdirSync(join(pack, 'steps'));
+  let included = 1;
   for (const file of steps) {
     const { observed } = read(`steps/${file}`);
+    if (observed.included) included += 1;
     if (observed.paidBy !== 'sender') continue;
     gas += BigInt(observed.receipt.gasUsed);
     paid += BigInt(observed.receipt.gasUsed) * BigInt(observed.receipt.effectiveGasPrice);
   }
-  return { transactions: steps.length + 1, gas, paid };
+  return { transactions: steps.length + 1, included, gas, paid };
 }
 
 function plan(proof: Proof, suite: Suite, baseFee: bigint): Planned {
@@ -166,11 +165,12 @@ export async function send(context: Context, values: Options): Promise<Row[]> {
   ] as const) {
     if (!wanted || existsSync(key.file)) continue;
     const address = createKeyFile(key.file, key.name, { notice });
-    say(`New testnet key written to ${key.file}, not printed. Address ${address}`);
-    if (key === empty) {
-      say('  It is new for this run. NEVER send anything to it: the proof needs an account that');
-      say('  does not exist.');
-    }
+    say(`New testnet key written to ${key.file}, not printed.`);
+    say(
+      key === empty
+        ? `  DO NOT FUND ${address}: one proof needs an account that does not exist.`
+        : `  YOUR account, the one to fund: ${address}`,
+    );
   }
   const files = [funded.file, ...(needsEmpty ? [empty.file] : [])];
   const signers = envSigners(
@@ -194,10 +194,13 @@ export async function send(context: Context, values: Options): Promise<Row[]> {
     say(
       `\nYour account holds ${formatAmount(me.balance)}, and these proofs need ${formatAmount(needed)}.`,
     );
-    say(`Address: ${user}`);
+    say(`Fund YOUR account: ${user}`);
     say('Send it testnet PHRS from one of these faucets, then run this again:');
     for (const faucet of FAUCETS) say(`  ${faucet}`);
-    say(`${formatAmount(needed)} is enough for all of it. Nothing was sent.`);
+    say('Our run of all three proofs cost one account 0.00024 PHRS; yours may cost more.');
+    say('Before asking, this command shows the most it could cost.');
+    say(`Its spend cap, ${formatAmount(cap)}, is a guard, not a guarantee.`);
+    say('Nothing was sent.');
     return [];
   }
   const view = planned[0]?.suite.quota ?? null;
@@ -249,11 +252,15 @@ export async function send(context: Context, values: Options): Promise<Row[]> {
   }
   say('\nRefused requests, direct calls and one commitment per proof are charged to your account.');
   say(
-    '"Likely" is what our recorded runs paid, at today\'s base fee. "At most" is every gas limit',
+    '"Likely" is what our recorded runs of these files paid, at today\'s base fee. Each proof then',
   );
+  say('shows the node\'s gas estimates, which run higher. "At most" is every gas limit charged in');
+  say('full, which we have not seen happen.');
   say(
-    `charged in full, which we have not seen happen. It stops before paying more than ${formatAmount(cap)}.`,
+    `Spend cap ${formatAmount(cap)}: before each transaction, what you have paid plus that step's`,
   );
+  say('estimate must stay within it. That is a guard, not a guarantee: the most you could pay is');
+  say('the "at most" column.');
   if (!values.yes) {
     io.out(`\nType yes to send up to ${transactions} transactions: `);
     if ((await io.ask?.())?.trim() !== 'yes') {
@@ -265,6 +272,7 @@ export async function send(context: Context, values: Options): Promise<Row[]> {
   const rows: Row[] = [];
   let paid = 0n;
   let sent = 0;
+  let included = 0;
   let stopped = false;
   for (const { proof, suite } of planned) {
     const item = `prove ${proof.file}`;
@@ -294,11 +302,12 @@ export async function send(context: Context, values: Options): Promise<Row[]> {
     const done = existsSync(join(pack, 'pack.json')) ? sentBy(pack) : null;
     paid += done?.paid ?? 0n;
     sent += done?.transactions ?? 0;
+    included += done?.included ?? 0;
     rows.push({
       item,
       result: RESULTS[code] ?? 'FAIL',
       shows: done
-        ? `${proof.proves} (${done.transactions} transactions, you paid ${formatAmount(done.paid)})`
+        ? `${proof.proves} (${done.transactions} sent, ${done.included} on chain, you paid ${formatAmount(done.paid)})`
         : proof.proves,
     });
     if (done) {
@@ -316,7 +325,9 @@ export async function send(context: Context, values: Options): Promise<Row[]> {
     }
     stopped = code !== 0;
   }
-  say(`\nYour account paid ${formatAmount(paid)}; ${sent} transactions are in the packs.`);
+  say(
+    `\nYour account paid ${formatAmount(paid)}. ${sent} transactions sent, ${included} on chain.`,
+  );
   if (sent > 0) say(`Packs: ${folder} (check one again: ${COMMAND} verify <folder>/<name>)`);
   return rows;
 }

@@ -42,6 +42,7 @@
     "lint": "biome ci . && tsc -p test/tsconfig.json",
     "demo:field-order": "node scripts/field-order.ts",
     "demo:identity": "node scripts/identity.ts",
+    "check:contracts": "node scripts/contract-check.ts",
     "reproduce": "tsc -b && node scripts/reproduce.ts",
     "reproduce:send": "tsc -b && node scripts/reproduce.ts --send",
     "format": "biome check --write ."

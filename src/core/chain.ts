@@ -7,4 +7,10 @@ export const ATLANTIC = {
   /** Standard deployment, used to read several quotas in one view. */
   multicall3: '0xcA11bde05977b3631167028862bE2a173976CA11',
   symbol: 'PHRS',
+  /** Where testnet PHRS can be had. The first is the official one. */
+  faucets: [
+    'https://port.pharos.xyz/faucet/',
+    'https://faucets.chain.link/pharos-atlantic-testnet',
+    'https://zan.top/faucet/pharos',
+  ],
 } as const;

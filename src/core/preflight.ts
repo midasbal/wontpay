@@ -188,7 +188,11 @@ export async function preflight(
         : []),
       ...judged.admission
         .filter((rule) => rule.status === 'unknown')
-        .map((rule) => `Not checked, ${rule.name}: ${rule.detail}.`),
+        .map((rule) =>
+          rule.detail.startsWith(rule.name)
+            ? `Not checked: ${rule.detail}.`
+            : `Not checked, ${rule.name}: ${rule.detail}.`,
+        ),
       ...judged.caveats,
     ],
     selfTest: report.selfTest,

@@ -33,7 +33,9 @@ function replayRow(label: string, line: ReplayLine, story: Explanation): string 
   const compared = line.method !== 'body-only' && line.outcome !== 'undetermined';
   const differs = compared && story.outcome !== 'undetermined' && line.outcome !== story.outcome;
   const note = differs ? '  <- not what happened' : '';
-  return `  ${label.padEnd(19)}${line.outcome.padEnd(14)}${line.detail}${note}`;
+  // Said where the answer is willPay's own and not the node's simulation of that fee form.
+  const name = line.method === 'direct-will-pay' ? 'willPay directly' : label;
+  return `  ${name.padEnd(19)}${line.outcome.padEnd(14)}${line.detail}${note}`;
 }
 
 function balanceLines(story: Explanation): string[] {
@@ -54,6 +56,7 @@ function replayLines(story: Explanation): string[] {
   if (!replay) return [`Replay omitted: ${story.replayOmitted}`];
   return [
     `Replay at block ${replay.atBlock} (a simulation, not the verdict)`,
+    '  The node is asked with the fee written both ways, and the call is run without a sponsor.',
     replayRow('maxFeePerGas form', replay.maxFee, story),
     replayRow('gasPrice form', replay.gasPrice, story),
     replayRow('call alone', replay.bodyOnly, story),

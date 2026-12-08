@@ -106,7 +106,8 @@ test('each admission rule fails on a real bad input', async () => {
     ['check-faucet', 3, ['sender account exists']],
     ['check-admission-fees', 0, ['fee floor']],
     ['check-admission-fees', 1, ['vault max gas price']],
-    ['check-admission-withdrawal', 0, ['no pending withdrawal', 'water level']],
+    // Its water level answer was recorded later and is about the vault then: not used.
+    ['check-admission-withdrawal', 0, ['no pending withdrawal']],
     ['check-admission-unfunded', 0, ['vault max gas price', 'locked balance']],
   ];
   for (const [name, step, rules] of expected) {

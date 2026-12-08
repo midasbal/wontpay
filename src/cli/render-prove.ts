@@ -1,8 +1,10 @@
 import {
   formatAmount,
+  type LedgerState,
   type PlanSummary,
   type ProveEvent,
   type ProveResult,
+  stepCost,
 } from '../core/index.ts';
 import { bold, signed } from './format.ts';
 
@@ -18,6 +20,15 @@ export function table(rows: string[][]): string[] {
   );
 }
 
+/** An account the proof needs to stay unknown to the chain must never be sent anything. */
+function neverFund(summary: PlanSummary, name: string): string {
+  const own = summary.plan.steps.filter((step) => step.from === name);
+  const absent = summary.report.accounts[name]?.exists === false;
+  return absent && own.length > 0 && own.every((step) => step.prediction.outcome === 'rejected')
+    ? '  DO NOT FUND: the proof needs an account that does not exist'
+    : '';
+}
+
 export function renderPlan(
   summary: PlanSummary,
   cap: bigint | undefined,
@@ -25,6 +36,7 @@ export function renderPlan(
   command = 'wontpay',
 ): string {
   const { plan, report } = summary;
+  const addresses = Object.entries(plan.accounts);
   const rows = plan.steps.map((step, i) => {
     const cost = summary.steps[i];
     const quota = step.prediction.quotaChange;
@@ -44,14 +56,16 @@ export function renderPlan(
     'step',
     'from',
     'predicted',
-    'sender likely pays',
+    'sender, estimated',
     'sender at most',
     'sponsor at most',
     'quota',
   ];
+  const check = `${command} check ${report.source} ${addresses.map(([n, a]) => `--account ${n}=${a}`).join(' ')}`;
   const marks = report.steps.some((s) => s.feeFormsDisagree)
     ? [
-        `Run \`${command} check\` for the details: the node answers some steps differently by fee form.`,
+        'The node answers some steps differently by fee form (gasPrice or maxFeePerGas). Details:',
+        `  ${check}`,
       ]
     : [];
   const direct = plan.steps.filter((s) => s.willPay).map((s) => s.index);
@@ -66,16 +80,62 @@ export function renderPlan(
   const lines = [
     bold(`${plan.name}: what would be sent`, color),
     `sponsor ${plan.sponsor}, chain ${plan.chainId}, predicted at block ${plan.predictedAtBlock}`,
-    ...Object.entries(plan.accounts).map(([name, address]) => `${name} ${address}`),
+    ...addresses.map(([name, address]) => `${name} ${address}${neverFund(summary, name)}`),
     '',
     ...table([header, ...rows]),
     '',
-    `First, a commitment: ${plan.committer} sends itself one plain transaction carrying the hash of this plan, about ${formatAmount(summary.commitment.expected)}.`,
-    `Transactions: ${plan.steps.length + 1}. Likely cost to the senders in all: ${formatAmount(summary.expected)}${cap === undefined ? '' : `, spend cap ${formatAmount(cap)}`}.`,
+    `First, a commitment: ${plan.committer} sends itself one plain transaction carrying the hash of this plan, estimated at ${formatAmount(summary.commitment.expected)}.`,
+    `Transactions: ${plan.steps.length + 1}. Estimated cost to the senders in all: ${formatAmount(summary.expected)}${cap === undefined ? '' : `, spend cap ${formatAmount(cap)}`}.`,
+    "Estimates come from the node's gas estimates, which have run above what was then charged.",
     `At most, if every fee limit were reached: ${Object.entries(summary.worst)
       .map(([name, amount]) => `${name} ${formatAmount(amount)}`)
       .join(', ')}, sponsor vault ${formatAmount(summary.sponsorWorst)}.`,
     ...marks,
+    '',
+  ];
+  return `${lines.join('\n')}\n`;
+}
+
+/** What a stored run still has to do, shown before asking to continue it. */
+export function renderResume(state: LedgerState, paid: bigint, runDir: string): string {
+  const { plan, steps, commitment, commitmentFees, refusedGas } = state;
+  let toSign = commitment ? 0 : 1;
+  let most = commitment?.included
+    ? 0n
+    : BigInt(commitmentFees.gas) * BigInt(commitmentFees.maxFeePerGas);
+  const rows = plan.steps.flatMap((step, i) => {
+    const entry = steps[i];
+    if (entry?.observed) return [];
+    const estimate = refusedGas[i];
+    const cost = stepCost(step, estimate ? BigInt(estimate) : null);
+    if (!entry) toSign += 1;
+    most += cost.senderWorst;
+    return [
+      [
+        `${step.index}`,
+        step.name,
+        step.from,
+        `${step.prediction.outcome}, ${step.prediction.payer}`,
+        entry ? 'signed, looked up' : 'to sign',
+        formatAmount(cost.expected),
+        formatAmount(cost.senderWorst),
+      ],
+    ];
+  });
+  const header = ['#', 'step', 'from', 'predicted', 'now', 'sender, estimated', 'sender at most'];
+  const committed = commitment?.included
+    ? `on chain in block ${commitment.included.blockNumber}`
+    : commitment
+      ? 'signed, to be looked up'
+      : 'to sign';
+  const lines = [
+    `Resume "${plan.name}", run ${runDir}: ${rows.length} of ${plan.steps.length} steps are open.`,
+    `sponsor ${plan.sponsor}; commitment ${committed}; paid by the senders so far ${formatAmount(paid)}.`,
+    '',
+    ...table([header, ...rows]),
+    '',
+    `To sign and send: ${toSign} transaction(s). At most ${formatAmount(most)} more from the senders.`,
+    'A signed transaction is never signed again.',
     '',
   ];
   return `${lines.join('\n')}\n`;
@@ -98,7 +158,7 @@ export function renderEvent(event: ProveEvent): string {
 export function renderResult(
   result: ProveResult,
   paid: bigint,
-  where: { pack: string | null; run: string },
+  where: { pack: string | null; resume: string },
   color: boolean,
   command = 'wontpay',
 ): string {
@@ -125,9 +185,7 @@ export function renderResult(
     );
   }
   if (stopped && stopped.kind !== 'mismatch') {
-    lines.push(
-      `Resume: ${command} prove --resume ${where.run} (and the same --key and --key-file)`,
-    );
+    lines.push(`Resume: ${where.resume}`);
   }
   return `${lines.join('\n')}\n`;
 }

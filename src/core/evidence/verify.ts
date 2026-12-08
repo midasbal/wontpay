@@ -218,7 +218,9 @@ function runEnd(files: PackFiles, plan: Plan, after: PlainSnapshot | null): bigi
     .filter((step) => files[stepFile(step.index)] !== undefined)
     .map((step) => parse<PackStep>(files, stepFile(step.index)).observed.blocks.after);
   if (after !== null) blocks.push(after.block.number);
-  return blocks.map(BigInt).reduce((last, block) => (block > last ? block : last), 0n);
+  let last = 0n;
+  for (const block of blocks.map(BigInt)) if (block > last) last = block;
+  return last;
 }
 
 interface Answers {

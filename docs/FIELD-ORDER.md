@@ -44,6 +44,10 @@ npm run build
 node dist/cli/main.js check scenarios/field-order/mutant.yaml     # exits 1: the policy fails
 ```
 
+`scenarios/probe/field-order.yaml` is one request to the same mutant, written as the sound policy
+should answer it, for [`probe`](PROBE.md). Checked, it fails as designed, and `npm run reproduce`
+counts that failure as a pass.
+
 ## Limits
 
 The node's answer here is a simulation of a policy that is not deployed (see

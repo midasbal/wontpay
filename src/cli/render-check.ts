@@ -110,6 +110,13 @@ function details(step: StepReport, index: number, shared: Set<string>, baseFee: 
   return lines;
 }
 
+/** The words the report cannot do without. */
+const WORDS = [
+  '  - vault: what the sponsor has locked in the SponsorRegistry to pay fees with.',
+  '  - fee forms: the same request put to the node with gasPrice, or with maxFeePerGas.',
+  '  - call alone: the same call without a sponsor.',
+];
+
 /** What is unknown in the same way for every step is said once. */
 function sharedUnknowns(steps: StepReport[]): Set<string> {
   const unknown = (step: StepReport) =>
@@ -158,9 +165,16 @@ export function renderCheck(report: CheckReport, color: boolean): string {
     'Applies to every step',
     ...[...report.caveats, ...shared].map((caveat) => `  - ${caveat}`),
     '',
+    ...(report.steps.some((step) => step.forms) ? ['Words used here', ...WORDS, ''] : []),
     `Endpoint ${report.selfTest.host} passed ${report.selfTest.checks.length} self-test checks.`,
   ];
   return `${lines.join('\n')}\n`;
+}
+
+/** The proxy slot holds a 32 byte word; what it names is an address. */
+function implementationOf(word: string): string {
+  if (!/^0x0{24}[0-9a-fA-F]{40}$/.test(word)) return word;
+  return /^0x0+$/.test(word) ? 'none: not an EIP-1967 proxy' : `0x${word.slice(-40)}`;
 }
 
 export function renderSnapshot(snapshot: Snapshot): string {
@@ -170,9 +184,9 @@ export function renderSnapshot(snapshot: Snapshot): string {
     snapshot.name,
     `${snapshot.source}: block ${block.number}, base fee ${gwei(block.baseFee)}`,
     `sponsor ${sponsor.address}`,
-    `  vault ${formatAmount(vault.locked)} locked, max gas price ${vault.maxGasPrice === null ? 'unknown' : gwei(vault.maxGasPrice)}, pending withdrawal ${formatAmount(vault.pendingWithdrawal.amount)}`,
+    `  vault (locked in the registry to pay fees) ${formatAmount(vault.locked)}, max gas price ${vault.maxGasPrice === null ? 'unknown' : gwei(vault.maxGasPrice)}, pending withdrawal ${formatAmount(vault.pendingWithdrawal.amount)}`,
     `  code hash ${sponsor.codeHash}`,
-    `  implementation ${sponsor.implementation}`,
+    `  implementation ${implementationOf(sponsor.implementation)}`,
   ];
   for (const [name, account] of Object.entries(snapshot.accounts)) {
     const quota =

@@ -1,8 +1,10 @@
 // `prove` and `verify` end to end against a CONSTRUCTED chain (test/helpers/chain.ts).
 import assert from 'node:assert/strict';
-import { cpSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { renderPlan } from '../../src/cli/render-prove.ts';
+import type { PlanSummary } from '../../src/core/index.ts';
 import { constructedChain } from '../helpers/chain.ts';
 import { FUNDED, KEYS, STRANGER, USER, workspace } from '../helpers/run.ts';
 
@@ -123,6 +125,7 @@ for (const where of ['lost-before', 'lost-after'] as const) {
       const fresh = await cli([...prove, '--yes'], chain.rpc);
       assert.equal(fresh.code, 5);
       assert.match(fresh.err, /fate is unknown/);
+      assert.ok(fresh.err.includes(`prove --resume ${runDir} --key-file `), fresh.err);
       const waiting = await cli(resume, chain.rpc);
       assert.equal(waiting.code, 3, waiting.out);
       assert.match(waiting.out, /--rebroadcast/);
@@ -237,4 +240,103 @@ test('bytes already in a published pack are not signed again, and nothing is pai
   assert.match(again.out, /step 3: it would sign exactly the bytes of 0x[0-9a-f]{64}/);
   assert.match(again.out, /published\/earlier\/steps\/03\.json\. Use a new key for stranger/);
   assert.equal(second.sent.length, 0, 'not even the commitment');
+});
+
+test('an account without funds is told so, with the faucets', async (t) => {
+  const { prove, runsDir, cli } = workspace(t);
+  const chain = constructedChain({});
+  const got = await cli(prove, chain.rpc, 'yes');
+  assert.equal(got.code, 5, got.out + got.err);
+  assert.match(got.err, /user \(0x[0-9a-fA-F]{40}\) holds 0 PHRS and does not exist on chain yet/);
+  assert.match(got.err, /Nothing was signed or sent\.\nSend it testnet PHRS/);
+  assert.match(got.err, /port\.pharos\.xyz\/faucet/);
+  assert.match(got.err, /A spend cap \(--max-spend\) is a guard, not a guarantee\./);
+  assert.doesNotMatch(got.err, /is enough/);
+  assert.equal(chain.sent.length, 0);
+  assert.throws(() => readdirSync(runsDir), /ENOENT/);
+});
+
+test('an unfinished run is mentioned before a new one, and resume shows what is left', async (t) => {
+  const { prove, runsDir, keys, cli } = workspace(t);
+  const chain = constructedChain(FUNDED);
+  // Stops after the commitment and step 1: the cap does not allow step 2.
+  const first = await cli([...prove, '--yes', '--max-spend', '800_000'], chain.rpc);
+  assert.equal(first.code, 5, first.out);
+  const runDir = runOf(runsDir);
+  const command = `wontpay prove --resume ${runDir} ${keys.slice(0, 2).join(' ')} --key user=USER_KEY --key stranger=STRANGER_KEY`;
+  assert.ok(first.out.includes(`Resume: ${command}\n`), first.out);
+
+  // A second constructed chain, so that the file passes its check again: the run folder is what counts.
+  const again = await cli(prove, constructedChain(FUNDED).rpc, 'no');
+  assert.match(again.out, /An earlier run is not finished \(2 of 3 steps open\)/);
+  assert.ok(again.out.includes(command), again.out);
+
+  const shown = await cli(['prove', '--resume', runDir, ...keys], chain.rpc, 'no');
+  assert.equal(shown.code, 5);
+  assert.match(shown.out, /2 of 3 steps are open/);
+  assert.match(shown.out, /over +user +refused, sender +to sign/);
+  assert.match(shown.out, /To sign and send: 2 transaction\(s\)\. At most [\d.]+ PHRS more/);
+  assert.equal(chain.sent.length, 2, 'looking sends nothing');
+});
+
+test('constructed Ctrl-C: the resume command is printed, and nothing before the yes', async (t) => {
+  const { prove, runsDir, cli } = workspace(t);
+  let interrupt: (() => string) | null = null;
+  const said: string[] = [];
+  const onInterrupt = (say: () => string) => {
+    interrupt = say;
+    return () => {};
+  };
+  let sends = 0;
+  const chain = constructedChain(FUNDED, {
+    onSend: () => {
+      if (++sends === 2) said.push((interrupt as unknown as () => string)());
+      return sends === 2 ? 'lost-after' : undefined;
+    },
+  });
+  const early = await cli(prove, chain.rpc, [], {
+    onInterrupt,
+    ask: async () => {
+      said.push((interrupt as unknown as () => string)());
+      return 'no';
+    },
+  });
+  assert.equal(early.code, 5);
+  assert.equal(said.pop(), '\nInterrupted. Nothing was signed or sent.\n');
+
+  await assert.rejects(cli([...prove, '--yes'], chain.rpc, '', { onInterrupt }), /constructed/);
+  assert.match(said[0] as string, /Interrupted\. To continue this run/);
+  assert.ok((said[0] as string).includes(`prove --resume ${runOf(runsDir)} --key-file `));
+});
+
+test('without .env, the key file reproduce:send made is read, and this is said', async (t) => {
+  const { dir, envFile, scenario, cli } = workspace(t);
+  const before = process.cwd();
+  process.chdir(dir);
+  t.after(() => process.chdir(before));
+  renameSync(envFile, join(dir, '.env.reproduce'));
+  const argv = ['prove', scenario, '--allow-charged'];
+  const keys = ['--key', 'user=USER_KEY', '--key', 'stranger=STRANGER_KEY'];
+  const got = await cli([...argv, ...keys], constructedChain(FUNDED).rpc, 'no');
+  assert.equal(got.code, 5, got.out + got.err);
+  assert.match(got.err, /No \.env here: reading \.env\.reproduce/);
+  assert.match(got.out, /sender at most/);
+});
+
+// Constructed summary: only what the closing hint is made of.
+test('the check command a plan points to names the file and the accounts, so it runs as printed', () => {
+  const summary = {
+    plan: { name: 'x', accounts: { user: USER }, steps: [], committer: 'user' },
+    report: { source: 'scenarios/x.yaml', steps: [{ feeFormsDisagree: true }], accounts: {} },
+    steps: [],
+    commitment: { expected: 0n },
+    expected: 0n,
+    worst: {},
+    sponsorWorst: 0n,
+  } as unknown as PlanSummary;
+  const shown = renderPlan(summary, undefined, false, 'node dist/cli/main.js');
+  assert.ok(
+    shown.includes(`\n  node dist/cli/main.js check scenarios/x.yaml --account user=${USER}\n`),
+    shown,
+  );
 });

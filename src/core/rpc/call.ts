@@ -1,11 +1,19 @@
 import type { Hex } from 'viem';
 import type { RpcResponse } from './transport.ts';
 
+/**
+ * The node judges these on the vault as it is now, whatever block the call names (observed
+ * 2026-12-08: past blocks whose own state would give another answer). At a past block they say
+ * nothing about that block.
+ */
+export type Funding = 'water-level' | 'max-gas-price' | 'withdrawal';
+
 /** What an `eth_call` answered. An unrecognised error is never read as a revert. */
 export type CallResult =
   | { kind: 'ok'; data: Hex }
   | { kind: 'revert' }
-  | { kind: 'rejected'; reason: string }
+  /** `funding`: one of the node's checks of the sponsor's vault, by what it checks. */
+  | { kind: 'rejected'; reason: string; funding?: Funding }
   | { kind: 'unknown'; message: string };
 
 export function readCall(response: RpcResponse): CallResult {
@@ -20,13 +28,16 @@ export function readCall(response: RpcResponse): CallResult {
     return {
       kind: 'rejected',
       reason: 'gas price above the sponsor vault maximum, or the payer has no funded vault',
+      funding: 'max-gas-price',
     };
   }
   if (code === -32600 && /errcode: 164\b/.test(message)) {
-    return { kind: 'rejected', reason: 'the sponsor vault is below the water level' };
+    const reason = 'the sponsor vault is below the water level';
+    return { kind: 'rejected', reason, funding: 'water-level' };
   }
   if (code === -32600 && /errcode: 166\b/.test(message)) {
-    return { kind: 'rejected', reason: 'the sponsor vault has a pending withdrawal' };
+    const reason = 'the sponsor vault has a pending withdrawal';
+    return { kind: 'rejected', reason, funding: 'withdrawal' };
   }
   if (code === -32029) return { kind: 'rejected', reason: 'the sender cannot cover the value' };
   return { kind: 'unknown', message: `${message} (code ${code})` };

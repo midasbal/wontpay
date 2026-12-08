@@ -61,7 +61,7 @@ export {
   type ProbeReport,
   probe,
 } from './probe/probe.ts';
-export type { StepCost } from './prove/plan.ts';
+export { type StepCost, stepCost } from './prove/plan.ts';
 export {
   type PlanSummary,
   type ProveOptions,

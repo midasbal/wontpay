@@ -4,6 +4,8 @@
 file, signs nothing and sends nothing. It is `check` on a scenario of one step, so the answer comes
 from the same simulation, admission rules, fee form comparison and direct `willPay` check.
 
+The package is not published yet: [use it from a clone](../README.md#use-it-from-your-own-code).
+
 **It never says a send is safe.** It reports a prediction at one block. Another transaction, a new
 quota period or a changed vault can alter the answer before yours is included, and a refused sender
 pays.
@@ -55,7 +57,8 @@ Options: `quota: { view, field?, to? }` as in a [scenario](SCENARIOS.md), `usesN
 | `selfTest` | the checks the endpoint passed first |
 
 An endpoint that fails the self-test, or cannot be read, gives an error, not an answer. A call costs
-about 17 requests.
+about 17 requests. With `block`, the node's funding answers are about the vault as it is now, and are
+treated as in [`check --block`](SCENARIOS.md#a-past-block).
 
 ## A send
 
@@ -66,7 +69,8 @@ work out from the chain who paid.
 ```
 npm ci
 npm run build
-node dist/cli/main.js key new                       # fund the address it prints
+node dist/cli/main.js key new                       # writes .env; skip if you have one
+# send the address it prints testnet PHRS: see docs/PROVE.md, "Funds"
 node examples/send-sponsored.ts --key-file .env
 node examples/send-sponsored.ts --key-file .env --gas 12000000    # over the allowance: not sent
 ```

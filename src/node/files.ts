@@ -11,7 +11,11 @@ export function readText(path: string): string {
   try {
     return readFileSync(path, 'utf8');
   } catch (error) {
-    throw new InputError(`Cannot read ${path} (${reason(error)}).`);
+    throw new InputError(
+      reason(error) === 'EISDIR'
+        ? `${path} is a folder. Name a scenario file in it.`
+        : `Cannot read ${path} (${reason(error)}).`,
+    );
   }
 }
 

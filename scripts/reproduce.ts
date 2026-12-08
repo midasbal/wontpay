@@ -4,14 +4,12 @@
  *   npm run reproduce          no key, no funds, nothing is sent
  *   npm run reproduce:send     your own testnet account sends the bundled proofs
  *
- *   node scripts/reproduce.ts --quick                  packs and demos only
- *   node scripts/reproduce.ts --send [--only <name>]... [--yes] [--max-spend "0.001 PHRS"]
- *       [--key-file <path>] [--key-name <VARIABLE>]
+ *   node scripts/reproduce.ts --help                   the options
  *
  * One process, so one request window covers everything and a passed endpoint test is not repeated.
- * Run it from the repository folder. The endpoint is WONTPAY_RPC_URL or the public one.
+ * Run it from the repository folder.
  */
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -19,6 +17,7 @@ import { parseArgs } from 'node:util';
 import { type Io, run } from '../src/cli/run.ts';
 import { ATLANTIC, createRpc, httpTransport, type Rpc, WontpayError } from '../src/core/index.ts';
 import { keepSelfTests } from '../src/core/rpc/self-test.ts';
+import { CHECKS, contractChecks } from './contract-check.ts';
 import { demonstrate as fieldOrder } from './field-order.ts';
 import { demonstrate as identity } from './identity.ts';
 import { COMMAND, send } from './reproduce-send.ts';
@@ -27,6 +26,7 @@ export interface ReproduceIo {
   out: (text: string) => void;
   env: Record<string, string | undefined>;
   ask?: () => Promise<string>;
+  onInterrupt?: Io['onInterrupt'];
   /** Tests: the endpoint, where output goes, the clock, and what stage 2 sends. */
   rpc?: Rpc;
   dir?: string;
@@ -80,7 +80,7 @@ const SHOWS: Record<string, string> = {
   'scenarios/reference-policy/spent-yesterday.yaml': "last period's use no longer counts",
   'scenarios/reference-policy/unconfigured.yaml': 'an unconfigured policy sponsors nothing',
   'scenarios/probe/identity.yaml': 'the identity flaw passes an ordinary request',
-  'scenarios/probe/field-order.yaml': 'FAILS, as it must: the mutant refuses it',
+  'scenarios/probe/field-order.yaml': 'the flawed policy refuses a request that should pass',
 };
 
 const walk = (dir: string): string[] =>
@@ -110,7 +110,7 @@ interface Item {
 
 function items(context: Context, quick: boolean): Item[] {
   const { rpc, cli } = context;
-  const demo = (item: string, shows: string, demonstrate: typeof identity): Item => ({
+  const demo = (item: string, shows: string, demonstrate: typeof contractChecks): Item => ({
     item,
     shows,
     want: 0,
@@ -142,7 +142,8 @@ function items(context: Context, quick: boolean): Item[] {
       want: MUST_FAIL.has(file) ? 1 : 0,
       run: (out) => cli(['check', file], out),
     }));
-  return quick ? [...packs, ...demos] : [...packs, ...demos, ...checks];
+  const contracts = demo(CHECKS, 'caller, owner only, rule removal, ERC-165', contractChecks);
+  return quick ? [...packs, ...demos] : [...packs, ...demos, ...checks, contracts];
 }
 
 const NOT_AS_CLAIMED: Record<number, string> = {
@@ -170,7 +171,8 @@ async function readOnly(context: Context, quick: boolean): Promise<Row[]> {
     const code = await attempt((text) => {
       output += text;
     });
-    const result = code === want ? 'PASS' : (NOT_AS_CLAIMED[code] ?? 'FAIL');
+    const passed = want === 1 ? 'PASS (fails as designed)' : 'PASS';
+    const result = code === want ? passed : (NOT_AS_CLAIMED[code] ?? 'FAIL');
     const log = join(folder, `${String(i + 1).padStart(2, '0')}.txt`);
     writeFileSync(log, `${item}\n\n${output}`);
     const spentTime = Math.round((Date.now() - began) / 1000);
@@ -190,18 +192,28 @@ export function table(rows: Row[]): string {
   return `${[line('item', 'result', 'what it shows'), ...rows.map((r) => line(r.item, r.result, r.shows))].join('\n')}\n`;
 }
 
-/** 0 everything as claimed, 1 something failed, 3 not established, 5 refused to send. */
+/** 0 as claimed, 1 something failed, 3 not established, 4 endpoint failed, 5 refused to send. */
 export function exitCode(rows: Row[]): number {
   const some = (start: string) => rows.some((row) => row.result.startsWith(start));
   if (some('FAIL')) return 1;
   if (some('REFUSED')) return 5;
+  if (some('RPC FAILURE')) return 4;
   return rows.every((row) => row.result.startsWith('PASS')) ? 0 : 3;
 }
 
+/** The last line of the read-only stage. An endpoint that failed says nothing about the claims. */
+function closing(rows: Row[], code: number, host: string): string {
+  if (code === 0) return 'Everything as claimed.';
+  if (code === 1) return 'NOT everything as claimed.';
+  if (code !== 4) return 'Not everything could be established: see the rows that are not PASS.';
+  return rows.some((row) => row.result.startsWith('PASS'))
+    ? `Not finished: ${host} failed, so the rest was not checked.`
+    : `Nothing could be checked: ${host} did not answer. This says nothing about the claims.`;
+}
+
 /** The shared endpoint: counted, paced by the library, and loud while it waits. */
-function sharedRpc(io: ReproduceIo) {
+function sharedRpc(io: ReproduceIo, url: string | undefined) {
   let requests = 0;
-  const url = io.env.WONTPAY_RPC_URL;
   const inner = io.rpc ?? null;
   const transport = inner ? null : httpTransport(url ?? ATLANTIC.rpcUrl);
   const wait = io.sleep ?? ((ms: number) => delay(ms));
@@ -235,10 +247,33 @@ function sharedRpc(io: ReproduceIo) {
   return { rpc, requests: () => requests };
 }
 
+const HELP = `Reproduce what this repository claims. Run it from the repository folder.
+
+  npm run reproduce [-- options]        read only: no key, no funds, nothing is sent
+  npm run reproduce:send [-- options]   your own testnet account sends the bundled proofs
+
+  --quick                 evidence packs and demos only
+  --rpc <url>             endpoint; or set WONTPAY_RPC_URL, which keeps a URL holding an API key
+                          out of your shell history. Default: the public Pharos Atlantic RPC
+  --help
+
+With reproduce:send
+  --only <name>           faucet-sponsor, faucet-direct-calls or faucet-quota-order; repeatable
+  --yes                   do not ask before sending
+  --max-spend <amount>    default "0.001 PHRS"
+  --key-file <path>       default .env.reproduce
+  --key-name <VARIABLE>   default WONTPAY_PRIVATE_KEY
+
+Exit codes: 0 all as claimed, 1 something did not hold, 2 usage, 3 not established, 4 the endpoint
+failed, 5 refused to send.
+`;
+
 function options(argv: string[]) {
   const { values } = parseArgs({
     args: argv,
     options: {
+      rpc: { type: 'string' },
+      help: { type: 'boolean' },
       send: { type: 'boolean' },
       quick: { type: 'boolean' },
       yes: { type: 'boolean' },
@@ -252,6 +287,9 @@ function options(argv: string[]) {
   const stray = values.send ? undefined : sendOnly.find((f) => values[f]);
   if (stray) throw new TypeError(`--${stray} only applies with --send.`);
   if (values.send && values.quick) throw new TypeError('--quick does not apply with --send.');
+  if (values.rpc !== undefined && !URL.canParse(values.rpc)) {
+    throw new TypeError('The RPC URL is not valid.');
+  }
   return values;
 }
 
@@ -262,14 +300,18 @@ export async function reproduce(argv: string[], io: ReproduceIo): Promise<number
   try {
     values = options(argv);
   } catch (error) {
-    io.out(`${(error as Error).message}\n`);
+    io.out(`${(error as Error).message.split('. To specify')[0]}\n\n${HELP}`);
     return 2;
+  }
+  if (values.help) {
+    io.out(HELP);
+    return 0;
   }
   const began = Date.now();
   const base = io.dir ?? '.wontpay';
   const folder = join(base, 'reproduce', new Date().toISOString().replace(/[:.]/g, '-'));
   mkdirSync(folder, { recursive: true });
-  const { rpc, requests } = sharedRpc(io);
+  const { rpc, requests } = sharedRpc(io, values.rpc ?? io.env.WONTPAY_RPC_URL);
   const cli: Context['cli'] = (args, out) => {
     const inner: Io = {
       out,
@@ -280,6 +322,7 @@ export async function reproduce(argv: string[], io: ReproduceIo): Promise<number
       command: COMMAND,
       runsDir: join(base, 'runs'),
       ...(io.sleep ? { sleep: io.sleep } : {}),
+      ...(io.onInterrupt ? { onInterrupt: io.onInterrupt } : {}),
     };
     return run(args, inner);
   };
@@ -294,6 +337,9 @@ export async function reproduce(argv: string[], io: ReproduceIo): Promise<number
     if (!(error instanceof WontpayError)) throw error;
     io.out(`${error.message}\n`);
     return error.kind === 'input' ? 2 : error.kind === 'refused' ? 5 : error.kind === 'rpc' ? 4 : 3;
+  } finally {
+    // A run that stopped before writing anything leaves no empty folder behind.
+    if (readdirSync(folder).length === 0) rmdirSync(folder);
   }
   if (rows.length > 0) io.out(`\n${table(rows)}`);
   const code = rows.length > 0 ? exitCode(rows) : 5;
@@ -304,7 +350,7 @@ export async function reproduce(argv: string[], io: ReproduceIo): Promise<number
   io.out(
     values.send
       ? '\n'
-      : ` Output of each item: ${folder}\n${code === 0 ? 'Everything as claimed.' : 'NOT everything as claimed.'}${values.quick ? ' Quick run: the scenario files were not checked.' : ''} To send the proofs with your own account: npm run reproduce:send\n`,
+      : ` Output of each item: ${folder}\n${closing(rows, code, rpc.host)}${code === 0 && values.quick ? ' Quick run: the scenario files were not checked.' : ''}${code === 0 ? ' To send the proofs with your own account: npm run reproduce:send' : ''}\n`,
   );
   return code;
 }
@@ -321,6 +367,14 @@ if (import.meta.main) {
     out: (text) => process.stdout.write(text),
     env: process.env,
     ask,
+    onInterrupt: (say) => {
+      const stop = () => {
+        process.stderr.write(say());
+        process.exit(130);
+      };
+      process.once('SIGINT', stop);
+      return () => void process.off('SIGINT', stop);
+    },
   });
   reader?.close();
 }

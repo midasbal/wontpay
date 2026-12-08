@@ -5,39 +5,164 @@ willPay? Find out before you do.
 See what the Pharos node would decide for your sponsor policy before you deploy or fund it. For
 funded sponsors, prove the verdicts on-chain.
 
-**Work in progress.** Needs Node 24.2 or later, on Linux, macOS or Windows. Windows is tested by
-CI only, and there wontpay [cannot check who can read a key file](docs/PROVE.md#keys).
+A sponsored transaction on Pharos names a sponsor contract, whose `willPay` decides who pays. When it
+says no, the transaction is still included and **the sender pays**. wontpay is a TypeScript library
+and command line tool that asks the node what would happen, and for a funded sponsor commits to the
+answer on chain, sends, and keeps evidence that anyone can check again without a key. It runs against
+Pharos Atlantic testnet (chain 688689).
 
-## Reproduce what we claim
+**Work in progress.** The package is not published yet: everything here is run from a clone.
+
+Contents: [Prerequisites](#prerequisites) · [Reproduce our claims](#reproduce-our-claims) ·
+[What is proven how](#what-is-proven-how) · [Limits](#limits) · [Commands](#commands) ·
+[Library](#use-it-from-your-own-code) · [Keys](#keys) · [Endpoints](#endpoints) ·
+[Development](#development)
+
+## Prerequisites
+
+**Node 24.2 or later**, with the `npm` that comes with it. Nothing else.
+
+| System | How it is covered |
+|---|---|
+| Linux | developed and run by hand; CI on Node 24.2.0, 24 and 26 |
+| macOS | CI only (Node 24), not tried by a person |
+| Windows | CI only (Node 24 and 26), not tried by a person. [Key file permissions cannot be checked there](docs/PROVE.md#keys) |
+
+On macOS and Windows, use the installer from [nodejs.org](https://nodejs.org/en/download). On Linux
+x64, this puts Node 24 in your home folder without root, and checks the download:
+
+```
+cd ~
+VERSION=v24.23.0
+curl -fsSLO https://nodejs.org/dist/$VERSION/node-$VERSION-linux-x64.tar.xz
+curl -fsSLO https://nodejs.org/dist/$VERSION/SHASUMS256.txt
+grep " node-$VERSION-linux-x64.tar.xz\$" SHASUMS256.txt | sha256sum -c -
+mkdir -p ~/node && tar -xJf node-$VERSION-linux-x64.tar.xz -C ~/node --strip-components=1
+export PATH="$HOME/node/bin:$PATH"
+node -v
+```
+
+**Node 26 on a minimal Linux:** its official binary needs `libatomic.so.1`, which the Ubuntu 24.04
+server we reviewed on did not have (`node -v` then says so). On Ubuntu or Debian, install it with
+`sudo apt-get install libatomic1`, or use Node 24, which does not need it.
+
+## Reproduce our claims
+
+In a clone of this repository:
 
 ```
 npm ci
 npm run reproduce
 ```
 
-No key, no funds, nothing is sent. It verifies every evidence pack against the chain, runs both
-demos, checks every bundled scenario, and ends with one table of what passed and what each item
-shows. The exit code is non-zero if anything did not hold.
-Our full run took 6 minutes and 571 requests, including one announced pause of about 2 minutes
-for the public endpoint's limit.
-`node scripts/reproduce.ts --quick` runs the packs and demos only, without a pause.
+**No key, no funds, nothing is sent.** It verifies every evidence pack against the chain, runs both
+demos, checks the bundled scenarios and the contract checks, and ends with one table of what passed
+and what each item shows. The exit code is non-zero if anything did not hold. One row reads
+`PASS (fails as designed)`: a deliberately flawed policy has to fail there.
 
-To send the proofs yourself, with a fresh testnet account of your own:
+A full run takes about 6 minutes and 600 requests, with one announced pause of about 2 minutes for the
+public endpoint's limit. For the evidence packs and demos only, without a pause:
+
+```
+npm run reproduce -- --quick
+```
+
+### Send the proofs yourself
 
 ```
 npm run reproduce:send
 ```
 
-It makes the keys, says where to get PHRS and how much, shows the cost and asks before sending, then
-verifies the evidence it produced. See [docs/PROVE.md](docs/PROVE.md#the-bundled-proofs-in-one-command).
+With a testnet account of your own. The first run makes the key, prints **your** address and the
+faucets, and stops. Fund it and run the command again: it shows the likely cost and the most it could
+cost, asks once for `yes`, sends 11 transactions, and verifies the evidence it made. It also makes a
+second key for an account that must **never** be funded; that address is printed with `DO NOT FUND`.
+
+| Faucet | |
+|---|---|
+| https://port.pharos.xyz/faucet/ | official |
+| https://faucets.chain.link/pharos-atlantic-testnet | |
+| https://zan.top/faucet/pharos | gave us 0.01 PHRS |
+
+One of our accounts paid 0.00024 PHRS for all three proofs, and the command shows the most it could
+cost before asking. Its spend cap, 0.001 PHRS by default, is a
+[guard, not a guarantee](docs/PROVE.md#the-spend-cap). One account can run all three proofs once a day
+(a public sponsor's daily allowance limits it). Details:
+[docs/PROVE.md](docs/PROVE.md#the-bundled-proofs-in-one-command).
+
+## What is proven how
+
+Three different kinds of statement, which wontpay keeps apart.
+
+### Chain facts
+
+Read from receipts, balances and quotas on Atlantic. `verify` derives them again from the chain,
+without a key, and fails if a pack says anything else. Each pack's plan was published on chain before
+its transactions were sent.
+
+| Fact | Evidence |
+|---|---|
+| An approved request is paid by the sponsor | [faucet-sponsor](evidence/rehearsal/faucet-sponsor/attribution.md), step 1 |
+| A refused request is included, and the sender pays | same pack, steps 2 and 3 |
+| A sender that never received anything is rejected, and nobody pays | same pack, step 4 |
+| Two equal requests, each fine alone: the second is refused | [faucet-quota-order](evidence/rehearsal/faucet-quota-order/attribution.md) |
+| Calling `willPay` yourself spends your allowance and sponsors nothing; claiming another account's request changes nothing | [faucet-direct-calls](evidence/rehearsal/faucet-direct-calls/attribution.md), and [watched](evidence/rehearsal/faucet-direct-calls-watch/attribution.md) |
+| Our reference policy deploys and is configured, and its funds can be locked and withdrawn | transactions listed in [overlay-validation](evidence/overlay-validation/README.md#the-funds-path-on-the-deployment) |
+
+The runs used a public sponsor and our own test accounts: [evidence/rehearsal](evidence/rehearsal/).
+
+### Node simulations
+
+What the Pharos node answers about a request, at a block, in a read-only call. Nothing is on chain.
+
+| What | Answered by |
+|---|---|
+| `check`, `probe`, `preflight` on a deployed sponsor | the node's sponsored simulation, and `willPay` asked directly where that cannot express the request |
+| The same on a policy that is **not deployed** | the node, with the policy's code and storage laid over a funded sponsor's address and vault (the *overlay*) |
+| The [field order](docs/FIELD-ORDER.md) and [identity](docs/IDENTITY.md) demos, and the [reference policy](contracts/README.md)'s scenarios | the overlay |
+| The [contract checks](contracts/README.md#run-the-contract-checks) | one `eth_call` that deploys and exercises the policy |
+
+**How far the overlay can be trusted** was checked once against a real deployment of the reference
+policy: runtime code identical, 43 of 43 storage slots equal, and 16 of 16 cases answered alike. The
+comparison is between the node's sponsored answer on the overlay and `willPay` called directly on the
+deployment, because the node would not run its sponsored path for a vault that small. The overlay
+side of that comparison is replayed from a recording; see
+[overlay-validation](evidence/overlay-validation/README.md#what-is-asked-live-and-what-is-replayed).
+An overlay differs from a deployment in ways no check removes: its address, its balance and its vault
+are the borrowed sponsor's or empty ([details](docs/SCENARIOS.md#how-it-works-and-what-the-answer-is-worth)).
+
+### Not covered
+
+- **No sponsored transaction has been paid by our own policy.** A vault must hold the chain's water
+  level, which is far beyond faucet amounts.
+- EOA payers (an ordinary account that signs as payer). wontpay is about contract sponsors.
+- Many requests in flight at once, or several senders racing for one quota. `prove` sends one at a
+  time.
+- Policies behind a proxy or with an initializer, and setups needing several callers, in the overlay.
+- Hardhat artifacts (read from the documented format, never tried).
+- Any chain other than Atlantic. wontpay refuses to send elsewhere.
+
+## Limits
+
+- **A refusal is charged to the sender.** Sending to find out costs money.
+- **A prediction is not a guarantee.** It holds for one block; state can change before inclusion.
+- **At a past block** the node still judges the sponsor's funds as they are now. `check --block` and
+  `explain` say so [instead of reporting it as history](docs/SCENARIOS.md#a-past-block).
 
 ## Commands
 
-In a clone, after `npm ci`, these four need no key and send nothing:
+In a clone, after `npm ci`. First:
 
 ```
 npm run build
-node dist/cli/main.js explain 0xdd2aea0a44432a63107145f0564b77591e64a7a71dd486b53ffee969a76055ea   # what happened, and who paid
+```
+
+These need no key and send nothing. The first explains step 2 of the
+[faucet-sponsor pack](evidence/rehearsal/faucet-sponsor/attribution.md), a request over the allowance:
+it was refused, and the sender paid 0.000031 PHRS.
+
+```
+node dist/cli/main.js explain 0xdd2aea0a44432a63107145f0564b77591e64a7a71dd486b53ffee969a76055ea
 node dist/cli/main.js check scenarios/faucet-sponsor.yaml       # would the node accept this?
 node dist/cli/main.js snapshot scenarios/faucet-sponsor.yaml    # starting state of accounts and sponsor
 node dist/cli/main.js verify evidence/rehearsal/faucet-sponsor  # re-derive a real run from the chain
@@ -49,43 +174,86 @@ node dist/cli/main.js verify evidence/rehearsal/faucet-sponsor  # re-derive a re
 node dist/cli/main.js check scenarios/reference-policy/rules.yaml
 npm run demo:field-order    # a bug a unit test passes and the node does not
 npm run demo:identity       # a flawed policy that lets a stranger spend a user's quota
+npm run check:contracts     # what a scenario file cannot say about the reference policy
 ```
 
-A scenario can also describe [a direct call to willPay](docs/SCENARIOS.md#a-direct-call-to-willpay),
-which spends quota without sponsoring anything
-([example](scenarios/faucet-direct-calls.yaml)).
+See [docs/SCENARIOS.md](docs/SCENARIOS.md#a-policy-that-is-not-deployed).
 
-**Find out what it reacts to.** Give one request it approves; `probe` changes one thing at a time,
-searches each limit, and writes every line as a scenario for `check` and `prove`:
+**Find out what a policy reacts to.** Give one request it approves; `probe` changes one thing at a
+time, searches each limit, and can write every line as a scenario for `check` and `prove`:
 
 ```
 node dist/cli/main.js probe scenarios/probe/identity.yaml     # a flaw, shown on one line
 node dist/cli/main.js probe scenarios/faucet-sponsor.yaml --step 1 --out limits.yaml
 ```
 
-See [docs/PROBE.md](docs/PROBE.md).
+`--out` writes new files and never overwrites. See [docs/PROBE.md](docs/PROBE.md). A scenario can also
+describe [a direct call to willPay](docs/SCENARIOS.md#a-direct-call-to-willpay), which spends quota
+without sponsoring anything ([example](scenarios/faucet-direct-calls.yaml)).
 
-See [docs/SCENARIOS.md](docs/SCENARIOS.md#a-policy-that-is-not-deployed),
-[docs/FIELD-ORDER.md](docs/FIELD-ORDER.md), [docs/IDENTITY.md](docs/IDENTITY.md) and the reference policy in
-[contracts](contracts/README.md).
-
-**From your own code.** `preflight` answers the same question for one request, and
-[examples/send-sponsored.ts](examples/send-sponsored.ts) sends only what the node predicts the
-sponsor will pay for. See [docs/PREFLIGHT.md](docs/PREFLIGHT.md).
-
-`prove` sends, with your own testnet key, after publishing on chain what it expects:
+**Send, and keep the evidence.** `prove` publishes on chain what it expects, then sends, with your own
+testnet key:
 
 ```
-node dist/cli/main.js key new          # then send the address it prints a little PHRS
+node dist/cli/main.js key new          # writes .env, prints only the address: fund it (faucets above)
 node dist/cli/main.js prove scenarios/faucet-direct-calls.yaml --key user=WONTPAY_PRIVATE_KEY
 ```
 
-Scenario files: [docs/SCENARIOS.md](docs/SCENARIOS.md). Sending and evidence:
-[docs/PROVE.md](docs/PROVE.md).
+It shows the plan and the cost and asks for `yes`. If you have already run `reproduce:send` and have
+no `.env`, skip `key new`: `prove` reads `.env.reproduce` and says so. Interrupted runs are resumed,
+never signed twice. See [docs/PROVE.md](docs/PROVE.md).
+
+`node dist/cli/main.js --help` lists every option. Exit codes: 0 all as expected, 1 an expectation or
+verification failed, 2 usage or input, 3 cannot judge, 4 the endpoint failed, 5 refused to send.
+
+## Use it from your own code
+
+The package is **not published to npm**. Build the clone, then install it into your project by path,
+here a folder beside the clone:
+
+```
+npm ci
+npm run build
+mkdir ../my-app
+cd ../my-app
+npm init -y
+npm install ../wontpay
+```
+
+Save this as `preflight.mjs` there and run `node preflight.mjs`:
+
+```js
+import { createRpc, preflight } from 'wontpay';
+
+const answer = await preflight(createRpc(), {
+  from: '0x000000000000000000000000000000000000dEaD',
+  to: '0x000000000000000000000000000000000000dEaD',
+  payer: '0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356', // the sponsor: FaucetSponsor
+  gas: 100_000n,
+});
+console.log(answer.outcome, answer.payer, answer.detail);
+```
+
+`wontpay` is the library, with no Node imports; `wontpay/node` adds keys, files and the compiler.
+`preflight` answers for one request: [docs/PREFLIGHT.md](docs/PREFLIGHT.md).
+[examples/send-sponsored.ts](examples/send-sponsored.ts) sends only what the node predicts the
+sponsor will pay for.
+
+## Keys
+
+- Only `prove`, `reproduce:send` and the example read a key. Reading and checking need none.
+- A key lives in an env file and is named by variable (`--key user=VARIABLE`). It is never given on a
+  command line, and never printed.
+- **Testnet keys only.** Never put a key that holds real value in these files.
+- On Linux and macOS a key file others can read is refused (`chmod 600`). On Windows this cannot be
+  checked, and wontpay says so.
+- `.env`, `.env.*` and `.wontpay/` are ignored by git. `.wontpay/` holds signed transactions, which
+  anyone who has them could broadcast.
+- An account marked `DO NOT FUND` must stay unknown to the chain.
 
 ## Endpoints
 
-Tested on Pharos Atlantic, 2026-12-08:
+The default is the public endpoint, with nothing to set up. Tested on Pharos Atlantic, 2026-12-08:
 
 | What wontpay needs | `atlantic.dplabs-internal.com` (default) | Alchemy (`pharos-atlantic.g.alchemy.com`) |
 |---|---|---|
@@ -98,18 +266,16 @@ Tested on Pharos Atlantic, 2026-12-08:
 | `explain`, `check`, `snapshot`, `verify` | works | works |
 | `prove` (sending) | works | not tried |
 
-**Reviewing this?** Use the default: nothing to set up. It allows 500 requests per 5 minutes, and
-one `check` or `verify` of a bundled file takes some tens. `npm run reproduce` keeps all it does
+**Rate limits.** The public endpoint allows 500 requests per 5 minutes, and also limits how fast they
+come. One `check` or `verify` of a bundled file takes some tens. `npm run reproduce` keeps all it does
 inside one window. **Separate commands each pace only themselves**, so many run back to back can pass
-the limit together. If the endpoint then says there were too many requests, wontpay says so, waits,
-and gives up after about six minutes. A send is never repeated.
+the limit together. wontpay then shows what the endpoint said, waits, and gives up after about six
+minutes. A send is never repeated.
 
-To use another endpoint, set `WONTPAY_RPC_URL`. Prefer that to `--rpc` for a URL with an API key in it,
-which would end up in your shell history. Reports and evidence packs record the host only.
-
-Other endpoints have not been tried. `check` and `prove` test one first and stop, naming what is
-missing, rather than answer; `verify` gives no verdict if old state or a recorded fact cannot be
-read.
+To use another endpoint, set `WONTPAY_RPC_URL`. Prefer that to `--rpc` for a URL with an API key in
+it, which would end up in your shell history. Reports and evidence packs record the host only. Other
+endpoints have not been tried: `check` and `prove` test one first and stop, naming what is missing,
+rather than answer; `verify` gives no verdict if old state or a recorded fact cannot be read.
 
 ## Development
 
@@ -117,8 +283,8 @@ read.
 npm ci
 npm run build
 npm run lint
-npm test                                               # offline: tests replay recorded chain data
-npm run test:live                                      # read only, asks the public endpoint
+npm test                    # offline: tests replay recorded chain data
+npm run test:live           # read only, asks the public endpoint
 ```
 
-Licence: Apache-2.0.
+Layout and design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Licence: Apache-2.0.

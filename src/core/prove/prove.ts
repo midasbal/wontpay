@@ -10,6 +10,7 @@ import { InputError, RefusedError } from '../errors.ts';
 import { type PackFiles, packFiles } from '../evidence/pack.ts';
 import { commitmentHash, toPlain } from '../evidence/plain.ts';
 import type { PackStep, PlainSnapshot, Plan } from '../evidence/types.ts';
+import { formatAmount } from '../explain.ts';
 import { attempt } from '../outcome/attribute.ts';
 import { memoRpc } from '../rpc/memo.ts';
 import { quantity } from '../rpc/parse.ts';
@@ -76,7 +77,36 @@ function requireSigners(suite: Suite, options: ProveOptions): void {
   }
 }
 
+const GET_FUNDS = [
+  `Send it testnet ${ATLANTIC.symbol} from one of these, then run this again:`,
+  ...ATLANTIC.faucets.map((faucet) => `  ${faucet}`),
+  `Our three bundled proofs cost one account 0.00024 ${ATLANTIC.symbol}; yours may cost more.`,
+  'Before asking, prove shows the most it could cost.',
+  'A spend cap (--max-spend) is a guard, not a guarantee.',
+].join('\n');
+
+function holds(name: string, report: CheckReport): string {
+  const account = report.accounts[name];
+  const never = account?.exists === false ? ' and does not exist on chain yet' : '';
+  return `${name} (${account?.address}) holds ${formatAmount(account?.balance ?? 0n)}${never}`;
+}
+
+/** An account that should send something and cannot pay for it: the likeliest first mistake. */
+function requireFunds(report: CheckReport): void {
+  const money = new Set(['sender account exists', 'sender covers the fee']);
+  const broke = report.steps.find(
+    (s) =>
+      s.expect.outcome !== 'rejected' &&
+      s.admission.some((c) => c.status === 'fail' && money.has(c.name)),
+  );
+  if (!broke) return;
+  throw new RefusedError(
+    `${holds(broke.from.name, report)}, too little to send "${broke.name}". Nothing was signed or sent.\n${GET_FUNDS}`,
+  );
+}
+
 function requireSendable(report: CheckReport, options: ProveOptions): void {
+  requireFunds(report);
   const wrong = report.steps.filter(
     (s) => s.result !== 'pass' || s.expect.outcome === 'undetermined',
   );
@@ -84,7 +114,7 @@ function requireSendable(report: CheckReport, options: ProveOptions): void {
     const list = wrong.map(
       (s) => `"${s.name}": ${s.mismatches.join('; ') || 'no definite expectation'}`,
     );
-    throw new RefusedError(`check does not pass, so nothing is sent. ${list.join(' | ')}`);
+    throw new RefusedError(`check does not pass, so nothing is sent.\n  ${list.join('\n  ')}`);
   }
   const charged = report.steps.filter((s) => s.outcome === 'refused');
   if (charged.length > 0 && options.allowCharged !== true) {
@@ -115,8 +145,9 @@ function chooseCommitter(suite: Suite, report: CheckReport, options: ProveOption
   };
   const name = options.committer ?? suite.steps.map((s) => s.from).find(able);
   if (name === undefined || !able(name)) {
+    const keyed = Object.keys(options.signers).map((n) => holds(n, report));
     throw new RefusedError(
-      'No account can send the commitment: it needs a key, an activated account without code, and some PHRS. Name one with --committer.',
+      `No account can send the commitment: it needs a key, an activated account without code, and some ${ATLANTIC.symbol}. ${keyed.join('; ')}.\nName one with --committer, or fund one.\n${GET_FUNDS}`,
     );
   }
   return report.accounts[name]?.address as Address;

@@ -67,9 +67,13 @@ export async function replay(rpc: Rpc, input: ReplayInput): Promise<Replay> {
   const body = await callBody(rpc, request, at);
   const maxFee = await callMaxFee(rpc, request, tx, at);
   const gasPrice = await callGasPrice(rpc, request, effectiveGasPrice, at);
-  // Only when both revert is the sponsor's own answer needed to tell the two apart.
+  // The transaction was included, so the funding checks passed then. One that fails here is about
+  // the vault as it is now, and willPay has to be asked for itself.
+  const aboutNow = (r: CallResult) => r.kind === 'rejected' && r.funding !== undefined;
+  const stale = [gasPrice, maxFee].find(aboutNow);
+  // Otherwise the sponsor's own answer is needed only when both revert, to tell the two apart.
   const direct =
-    gasPrice.kind === 'revert' && body.kind === 'revert'
+    stale !== undefined || (gasPrice.kind === 'revert' && body.kind === 'revert')
       ? await directWillPay(
           rpc,
           {
@@ -83,7 +87,16 @@ export async function replay(rpc: Rpc, input: ReplayInput): Promise<Replay> {
       : null;
 
   const line = (method: ReplayLine['method'], got: CallResult, asked: typeof direct) => {
-    const judged = judge({ sponsored: got, body, direct: asked, directDecides: false });
+    if (aboutNow(got) && asked === null) {
+      const detail = "not simulated: the node judges the sponsor's funds as they are now";
+      return { method, outcome: 'undetermined' as const, detail };
+    }
+    const judged = judge({
+      sponsored: aboutNow(got) ? { kind: 'unknown', message: 'not simulated' } : got,
+      body,
+      direct: asked,
+      directDecides: aboutNow(got),
+    });
     return {
       method: judged.by === 'direct' ? ('direct-will-pay' as const) : method,
       outcome: judged.outcome,
@@ -94,6 +107,11 @@ export async function replay(rpc: Rpc, input: ReplayInput): Promise<Replay> {
   const caveats = [
     `Replay is a simulation: willPay sees nonce 0 and the number and time of block ${atBlock}.`,
   ];
+  if (stale?.kind === 'rejected') {
+    caveats.push(
+      `The node would not replay the sponsored request: "${stale.reason}". It judges funds on the vault as it is now, not at block ${atBlock}; the transaction was included, so they passed then.`,
+    );
+  }
   if (index > 0) {
     caveats.push(
       `Replay is inexact: ${index} transaction(s) ran earlier in the block and are not applied.`,

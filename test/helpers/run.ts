@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { privateKeyToAccount } from 'viem/accounts';
-import { run } from '../../src/cli/run.ts';
+import { type Io, run } from '../../src/cli/run.ts';
 import type { Rpc } from '../../src/core/index.ts';
 import { SPONSOR } from './chain.ts';
 
@@ -43,7 +43,12 @@ export function workspace(t: TestContext) {
 
   /** Packs counted as published, none unless a test puts one there. */
   const evidenceDir = join(dir, 'published');
-  async function cli(argv: string[], rpc?: Rpc, answer: string | string[] = '') {
+  async function cli(
+    argv: string[],
+    rpc?: Rpc,
+    answer: string | string[] = '',
+    more: Partial<Io> = {},
+  ) {
     let out = '';
     let err = '';
     const code = await run(argv, {
@@ -60,6 +65,7 @@ export function workspace(t: TestContext) {
       evidenceDir,
       sleep: async () => {},
       ...(rpc ? { rpc } : {}),
+      ...more,
     });
     return { code, out, err };
   }

@@ -39,8 +39,13 @@ export interface AdmissionInput {
   waterLevel: WaterLevel | null;
   /** The node's sponsored simulation answered "below the water level". */
   nodeSaysBelowWaterLevel: boolean;
+  /** Set when a past block is judged: then the node's answer is about another vault state. */
+  pastBlock?: bigint;
 }
 
+/** What the water level is, said wherever it is reported. */
+const LEVEL =
+  'the least a vault must hold: M, transactions per block, x G, gas per transaction, x its max gas price';
 const gwei = (wei: bigint) => `${formatUnits(wei, 9)} gwei`;
 const coins = (wei: bigint) => `${formatUnits(wei, 18)} ${ATLANTIC.symbol}`;
 
@@ -114,13 +119,19 @@ export function admissionChecks(input: AdmissionInput): AdmissionCheck[] {
   if (waterLevel && price !== null) {
     const level = waterLevel.maxTxPerBlock * waterLevel.maxTxGas * price;
     add('water level', vault.locked >= level, `needs ${coins(level)} with the supplied M and G`);
+  } else if (input.pastBlock !== undefined) {
+    add(
+      'water level',
+      null,
+      `water level (${LEVEL}) unknown at block ${input.pastBlock} without M and G: the node answers it only for the vault as it is now`,
+    );
   } else if (input.nodeSaysBelowWaterLevel) {
     add('water level', false, "the node's simulation says the vault is below the water level");
   } else {
     add(
       'water level',
       null,
-      "water level unknown without M and G; the node's simulation raised no water level error",
+      `water level (${LEVEL}) not computed without M and G; the node's simulation raised no water level error`,
     );
   }
   return checks;

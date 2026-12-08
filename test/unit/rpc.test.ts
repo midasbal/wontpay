@@ -86,7 +86,7 @@ test('too many requests: it waits, says so, and carries on', async () => {
   assert.equal(calls(), 3);
   assert.match(
     said[0] as string,
-    /"rate limit exceeded" \(the public endpoint allows 500 requests per 5 minutes\): waiting 2 s, 2 s of at most 360 s/,
+    /says too many requests: "rate limit exceeded" \(the public endpoint limits requests per second, and to 500 per 5 minutes\)\. Waiting 2 s \(2 s so far; gives up after 360 s\)/,
   );
 });
 
@@ -175,6 +175,50 @@ test('HTTP 429 from a constructed endpoint on this machine: Retry-After is honou
   const rpc = createRpc({ url, sleep: async (ms) => void waits.push(ms) });
   assert.equal(await rpc.result('eth_chainId', []), '0x1');
   assert.deepEqual(waits, [90_000, 5000]);
+});
+
+test('a constructed HTTP 429: the body is read, and its words decide the wording', async (t) => {
+  const bodies = [
+    // As the public gateway worded it, inside a JSON-RPC error.
+    '{"jsonrpc":"2.0","id":1,"error":{"code":-32011,"message":"cu limit exceeded; Request too fast per second."}}',
+    'daily quota reached for key abcdefghijklmnop',
+  ];
+  let calls = 0;
+  const server = createServer((request, response) => {
+    request.resume();
+    const body = bodies[calls];
+    calls += 1;
+    if (body === undefined) response.end('{"jsonrpc":"2.0","id":1,"result":"0x1"}');
+    else response.writeHead(429).end(body);
+  });
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  t.after(() => server.close());
+  const { port } = server.address() as { port: number };
+  const said: string[] = [];
+  const rpc = createRpc({
+    url: `http://127.0.0.1:${port}/v2/abcdefghijklmnop`,
+    sleep: async () => {},
+    onWait: (_ms, why) => said.push(why),
+  });
+  assert.equal(await rpc.result('eth_chainId', []), '0x1');
+  assert.match(
+    said[0] as string,
+    /a limit per second\): "cu limit exceeded; Request too fast per second\."\./,
+  );
+  assert.doesNotMatch(said[0] as string, /5 minutes/);
+  // Another endpoint's words are shown as they are, without the key its URL holds.
+  assert.match(said[1] as string, /says too many requests: "daily quota reached for key \.\.\."/);
+});
+
+test('an endpoint that cannot be reached is named with a reason, never the URL', async () => {
+  const rpc = createRpc({ url: 'http://127.0.0.1:9/v2/abcdefghijklmnop', retries: 0 });
+  await assert.rejects(rpc.result('eth_chainId', []), (error: Error) => {
+    assert.equal(
+      error.message,
+      'Cannot reach 127.0.0.1:9: Node refuses to connect to that port (asking eth_chainId).',
+    );
+    return true;
+  });
 });
 
 test('a missing method is a capability error', async () => {

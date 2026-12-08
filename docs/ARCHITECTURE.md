@@ -251,8 +251,10 @@ processes do not know of each other, so the endpoint's own answer is handled too
 2, 5, 15, 30, 60, then 120 s at a time, honouring a longer `Retry-After`, and give up once the next
 wait would pass 360 s without one request getting through. `onWait` is told before each wait. Requests
 limited together share one wait. A send is not repeated, and its fate is reported as unknown. The
-public gateway was **observed** once to answer code -32011, "cu limit exceeded; Request too fast per
-second". What it answers over the five minute limit has **not** been observed.
+public gateway was **observed** to answer code -32011, "cu limit exceeded; Request too fast per
+second". What it answers over the five minute limit has **not** been observed. The endpoint's own
+words are shown, read from the body of the 429 too, and decide the wording: a limit per second is not
+reported as the five minute one.
 
 | Response | Meaning | Handling |
 |---|---|---|
@@ -268,6 +270,10 @@ second". What it answers over the five minute limit has **not** been observed.
 
 An unknown error is never reported as a refusal. `eth_sendRawTransaction` is never retried
 automatically.
+
+Errcodes 164, 165 and 166 are **about the vault as it is now**, whatever block the call names
+(observed). At a past block they are not that block's answer: see
+[SCENARIOS.md](SCENARIOS.md#a-past-block).
 
 **Self-test, before any simulated verdict:** check the chain ID; then with `payer` set, overlay "always
 false" code on the payer and require a revert, and "always true" and require success, in both fee

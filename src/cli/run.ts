@@ -32,6 +32,7 @@ import {
   fileLedger,
   loadPolicy,
   newRunId,
+  openRuns,
   RUNS_DIR,
   readPack,
   readText,
@@ -43,8 +44,10 @@ import {
 import { renderExplanation } from './render.ts';
 import { renderCheck, renderSnapshot } from './render-check.ts';
 import { renderProbe, type Written } from './render-probe.ts';
-import { renderEvent, renderPlan, renderResult } from './render-prove.ts';
+import { renderEvent, renderPlan, renderResult, renderResume } from './render-prove.ts';
 import { renderVerify, verdictOf } from './render-verify.ts';
+
+const REPRODUCE_KEYS = '.env.reproduce';
 
 export const EXIT = {
   ok: 0,
@@ -92,11 +95,13 @@ probe
 
 prove
   --key <name=VARIABLE>   which env variable holds the key of a scenario account; repeatable
-  --key-file <path>       where those variables are; repeatable; default .env
+  --key-file <path>       where those variables are; repeatable; default .env, or .env.reproduce
+                          (the key npm run reproduce:send made) if there is no .env
   --allow-charged         send steps expected to be refused, whose sender pays
   --allow-moves           send steps expected to move a watched account's quota
   --step <n>              send only this step of the file; repeatable
-  --max-spend <amount>    stop before the senders could pay more than this, e.g. "0.001 PHRS"
+  --max-spend <amount>    stop if what was paid plus the next estimate would pass this, such
+                          as "0.001 PHRS"; a guard, not a guarantee
   --committer <name>      account that sends the commitment; default: the first able sender
   --pack <dir>            where to put the evidence pack; default inside the run folder
   --yes                   do not ask before sending
@@ -129,6 +134,10 @@ export interface Io {
   /** How this CLI was started, for the commands it prints; default `wontpay`. */
   command?: string;
   sleep?: (ms: number) => Promise<void>;
+  /** Registers what to say if the user interrupts. Returns how to take it back. */
+  onInterrupt?: (say: () => string) => () => void;
+  /** Tests: which files exist, for the default key file. */
+  exists?: (path: string) => boolean;
 }
 
 const toJson = (value: unknown): string =>
@@ -169,7 +178,9 @@ function parse(argv: string[]) {
       },
     });
   } catch (error) {
-    throw new InputError(error instanceof Error ? error.message : 'invalid arguments');
+    const message = error instanceof Error ? error.message : 'invalid arguments';
+    // Node goes on with advice about passing a value that starts with a dash.
+    throw new InputError(`${message.split('. To specify')[0]?.replace(/\.$/, '')}. See --help.`);
   }
 }
 
@@ -231,6 +242,14 @@ function loadSuites(
 ): Suite[] {
   if (files.length === 0) throw new InputError('Name at least one scenario file.');
   const flags = pairs(values.account, '--account must look like name=0x...');
+  for (const [name, address] of flags) {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(address)) {
+      // The value is not repeated: someone may have pasted a key.
+      throw new InputError(
+        `--account ${name}= is not a 20-byte address (only addresses are accepted, never keys).`,
+      );
+    }
+  }
   const declared = new Set<string>();
   const accounts = (name: string) => {
     declared.add(name);
@@ -371,12 +390,47 @@ async function runSnapshot(files: string[], values: Values, io: Io): Promise<num
   return EXIT.ok;
 }
 
+/** `.env`, or the file `npm run reproduce:send` made when that is the only one there. */
+function keyFiles(values: Values, io: Io): string[] {
+  const exists = io.exists ?? existsSync;
+  return (
+    values['key-file'] ?? [!exists('.env') && exists(REPRODUCE_KEYS) ? REPRODUCE_KEYS : '.env']
+  );
+}
+
 function signersFrom(values: Values, io: Io): Record<string, Signer> {
   const mapping = pairs(values.key, '--key must look like name=VARIABLE.');
   if (mapping.size === 0) return {};
-  return envSigners(values['key-file'] ?? ['.env'], Object.fromEntries(mapping), {
-    notice: (line) => io.err(`${line}\n`),
-  });
+  const files = keyFiles(values, io);
+  if (!values['key-file'] && files[0] === REPRODUCE_KEYS) {
+    io.err(`No .env here: reading ${REPRODUCE_KEYS}, the key file npm run reproduce:send made.\n`);
+  }
+  try {
+    return envSigners(files, Object.fromEntries(mapping), {
+      notice: (line) => io.err(`${line}\n`),
+    });
+  } catch (error) {
+    const other = !values['key-file'] && files[0] === '.env';
+    if (!(error instanceof InputError) || !other || !(io.exists ?? existsSync)(REPRODUCE_KEYS)) {
+      throw error;
+    }
+    throw new InputError(
+      `${error.message} For the key npm run reproduce:send made, add --key-file ${REPRODUCE_KEYS}.`,
+    );
+  }
+}
+
+/** The command that continues a run. It names variables and files, never a key or an endpoint URL. */
+function resumeCommand(runDir: string, values: Values, io: Io): string {
+  const mapping = [...pairs(values.key, '--key must look like name=VARIABLE.')];
+  return [
+    io.command ?? 'wontpay',
+    'prove --resume',
+    runDir,
+    ...(mapping.length === 0 ? [] : keyFiles(values, io).map((file) => `--key-file ${file}`)),
+    ...mapping.map(([name, variable]) => `--key ${name}=${variable}`),
+    ...(values.rpc === undefined ? [] : ['--rpc <the same endpoint>']),
+  ].join(' ');
 }
 
 async function confirm(question: string, values: Values, io: Io): Promise<boolean> {
@@ -431,6 +485,13 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
     signers: Record<string, Signer>,
   ) => {
     const ledger = fileLedger(runDir);
+    const forget = io.onInterrupt?.(() => {
+      ledger.close();
+      // Nothing is written until the run is confirmed.
+      return existsSync(join(runDir, 'ledger.json'))
+        ? `\nInterrupted. To continue this run, without signing anything twice:\n  ${resumeCommand(runDir, values, io)}\n`
+        : '\nInterrupted. Nothing was signed or sent.\n';
+    });
     try {
       const result = await start({
         signers,
@@ -452,7 +513,10 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
         report: (event) => say(renderEvent(event)),
       });
       if (result.files) writePack(pack, result.files);
-      const where = { pack: result.files ? pack : null, run: runDir };
+      const where = {
+        pack: result.files ? pack : null,
+        resume: resumeCommand(runDir, values, io),
+      };
       say(renderResult(result, spent(result.state), where, color, io.command));
       results.push({
         runDir,
@@ -463,6 +527,7 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
       });
       return exitFor(result);
     } finally {
+      forget?.();
       ledger.close();
     }
   };
@@ -483,10 +548,11 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
     const runDir = values.resume;
     const signers = signersFrom(values, io);
     const rpc = endpoint(values, io);
-    const { plan, steps } = fileLedger(runDir).load();
-    const open = steps.filter((step) => !step?.observed).length;
-    const question = `Resume "${plan.name}": ${open} of ${plan.steps.length} steps are open. Type yes to continue: `;
-    if (!(await confirm(question, values, io))) {
+    const ledger = fileLedger(runDir);
+    const stored = ledger.load();
+    ledger.close();
+    say(renderResume(stored, spent(stored), runDir));
+    if (!(await confirm('Type yes to continue: ', values, io))) {
       throw new RefusedError('Not confirmed. Nothing was signed or sent.');
     }
     const pack = values.pack ?? join(runDir, 'pack');
@@ -506,8 +572,9 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
       const addresses = new Set<string>(Object.values(suite.accounts));
       const open = unfinishedRuns(runsDir, addresses);
       if (open.length > 0) {
+        const resume = open.map((dir) => `  ${resumeCommand(dir, values, io)}`).join('\n');
         throw new RefusedError(
-          `An earlier run has a transaction whose fate is unknown: ${open.join(', ')}. Resume it (${io.command ?? 'wontpay'} prove --resume) or delete it.`,
+          `An earlier run has a transaction whose fate is unknown. Nothing new is started beside it. Resume it, or delete its folder:\n${resume}`,
         );
       }
       const runId = newRunId();
@@ -522,6 +589,12 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
           ...(values.committer === undefined ? {} : { committer: values.committer }),
           confirm: async (summary) => {
             say(renderPlan(summary, limit.maxSpend, color, io.command));
+            const senders = new Set<string>(summary.plan.steps.map((step) => step.sender));
+            for (const run of openRuns(runsDir, senders)) {
+              say(
+                `An earlier run is not finished (${run.open} of ${run.total} steps open). Continuing it needs no new commitment:\n  ${resumeCommand(run.dir, values, io)}\n`,
+              );
+            }
             const question = `Type yes to send ${summary.plan.steps.length + 1} transactions: `;
             const answer = await confirm(question, values, io);
             say('\n');

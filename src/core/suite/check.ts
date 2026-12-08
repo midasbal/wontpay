@@ -91,7 +91,8 @@ export interface CheckReport {
   name: string;
   chainId: bigint;
   sponsor: Address;
-  block: { number: bigint; baseFee: bigint; timestamp: bigint };
+  /** `past`: the caller named this block, so it is not the one the node judges funds on. */
+  block: { number: bigint; baseFee: bigint; timestamp: bigint; past?: boolean };
   vault: VaultState;
   accounts: Record<string, AccountState & { quota: bigint | 'unreadable' | null }>;
   steps: StepReport[];
@@ -172,6 +173,8 @@ export async function prepare(rpc: Rpc, suite: Suite, options: CheckOptions = {}
     number: quantity(header.number, 'block number'),
     baseFee: quantity(header.baseFeePerGas, 'base fee'),
     timestamp: quantity(header.timestamp, 'timestamp'),
+    // The caller named the block, so the node's funding answers may be about another state.
+    ...(options.block === undefined ? {} : { past: true }),
   };
   const at = numberToHex(block.number);
   const sponsor = suite.sponsor.address;
@@ -319,6 +322,15 @@ function confirmCopy(judged: Alone, approvedAtSetup: boolean): Alone {
   };
 }
 
+const NOT_AT_THIS_BLOCK =
+  "not simulated: the node judges the sponsor's funds as they are now, not at this block";
+const VAULT_RULES = new Set([
+  'vault max gas price',
+  'no pending withdrawal',
+  'locked balance',
+  'water level',
+]);
+
 /** One step, as if it were the next transaction sent at this block. */
 export async function judgeStep(
   rpc: Rpc,
@@ -332,14 +344,18 @@ export async function judgeStep(
   const at = numberToHex(block.number);
   const resolved = requestOf(suite, step, account, block, claimed);
   if (step.willPay) return judgeDirectCall(rpc, step, account, block, resolved);
+  const past = block.past === true;
   const { request, context, effectivePrice, maxFeePerGas, maxPriorityFeePerGas } = resolved;
 
   const maxFee = await callMaxFee(rpc, request, { maxFeePerGas, maxPriorityFeePerGas }, at);
   const gasPrice = await callGasPrice(rpc, request, effectivePrice, at);
   const body = await callBody(rpc, request, at);
 
+  // At a past block the node's funding answers describe the vault as it is now.
+  const aboutNow = (r: CallResult) => past && r.kind === 'rejected' && r.funding !== undefined;
+  const stale = [gasPrice, maxFee].find(aboutNow);
   const belowLevel = [maxFee, gasPrice].some(
-    (r) => r.kind === 'rejected' && r.reason.includes('water level'),
+    (r) => !past && r.kind === 'rejected' && r.funding === 'water-level',
   );
   const admission = admissionChecks({
     sender: account,
@@ -349,13 +365,15 @@ export async function judgeStep(
     maxPriorityFeePerGas,
     waterLevel: suite.waterLevel,
     nodeSaysBelowWaterLevel: belowLevel,
+    ...(past ? { pastBlock: block.number } : {}),
   });
   const failed = admission.filter((c) => c.status === 'fail');
-  const nodeRejected = [gasPrice, maxFee].find((r) => r.kind === 'rejected');
+  const nodeRejected = [gasPrice, maxFee].find((r) => r.kind === 'rejected' && !aboutNow(r));
 
   // Where the gasPrice form shows willPay a different context than the real send would.
   const higherMaxFee = maxFeePerGas > block.baseFee;
-  const directDecides = higherMaxFee || suite.sponsor.usesNonce;
+  // Where the node would not simulate this block, only willPay itself can answer for it.
+  const directDecides = higherMaxFee || suite.sponsor.usesNonce || stale !== undefined;
   const caveats: string[] = [];
   let direct: Authorization | null = null;
   if (
@@ -374,13 +392,26 @@ export async function judgeStep(
       at,
     );
   }
-  if (directDecides && direct !== null) {
+  if (stale?.kind === 'rejected') {
     caveats.push(
-      `${higherMaxFee ? 'maxFeePerGas is above the base fee' : 'the policy is declared to use the nonce'}, so willPay was asked directly with the exact context.`,
+      `The node answered "${stale.reason}". It judges funds on the vault as it is now, not as it was at block ${block.number}, so that answer is not used: the admission rules read the vault at that block.`,
     );
+  } else if (past && failed.some((c) => VAULT_RULES.has(c.name))) {
+    caveats.push(
+      `The node's simulation did not object to the vault: it judges funds as they are now. At block ${block.number} the vault fails the rules above.`,
+    );
+  }
+  if (directDecides && direct !== null) {
+    const why = higherMaxFee
+      ? 'maxFeePerGas is above the base fee'
+      : suite.sponsor.usesNonce
+        ? 'the policy is declared to use the nonce'
+        : 'the node would not simulate this block';
+    caveats.push(`${why}, so willPay was asked directly with the exact context.`);
   }
 
   const line = (method: ReplayLine['method'], got: CallResult): ReplayLine => {
+    if (aboutNow(got)) return { method, outcome: 'undetermined', detail: NOT_AT_THIS_BLOCK };
     const judged = judge({ sponsored: got, body, direct: null, directDecides: false });
     return { method, outcome: judged.outcome, detail: judged.detail };
   };
@@ -404,8 +435,19 @@ export async function judgeStep(
     outcome = 'undetermined';
     method = 'admission';
     detail = 'whether the sender account exists is unknown';
+  } else if (
+    stale?.kind === 'rejected' &&
+    stale.funding === 'water-level' &&
+    !admission.some((c) => c.name === 'water level' && c.status === 'pass')
+  ) {
+    outcome = 'undetermined';
+    method = 'admission';
+    detail = `the node finds the vault below the water level now; for block ${block.number} that needs M and G (waterLevel in the file)`;
   } else {
-    const judged = judge({ sponsored: gasPrice, body, direct, directDecides });
+    const sponsored: CallResult = aboutNow(gasPrice)
+      ? { kind: 'unknown', message: NOT_AT_THIS_BLOCK }
+      : gasPrice;
+    const judged = judge({ sponsored, body, direct, directDecides });
     outcome = judged.outcome;
     detail = judged.detail;
     if (judged.by === 'direct') method = 'direct-will-pay';

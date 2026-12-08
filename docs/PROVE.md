@@ -11,8 +11,8 @@ Commands here are run in a clone of the repository, after `npm ci` and `npm run 
 node dist/cli/main.js key new          # writes .env, prints only the address
 ```
 
-Send that address a little PHRS from a faucet (an account that never received anything cannot send),
-then:
+Send that address testnet PHRS from one of the [faucets](#funds) (an account that never received
+anything cannot send), then:
 
 ```
 node dist/cli/main.js prove scenarios/faucet-direct-calls.yaml --key user=WONTPAY_PRIVATE_KEY
@@ -20,6 +20,21 @@ node dist/cli/main.js prove scenarios/faucet-direct-calls.yaml --key user=WONTPA
 
 It ends with the command that verifies the pack it made. Use your own scenario file the same way.
 `npm run reproduce:send` does all of this for the bundled proofs ([below](#the-bundled-proofs-in-one-command)).
+If you ran that first and have no `.env`, the command above reads its key file, `.env.reproduce`,
+and says so. `key new` never overwrites a file: with a `.env` already there, skip it or add
+`--key-file <another file>`.
+
+## Funds
+
+| Faucet | |
+|---|---|
+| https://port.pharos.xyz/faucet/ | official |
+| https://faucets.chain.link/pharos-atlantic-testnet | |
+| https://zan.top/faucet/pharos | gave us 0.01 PHRS |
+
+All three proofs of `reproduce:send` cost one of our accounts 0.00024 PHRS. Do not read that as a
+limit: the command shows the most it could cost before asking, and its [spend cap](#the-spend-cap),
+0.001 PHRS by default, is a guard, not a guarantee.
 
 ## The bundled FaucetSponsor file
 
@@ -65,8 +80,8 @@ node scripts/reproduce.ts --send --only faucet-sponsor --only faucet-direct-call
 node scripts/reproduce.ts --send --key-file .env --key-name WONTPAY_PRIVATE_KEY
 ```
 
-`--only` picks files. `--yes` does not ask. `--max-spend` (default 0.001 PHRS) is the most it lets
-your account pay.
+`--only` picks files. `--yes` does not ask. `--max-spend` (default 0.001 PHRS) is a
+[spend cap](#the-spend-cap).
 `faucet-quota-order` needs 0.006 of the 0.01 PHRS daily allowance, so one account can prove all
 three once a day.
 
@@ -94,7 +109,8 @@ chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
   only you can read, such as inside your user folder.
 - The flag is not called `--env-file` because Node treats that argument as its own, even after the
   script name: it stops on a missing file and applies `NODE_OPTIONS` found inside.
-- Only `prove` reads a key. It is never printed or written anywhere.
+- Of the commands only `prove` reads a key, as do `npm run reproduce:send`, which runs it, and the
+  example script. A key is never printed, and none of them writes it anywhere.
 
 ## What happens
 
@@ -102,8 +118,10 @@ chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
    `--step <n>` (repeatable) only those steps of one file are planned and sent.
 2. Steps expected to be refused charge their sender, so they need `--allow-charged`. Steps expected
    to move a watched account's quota (`expect.moves`) spend it, so they need `--allow-moves`.
-3. The plan shows, per step, what the sender is likely to pay and the most it could pay, then asks
-   for `yes` (or takes `--yes`). Only chain 688689 is accepted.
+3. The plan shows, per step, an estimate of what the sender pays and the most it could pay, then
+   asks for `yes` (or takes `--yes`). The estimates come from the node's gas estimates, which have
+   run above what was then charged. Only chain 688689 is accepted. An account that cannot pay for its
+   step is named, with the faucets, and nothing is signed.
 4. **Commitment.** One account sends itself a plain transaction whose data is the hash of the plan
    (every request with its expectation and prediction) and of the state at the block it was made.
    The sender is the first one able to, or `--committer <account>`: any account of the file with a
@@ -122,9 +140,12 @@ transaction, and the sender's nonce and balance did not move. A node may go on l
 transaction as pending for a while; that is printed as a note. An account that exists could still see
 such a transaction included later, so read the note.
 
-`--max-spend "0.001 PHRS"` stops before a send whose likely cost would take the senders past that.
-The likely cost of a refusal is a gas estimate of `willPay`, so this is a guard, not a guarantee:
-the guaranteed ceiling is the "at most" column of the plan.
+### The spend cap
+
+`--max-spend "0.001 PHRS"`: before each transaction, what the senders have paid in this run plus the
+estimate for that step must stay within it, or the run stops. It is a guard, not a guarantee, since
+the charge can differ from the estimate. The most the senders could pay is the "at most" column of the
+plan.
 
 ## Interruptions
 
@@ -132,9 +153,15 @@ The run is stored in `.wontpay/runs/<run>/`. It holds signed transactions, which
 broadcast, so it is ignored by git and, on Linux and macOS, readable only by you (on Windows it has
 the permissions of the folder you run in).
 
+Pressing Ctrl-C prints the command that continues the run, and a new run beside an unfinished one
+says so before asking. The general form:
+
 ```
 node dist/cli/main.js prove --resume .wontpay/runs/<run> --key user=WONTPAY_PRIVATE_KEY
 ```
+
+Add `--key-file` if the key is not in `.env` (or `.env.reproduce` when there is no `.env`). Before
+asking for `yes`, resume lists the open steps, what is still to be signed and the most it can cost.
 
 A step that was already signed is looked up by its hash. Nothing new is ever signed for it. If the
 chain does not have it, `--rebroadcast` sends the stored bytes again, after naming the transaction

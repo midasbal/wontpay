@@ -99,7 +99,7 @@ test('check exits 1 when an expectation fails, 2 on a bad file, with a line numb
   writeFileSync(broken, original.replace('gas: 100_000', 'gass: 100_000'));
   const rejected = await cli(['check', broken]);
   assert.equal(rejected.code, 2);
-  assert.match(rejected.err, /broken\.yaml:23:5: unknown key "gass" in step/);
+  assert.match(rejected.err, /broken\.yaml:25:5: unknown key "gass" in step/);
   rmSync(folder, { recursive: true });
 });
 

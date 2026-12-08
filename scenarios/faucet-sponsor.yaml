@@ -13,7 +13,9 @@ quota:
   field: remaining
 
 accounts:
-  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479 # our funded test wallet
+  # The burn address: it exists, and having no key, nobody can use up its daily allowance.
+  # With --key user=..., prove uses the key's address instead.
+  user: 0x000000000000000000000000000000000000dEaD
   unfunded: 0x77706179000000000000000000000000000000f1 # has never received anything
 
 steps:

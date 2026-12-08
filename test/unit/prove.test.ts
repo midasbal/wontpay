@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { constructedChain } from '../helpers/chain.ts';
-import { FUNDED, KEYS, workspace } from '../helpers/run.ts';
+import { FUNDED, KEYS, USER, workspace } from '../helpers/run.ts';
 
 const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -161,4 +161,15 @@ test('a mismatch stops the run and is kept in the pack', async (t) => {
   const checked = await cli(['verify', pack], chain.rpc);
   assert.equal(checked.code, 1);
   assert.match(checked.out, /matches the chain\. At least one step did NOT go as predicted/);
+});
+
+test('an account with a key takes the address of the key, whatever the file says', async (t) => {
+  const { prove, scenario, pack, cli } = workspace(t);
+  const burn = '0x000000000000000000000000000000000000dEaD';
+  const text = readFileSync(scenario, 'utf8').replace('  user:\n', `  user: ${burn}\n`);
+  assert.match(text, /user: 0x0+dEaD/);
+  writeFileSync(scenario, text);
+  const ran = await cli(prove, constructedChain(FUNDED).rpc, 'yes');
+  assert.equal(ran.code, 0, ran.out + ran.err);
+  assert.equal(json(join(pack, 'plan.json')).accounts.user, USER);
 });

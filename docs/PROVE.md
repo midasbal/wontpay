@@ -14,6 +14,9 @@ wontpay verify .wontpay/runs/<run>/pack
 
 ## The bundled FaucetSponsor file
 
+The bundled FaucetSponsor files name the burn address as `user`, so that `check` does not depend on
+anyone's remaining allowance. With `--key user=...` your account takes its place.
+
 Its last step shows the node rejecting an account that does not exist, so it takes a second key that
 is **never funded**:
 

@@ -16,7 +16,8 @@ node dist/cli/main.js verify evidence/rehearsal/faucet-direct-calls
 | `faucet-quota-order` | `scenarios/faucet-quota-order.yaml` | two identical requests, each fine alone: the second is refused after the first used the quota |
 | `faucet-direct-calls` | `scenarios/faucet-direct-calls.yaml` | `willPay` called directly: with the caller's own request it used 0.0002 PHRS of allowance and sponsored nothing; with another account's it changed nothing |
 
-The scenario files name a keyless default account today; each pack holds the accounts it was run
-with.
+The scenario files now name the burn address as their sender, so that `check` does not depend on
+anyone's allowance. The first two runs used the test wallet the files named then; each pack holds
+the accounts it was run with, and `verify` reads those.
 
 These are rehearsals on a public sponsor. They are not the challenge's isolation cases.

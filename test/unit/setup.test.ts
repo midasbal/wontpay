@@ -262,6 +262,22 @@ test('a reverting setup call is reported with its line and reason', async () => 
   );
 });
 
+test('direct calls on an undeployed policy, as the node answered them', async () => {
+  const report = await recorded('check-ref-direct');
+  assert.equal(report.passed, 4);
+  const answers = report.steps.map((s) => [s.outcome, s.willPay?.returns ?? null, s.order]);
+  assert.deepEqual(answers, [
+    ['success', true, 'unaffected'],
+    ['success', false, 'unaffected'],
+    // True on its own, false after the first claim used the quota.
+    ['success', false, 'depends'],
+    ['refused', null, 'depends'],
+  ]);
+  assert.equal(report.steps[2]?.alone.outcome, 'success');
+  const changes = report.steps.map((s) => s.quota !== 'unreadable' && s.quota?.change);
+  assert.deepEqual(changes, [-(150_000n * 8_000_000_000n), 0n, 0n, 0n]);
+});
+
 // CONSTRUCTED: the recorded setup of one file, with its step turned into a direct call and the
 // node's answers to the new requests made up. It checks what wontpay asks, not what a node does.
 test('a direct call on an undeployed policy is asked as the caller, and checked against setup', async () => {

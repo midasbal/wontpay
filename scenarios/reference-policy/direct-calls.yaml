@@ -1,0 +1,57 @@
+# The reference policy, not deployed, asked through direct willPay calls: ordinary transactions
+# that spend quota and sponsor nothing. Simulation only.
+#   wontpay check scenarios/reference-policy/direct-calls.yaml
+#
+# Each quota is 0.002 PHRS and each claim reserves 150,000 gas x 8 gwei = 0.0012, so the second
+# claim of one account no longer fits.
+version: 1
+name: "Reference policy: direct willPay calls and what they leave behind"
+order: sequential
+
+sponsor:
+  policy:
+    source: ../../contracts/QuotaSponsor.sol
+    owner: owner
+    constructor: [86400, 200_000] # period in seconds, per call gas cap
+    setup:
+      - call: setLimit
+        args: [[user, control], 0.002 PHRS]
+      - call: setAllowed
+        args: [[[app, "0xaabbccdd"]], true]
+
+quota:
+  view: remaining(address) returns (uint256 remaining)
+
+accounts:
+  owner: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479 # deploys the copy; spends nothing
+  user: 0x000000000000000000000000000000000000dEaD # sends the calls
+  control: 0x2222222222222222222222222222222222222222
+  app: 0x3333333333333333333333333333333333333333 # an allowed target without code
+
+steps:
+  - name: claiming its own request spends its quota
+    from: user
+    gas: 150_000
+    willPay: { to: app, data: 0xaabbccdd, gas: 150_000, maxFeePerGas: 8 gwei }
+    expect: { outcome: success, payer: sender, returns: true, quota: reserved }
+
+  - name: claiming another account's request changes nothing of theirs
+    from: user
+    gas: 150_000
+    willPay: { sender: control, to: app, data: 0xaabbccdd, gas: 150_000, maxFeePerGas: 8 gwei }
+    expect: { outcome: success, payer: sender, returns: false, quota: unchanged }
+
+  # Alone this claim would be approved. After the first step it does not fit any more.
+  - name: the same own claim again
+    from: user
+    gas: 150_000
+    willPay: { to: app, data: 0xaabbccdd, gas: 150_000, maxFeePerGas: 8 gwei }
+    expect: { outcome: success, payer: sender, returns: false, quota: unchanged }
+
+  - name: a sponsored request after it is refused
+    from: user
+    to: app
+    data: 0xaabbccdd
+    gas: 150_000
+    maxFeePerGas: 8 gwei
+    expect: { outcome: refused, payer: sender, quota: unchanged }

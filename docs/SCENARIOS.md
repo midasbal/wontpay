@@ -29,7 +29,7 @@ waterLevel:                    # optional; only if you know the chain's constant
   maxTxGas: 10000000           # G
 
 accounts:                      # names, with addresses. Never keys.
-  user: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+  user: 0x000000000000000000000000000000000000dEaD
   stranger:                    # no default: must be supplied when the file is run
 
 steps:                         # in the order you would send them
@@ -85,6 +85,10 @@ always tell the difference, so a call can spend a quota. A step with `willPay` d
 
 The claimed nonce is the claimed account's own. `reserved` means the claimed gas times the claimed
 fee.
+
+Bundled examples: [faucet-direct-calls.yaml](../scenarios/faucet-direct-calls.yaml) against a
+deployed sponsor, and [direct-calls.yaml](../scenarios/reference-policy/direct-calls.yaml) against a
+policy that is not deployed, where a later claim is answered differently because of an earlier one.
 
 **What can be known.** The chain does not keep return values, and a call that returns `false` has
 status 1 like any other. So:

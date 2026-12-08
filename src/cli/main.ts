@@ -1,3 +1,9 @@
 #!/usr/bin/env node
-process.stderr.write('wontpay: work in progress, not usable yet\n');
-process.exitCode = 2;
+import { run } from './run.ts';
+
+process.exitCode = await run(process.argv.slice(2), {
+  out: (text) => process.stdout.write(text),
+  err: (text) => process.stderr.write(text),
+  env: process.env,
+  color: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR,
+});

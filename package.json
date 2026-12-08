@@ -36,5 +36,8 @@
     "@biomejs/biome": "2.6.10",
     "@types/node": "24.19.4",
     "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "viem": "2.58.10"
   }
 }

@@ -1,0 +1,479 @@
+{
+ "label": "recorded chain data",
+ "chainId": 688689,
+ "endpointHost": "atlantic.dplabs-internal.com",
+ "retrievedAt": "2026-12-08T08:04:38.698Z",
+ "blocks": [
+  {
+   "number": "34139283",
+   "hash": "0xb198c79ab140bf5252333730b570dc8f56bbcf43fc4d0084b2cdbda68b69e9fd"
+  },
+  {
+   "number": "34139284",
+   "hash": "0x68f774c373536300074e2590393771236c994baac5d42ff4ab2bdd1a4113723e"
+  },
+  {
+   "number": "34176711",
+   "hash": "0x1762020d444376e1734d729109152d3038417f971c9e5323bee5aa4f2e49b47d"
+  }
+ ],
+ "subject": {
+  "name": "extra-success-2",
+  "txHash": "0xd20fad2767151d959e517411ab390c3ad60983144b1d21ef59d97bc279fb7834"
+ },
+ "exchanges": [
+  {
+   "method": "eth_getTransactionByHash",
+   "params": [
+    "0xd20fad2767151d959e517411ab390c3ad60983144b1d21ef59d97bc279fb7834"
+   ],
+   "response": {
+    "result": {
+     "accessList": [],
+     "blockHash": "0x68f774c373536300074e2590393771236c994baac5d42ff4ab2bdd1a4113723e",
+     "blockNumber": "0x208ec94",
+     "blockTimestamp": "0x6b16f213",
+     "chainId": "0xa8231",
+     "from": "0xbf0c0f6571c562d40f75044672bf8100fd2cc37f",
+     "gas": "0x1d4c0",
+     "gasPrice": "0x3b9aca00",
+     "hash": "0xd20fad2767151d959e517411ab390c3ad60983144b1d21ef59d97bc279fb7834",
+     "input": "0x06040618",
+     "maxFeePerGas": "0x3b9aca00",
+     "maxPriorityFeePerGas": "0x0",
+     "nonce": "0x0",
+     "payer": "0x0873e89858d3b08da1b7bd63a8846a12ffdb1356",
+     "payerData": "0x",
+     "r": "0x62a5c51bb83f24f6c06f3307bbe9480b64d0cae320c773e7ca4f6952580e0b83",
+     "s": "0x612c2de51050bfb4aa0b1937a49cd2fdd9027f1a8aad064d0abd392513368408",
+     "to": "0x0873e89858d3b08da1b7bd63a8846a12ffdb1356",
+     "transactionIndex": "0x0",
+     "type": "0x53",
+     "v": "0x1",
+     "value": "0x0"
+    }
+   }
+  },
+  {
+   "method": "eth_getTransactionReceipt",
+   "params": [
+    "0xd20fad2767151d959e517411ab390c3ad60983144b1d21ef59d97bc279fb7834"
+   ],
+   "response": {
+    "result": {
+     "blockHash": "0x68f774c373536300074e2590393771236c994baac5d42ff4ab2bdd1a4113723e",
+     "blockNumber": "0x208ec94",
+     "contractAddress": null,
+     "cumulativeGasUsed": "0xec6f",
+     "effectiveGasPrice": "0x3b9aca00",
+     "from": "0xbf0c0f6571c562d40f75044672bf8100fd2cc37f",
+     "gasUsed": "0xec6f",
+     "logs": [
+      {
+       "address": "0x0873e89858d3b08da1b7bd63a8846a12ffdb1356",
+       "blockHash": "0x68f774c373536300074e2590393771236c994baac5d42ff4ab2bdd1a4113723e",
+       "blockNumber": "0x208ec94",
+       "blockTimestamp": "0x6b16f213",
+       "data": "0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006d23ad5f8000000000000000000000000000000000000000000000000000002319cec2618000",
+       "logIndex": "0x0",
+       "removed": false,
+       "topics": [
+        "0x7aeb3a6fc5527c1e9210b99d13a68b8456610b8d2d24aa64cf8ae060a911f372",
+        "0x000000000000000000000000bf0c0f6571c562d40f75044672bf8100fd2cc37f",
+        "0x000000000000000000000000000000000000000000000000000000000000513a"
+       ],
+       "transactionHash": "0xd20fad2767151d959e517411ab390c3ad60983144b1d21ef59d97bc279fb7834",
+       "transactionIndex": "0x0"
+      }
+     ],
+     "logsBloom": "0x80200000000000000000080000000000000000000000000000000000000000000000000000200000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002000800000000001000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000000020000000000",
+     "payer": "0x0873e89858d3b08da1b7bd63a8846a12ffdb1356",
+     "status": "0x1",
+     "to": "0x0873e89858d3b08da1b7bd63a8846a12ffdb1356",
+     "transactionHash": "0xd20fad2767151d959e517411ab390c3ad60983144b1d21ef59d97bc279fb7834",
+     "transactionIndex": "0x0",
+     "type": "0x53"
+    }
+   }
+  },
+  {
+   "method": "eth_getBlockByNumber",
+   "params": [
+    "0x208ec94",
+    true
+   ],
+   "response": {
+    "result": {
+     "baseFeePerGas": "0x3b9aca00",
+     "blobGasUsed": "0x0",
+     "difficulty": "0x0",
+     "excessBlobGas": "0x0",
+     "extraData": "0x8425a1383785003b90324b21c90b112fdcb049419af60d9ea6c4496f9a50bfc5",
+     "gasLimit": "0x3b9aca00",
+     "gasUsed": "0xec6f",
+     "hash": "0x68f774c373536300074e2590393771236c994baac5d42ff4ab2bdd1a4113723e",
+     "logsBloom": "0x80200000000000000000080000000000000000000000000000000000000000000000000000200000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002000800000000001000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000000020000000000",
+     "miner": "0x0000000000000000000000000000000000000000",
+     "mixHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "nonce": "0x0000000000000000",
+     "number": "0x208ec94",
+     "parentBeaconBlockRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "parentHash": "0xb198c79ab140bf5252333730b570dc8f56bbcf43fc4d0084b2cdbda68b69e9fd",
+     "receiptsRoot": "0xa89170acb7cba9cd5935423c99c152f0502e3f14737835405f0bb51e5c661a1d",
+     "requestsHash": "0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha3Uncles": "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347",
+     "size": "0x316",
+     "stateRoot": "0x80a27a1de4670492158834590b46515ef7d04dc5acdbae2827040bea71f6623f",
+     "timestamp": "0x6b16f213",
+     "totalDifficulty": "0x0",
+     "transactions": [
+      {
+       "accessList": [],
+       "blockHash": "0x68f774c373536300074e2590393771236c994baac5d42ff4ab2bdd1a4113723e",
+       "blockNumber": "0x208ec94",
+       "blockTimestamp": "0x6b16f213",
+       "chainId": "0xa8231",
+       "from": "0xbf0c0f6571c562d40f75044672bf8100fd2cc37f",
+       "gas": "0x1d4c0",
+       "gasPrice": "0x3b9aca00",
+       "hash": "0xd20fad2767151d959e517411ab390c3ad60983144b1d21ef59d97bc279fb7834",
+       "input": "0x06040618",
+       "maxFeePerGas": "0x3b9aca00",
+       "maxPriorityFeePerGas": "0x0",
+       "nonce": "0x0",
+       "payer": "0x0873e89858d3b08da1b7bd63a8846a12ffdb1356",
+       "payerData": "0x",
+       "r": "0x62a5c51bb83f24f6c06f3307bbe9480b64d0cae320c773e7ca4f6952580e0b83",
+       "s": "0x612c2de51050bfb4aa0b1937a49cd2fdd9027f1a8aad064d0abd392513368408",
+       "to": "0x0873e89858d3b08da1b7bd63a8846a12ffdb1356",
+       "transactionIndex": "0x0",
+       "type": "0x53",
+       "v": "0x1",
+       "value": "0x0"
+      }
+     ],
+     "transactionsRoot": "0x93c6dbf9ca9514909e00ca3e314918df8ab98dafc4ccf5b03f6d71bcba18f276",
+     "uncles": [],
+     "withdrawals": [],
+     "withdrawalsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421"
+    }
+   }
+  },
+  {
+   "method": "eth_getBlockReceipts",
+   "params": [
+    "0x208ec94"
+   ],
+   "response": {
+    "result": [
+     {
+      "blockHash": "0x68f774c373536300074e2590393771236c994baac5d42ff4ab2bdd1a4113723e",
+      "blockNumber": "0x208ec94",
+      "contractAddress": null,
+      "cumulativeGasUsed": "0xec6f",
+      "effectiveGasPrice": "0x3b9aca00",
+      "from": "0xbf0c0f6571c562d40f75044672bf8100fd2cc37f",
+      "gasUsed": "0xec6f",
+      "logs": [
+       {
+        "address": "0x0873e89858d3b08da1b7bd63a8846a12ffdb1356",
+        "blockHash": "0x68f774c373536300074e2590393771236c994baac5d42ff4ab2bdd1a4113723e",
+        "blockNumber": "0x208ec94",
+        "blockTimestamp": "0x6b16f213",
+        "data": "0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006d23ad5f8000000000000000000000000000000000000000000000000000002319cec2618000",
+        "logIndex": "0x0",
+        "removed": false,
+        "topics": [
+         "0x7aeb3a6fc5527c1e9210b99d13a68b8456610b8d2d24aa64cf8ae060a911f372",
+         "0x000000000000000000000000bf0c0f6571c562d40f75044672bf8100fd2cc37f",
+         "0x000000000000000000000000000000000000000000000000000000000000513a"
+        ],
+        "transactionHash": "0xd20fad2767151d959e517411ab390c3ad60983144b1d21ef59d97bc279fb7834",
+        "transactionIndex": "0x0"
+       }
+      ],
+      "logsBloom": "0x80200000000000000000080000000000000000000000000000000000000000000000000000200000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002000800000000001000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000000020000000000",
+      "payer": "0x0873e89858d3b08da1b7bd63a8846a12ffdb1356",
+      "status": "0x1",
+      "to": "0x0873e89858d3b08da1b7bd63a8846a12ffdb1356",
+      "transactionHash": "0xd20fad2767151d959e517411ab390c3ad60983144b1d21ef59d97bc279fb7834",
+      "transactionIndex": "0x0",
+      "type": "0x53"
+     }
+    ]
+   }
+  },
+  {
+   "method": "eth_chainId",
+   "params": [],
+   "response": {
+    "result": "0xa8231"
+   }
+  },
+  {
+   "method": "eth_getBlockByNumber",
+   "params": [
+    "latest",
+    false
+   ],
+   "response": {
+    "result": {
+     "baseFeePerGas": "0x3b9aca00",
+     "blobGasUsed": "0x0",
+     "difficulty": "0x0",
+     "excessBlobGas": "0x0",
+     "extraData": "0x796f25c02affb48b974f27662c31af2712feebaddf5519f1d0aa1f19beef4e63",
+     "gasLimit": "0x3b9aca00",
+     "gasUsed": "0x0",
+     "hash": "0x1762020d444376e1734d729109152d3038417f971c9e5323bee5aa4f2e49b47d",
+     "logsBloom": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+     "miner": "0x0000000000000000000000000000000000000000",
+     "mixHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "nonce": "0x0000000000000000",
+     "number": "0x2097ec7",
+     "parentBeaconBlockRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+     "parentHash": "0xc2714a4fcb4657dce04ef565499456fb9aaf9cbd77986a22db458f0d8c0c219a",
+     "receiptsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+     "requestsHash": "0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha3Uncles": "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347",
+     "size": "0x28d",
+     "stateRoot": "0xe15a5f995bb6b49148d8b809dcafb860c0f532206f38179ce6b0785703427c12",
+     "timestamp": "0x6b17ba16",
+     "totalDifficulty": "0x0",
+     "transactions": [],
+     "transactionsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+     "uncles": [],
+     "withdrawals": [],
+     "withdrawalsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421"
+    }
+   }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "from": "0x0000000000000000000000000000000077706179",
+     "to": "0x0000000000000000000000000000000077706179",
+     "data": "0x",
+     "value": "0x0",
+     "gas": "0x186a0",
+     "payer": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+     "type": "0x53",
+     "gasPrice": "0x3b9aca00"
+    },
+    "0x2097ec7",
+    {
+     "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356": {
+      "code": "0x600060005260206000f3"
+     }
+    }
+   ],
+   "response": {
+    "error": {
+     "code": 3,
+     "data": "0x",
+     "message": "execution reverted: "
+    }
+   }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "from": "0x0000000000000000000000000000000077706179",
+     "to": "0x0000000000000000000000000000000077706179",
+     "data": "0x",
+     "value": "0x0",
+     "gas": "0x186a0",
+     "payer": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+     "type": "0x53",
+     "gasPrice": "0x3b9aca00"
+    },
+    "0x2097ec7",
+    {
+     "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356": {
+      "code": "0x600160005260206000f3"
+     }
+    }
+   ],
+   "response": {
+    "result": "0x"
+   }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "from": "0x0000000000000000000000000000000077706179",
+     "to": "0x0000000000000000000000000000000077706179",
+     "data": "0x",
+     "value": "0x0",
+     "gas": "0x186a0",
+     "payer": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+     "type": "0x53",
+     "maxFeePerGas": "0x3b9aca00",
+     "maxPriorityFeePerGas": "0x0"
+    },
+    "0x2097ec7",
+    {
+     "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356": {
+      "code": "0x600060005260206000f3"
+     }
+    }
+   ],
+   "response": {
+    "error": {
+     "code": 3,
+     "data": "0x",
+     "message": "execution reverted: "
+    }
+   }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "from": "0x0000000000000000000000000000000077706179",
+     "to": "0x0000000000000000000000000000000077706179",
+     "data": "0x",
+     "value": "0x0",
+     "gas": "0x186a0",
+     "payer": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+     "type": "0x53",
+     "maxFeePerGas": "0x3b9aca00",
+     "maxPriorityFeePerGas": "0x0"
+    },
+    "0x2097ec7",
+    {
+     "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356": {
+      "code": "0x600160005260206000f3"
+     }
+    }
+   ],
+   "response": {
+    "result": "0x"
+   }
+  },
+  {
+   "method": "eth_getTransactionCount",
+   "params": [
+    "0xbF0c0f6571C562d40F75044672BF8100Fd2cc37f",
+    "0x208ec93"
+   ],
+   "response": {
+    "result": "0x0"
+   }
+  },
+  {
+   "method": "eth_getBalance",
+   "params": [
+    "0xbF0c0f6571C562d40F75044672BF8100Fd2cc37f",
+    "0x208ec93"
+   ],
+   "response": {
+    "result": "0x226874c8a65000"
+   }
+  },
+  {
+   "method": "eth_getBalance",
+   "params": [
+    "0xbF0c0f6571C562d40F75044672BF8100Fd2cc37f",
+    "0x208ec94"
+   ],
+   "response": {
+    "result": "0x226874c8a65000"
+   }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x6971878d08a820dcd2ac83a879752788ade4f6c5",
+     "data": "0x593557360000000000000000000000000873e89858d3b08da1b7bd63a8846a12ffdb1356"
+    },
+    "0x208ec93"
+   ],
+   "response": {
+    "result": "0x00000000000000000000000000000000000000000000003635c3a7fb2beb0c00"
+   }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x6971878d08a820dcd2ac83a879752788ade4f6c5",
+     "data": "0x593557360000000000000000000000000873e89858d3b08da1b7bd63a8846a12ffdb1356"
+    },
+    "0x208ec94"
+   ],
+   "response": {
+    "result": "0x00000000000000000000000000000000000000000000003635c370eea1957600"
+   }
+  },
+  {
+   "method": "eth_getCode",
+   "params": [
+    "0xbF0c0f6571C562d40F75044672BF8100Fd2cc37f",
+    "0x208ec93"
+   ],
+   "response": {
+    "result": "0x"
+   }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "from": "0xbF0c0f6571C562d40F75044672BF8100Fd2cc37f",
+     "to": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+     "data": "0x06040618",
+     "value": "0x0",
+     "gas": "0x1d4c0"
+    },
+    "0x208ec93"
+   ],
+   "response": {
+    "result": "0x000000000000000000000000000000000000000000000000000000000000513a"
+   }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "from": "0xbF0c0f6571C562d40F75044672BF8100Fd2cc37f",
+     "to": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+     "data": "0x06040618",
+     "value": "0x0",
+     "gas": "0x1d4c0",
+     "payer": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+     "type": "0x53",
+     "maxFeePerGas": "0x3b9aca00",
+     "maxPriorityFeePerGas": "0x0"
+    },
+    "0x208ec93"
+   ],
+   "response": {
+    "result": "0x000000000000000000000000000000000000000000000000000000000000513a"
+   }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "from": "0xbF0c0f6571C562d40F75044672BF8100Fd2cc37f",
+     "to": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+     "data": "0x06040618",
+     "value": "0x0",
+     "gas": "0x1d4c0",
+     "payer": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+     "type": "0x53",
+     "gasPrice": "0x3b9aca00"
+    },
+    "0x208ec93"
+   ],
+   "response": {
+    "result": "0x000000000000000000000000000000000000000000000000000000000000513a"
+   }
+  }
+ ]
+}

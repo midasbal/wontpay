@@ -1,6 +1,6 @@
 # wontpay architecture
 
-Status: plan. Only the scaffold exists. Where a sentence says what the tool does, read "will do".
+Status: M1 is built (`explain` and what it needs). For anything later, read "will do".
 Protocol statements come from read-only experiments on Pharos Atlantic (chain 688689); anything not
 yet confirmed is marked **unverified**.
 
@@ -21,10 +21,12 @@ src/cli/        argument parsing, rendering, exit codes
 test/unit/      offline
 test/live/      read-only calls to a real endpoint, opt in
 test/fixtures/  recorded chain data
+test/helpers/   fixture loading and replay
+scripts/        fixture recorder
 docs/
 ```
 
-Added when needed: `scenarios/` (M2), `scripts/` (M1, fixture recorder), `contracts/` (M5),
+Added when needed: `scenarios/` (M2), `contracts/` (M5),
 `evidence/` (published packs, M4), `site/` (M7, imports the built core).
 
 ## Module boundaries
@@ -105,12 +107,18 @@ Arguments are parsed with `node:util` `parseArgs`.
 
 **explain**
 
-1. Fetch transaction, receipt and block receipts.
-2. Classify from status and logs. Settle the rest with the sender balance at N-1 and N.
+1. Fetch transaction, receipt, the full block and its receipts. Check that the returned fields
+   reproduce the hash and recover the sender, then self-test the endpoint.
+2. Classify from status and logs, checked against the sender balance at N-1 and N. A failed
+   transaction without logs is settled by that balance: other transactions of the sender in the
+   block are subtracted, and if more than one reading fits, the answer is `undetermined`. An
+   unchanged balance also proves nothing when the sender could not have afforded the fee.
 3. Reconcile the payer's vault change across the block with that block's receipts (**unverified**
-   for blocks with several sponsored transactions).
+   for blocks with several sponsored transactions). Not compared when the registry logged an event
+   for that payer in the block.
 4. Replay at N-1 in both fee forms and a body-only call. Say so when replay is inexact because the
-   transaction was not first in its block.
+   transaction was not first in its block. When a sponsored form and the body-only call both revert,
+   that replay line is `undetermined` (the direct `willPay` check arrives with M2).
 
 **check**
 
@@ -163,10 +171,12 @@ below that (default 450), configurable for a dedicated endpoint.
 An unknown error is never reported as a refusal. `eth_sendRawTransaction` is never retried
 automatically.
 
-**Self-test, before any verdict:** with `payer` set, overlay "always false" code on the payer and
-require a revert, then "always true" and require success. An endpoint that ignores `payer` or the
-override would otherwise approve everything. The overlay needs a payer with a real funded vault
-(default FaucetSponsor, configurable). Also check that historical state is served.
+**Self-test, before any verdict:** check the chain ID; then with `payer` set, overlay "always
+false" code on the payer and require a revert, and "always true" and require success, in both fee
+forms. An endpoint that ignores `payer` or the override would otherwise approve everything. The
+overlay needs a payer with a real funded vault (default FaucetSponsor, configurable in the
+library). When an operation reads old state, the sender's nonce at N-1 must equal what the block
+data implies, so an endpoint that silently serves newer state is caught.
 
 ## Keys
 
@@ -217,7 +227,7 @@ never by hand:
   "endpointHost": "...",
   "retrievedAt": "<ISO 8601>",
   "blocks": [{ "number": "...", "hash": "0x..." }],
-  "subject": { "txHash": "0x..." },
+  "subject": { "name": "...", "txHash": "0x..." },
   "exchanges": [{ "method": "...", "params": [], "response": {} }]
 }
 ```
@@ -225,6 +235,7 @@ never by hand:
 - `blocks` lists every block the exchanges read, with its hash.
 - The replay transport matches method and parameters exactly and fails on anything unrecorded.
 - A test rejects fixtures without provenance.
+- `test/fixtures/` is excluded from the formatter, so recorded data is never rewritten.
 - A case the chain has not produced is not fabricated as a fixture. Pure functions are tested with
   plain inputs that are clearly not chain data.
 
@@ -235,6 +246,8 @@ never by hand:
 - Relative imports end in `.ts`; the compiler rewrites them.
 - No `any`. `bigint` for chain quantities. Named exports only.
 - Typed errors; no silent catches.
+- `skipLibCheck` is on: declarations inside viem's dependencies assume DOM types and fail to check
+  in the Node project.
 - Comments explain why.
 - No em dashes in code, comments or docs (a unit test checks this).
 - Dependencies are pinned to exact versions and each is justified below.
@@ -246,7 +259,7 @@ never by hand:
 | `typescript` 7.0.2 | dev | build and type check | now |
 | `@biomejs/biome` 2.6.10 | dev | lint and format in one tool | now |
 | `@types/node` 24.19.4 | dev | types for the lowest supported Node, so newer APIs fail to compile | now |
-| `viem` | runtime | keccak, RLP, ABI, signature recovery and signing (**unverified** that this covers `0x53`) | M1 |
+| `viem` 2.58.10 | runtime | keccak, RLP, ABI, signature recovery. It has **no `0x53` type**: the 14-field layout, both signing digests, canonical-form and signature range checks are our own code on top. Signing (M3) is **unverified** | now |
 | `yaml` | runtime | scenario files | M2 |
 | `solc` 0.8.39 | runtime, loaded only to compile | compiling `.sol` input; Foundry and Hardhat artifacts are also accepted | M5 |
 

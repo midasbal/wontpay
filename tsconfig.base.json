@@ -12,6 +12,8 @@
     "isolatedModules": true,
     "erasableSyntaxOnly": true,
     "rewriteRelativeImportExtensions": true,
-    "declaration": true
+    "declaration": true,
+    // viem's dependencies ship declarations that assume DOM types; do not re-check them.
+    "skipLibCheck": true
   }
 }

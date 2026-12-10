@@ -18,8 +18,10 @@ import {
   type RunOptions,
   resume,
   type Signer,
+  type SizingRequest,
   type Snapshot,
   type Suite,
+  sizeGas,
   snapshot,
   spent,
   verify,
@@ -45,6 +47,7 @@ import { renderExplanation } from './render.ts';
 import { renderCheck, renderSnapshot } from './render-check.ts';
 import { renderProbe, type Written } from './render-probe.ts';
 import { renderEvent, renderPlan, renderResult, renderResume } from './render-prove.ts';
+import { type Current, renderSize } from './render-size.ts';
 import { renderVerify, verdictOf } from './render-verify.ts';
 
 const REPRODUCE_KEYS = '.env.reproduce';
@@ -73,6 +76,8 @@ Usage
                                   the sponsor may be deployed, or a policy that is not yet
   wontpay probe <file>            change one thing at a time in a request the file expects to be
                                   approved, and find where each limit is (sends nothing)
+  wontpay size <file> | --from ..  the lowest gas limit at which the node says a request succeeds,
+                                  and the max fee to go with it: what it reserves (sends nothing)
   wontpay snapshot <file>...      record the starting state of the accounts and the sponsor
   wontpay prove <file>...         commit to the predictions on chain, send, and keep the evidence
   wontpay verify <packDir>        re-derive an evidence pack from the chain (no key)
@@ -92,6 +97,18 @@ Options
 probe
   --step <n>              which request of the file; default: the only one expected to succeed
   --account third=0x..    the account that takes no part; default 0x2222..2222
+
+size
+  --step <n>              which request of the file; default: the only one, or the only one
+                          expected to succeed
+  --from <address> --to <address> --sponsor <address>
+                          the request, instead of a file; also --data <0x..>, --value <amount>,
+                          --payer-data <0x..>
+  --max-fee <amount>      replace the fee rule (twice the base fee, within the vault's cap), such
+                          as "2 gwei"; a value below 1.25 times the base fee prints a warning
+  --margin <gas>          replace the margin rule (the larger of the measured spread and 2,600)
+  --no-window             do not look for where willPay starts to approve (14 requests fewer)
+  --block <number>        size at this block, which every question of the search names
 
 prove
   --key <name=VARIABLE>   which env variable holds the key of a scenario account; repeatable
@@ -175,6 +192,15 @@ function parse(argv: string[]) {
         resume: { type: 'string' },
         rebroadcast: { type: 'boolean' },
         name: { type: 'string' },
+        from: { type: 'string' },
+        to: { type: 'string' },
+        data: { type: 'string' },
+        sponsor: { type: 'string' },
+        value: { type: 'string' },
+        'payer-data': { type: 'string' },
+        'max-fee': { type: 'string' },
+        margin: { type: 'string' },
+        'no-window': { type: 'boolean' },
         json: { type: 'boolean' },
         'no-color': { type: 'boolean' },
         help: { type: 'boolean' },
@@ -193,6 +219,21 @@ type Values = ReturnType<typeof parse>['values'];
 const FLAGS_FOR = {
   explain: ['payer'],
   check: ['payer', 'account', 'block'],
+  size: [
+    'payer',
+    'account',
+    'block',
+    'step',
+    'from',
+    'to',
+    'data',
+    'sponsor',
+    'value',
+    'payer-data',
+    'max-fee',
+    'margin',
+    'no-window',
+  ],
   snapshot: ['account', 'out'],
   probe: ['payer', 'account', 'step', 'out'],
   prove: [
@@ -400,6 +441,138 @@ async function runProbe(files: string[], values: Values, io: Io): Promise<number
       : renderProbe(report, written, io.color && !values['no-color'], io.command),
   );
   return report.concluded ? EXIT.ok : EXIT.cannotJudge;
+}
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+function addressFlag(values: Values, name: 'from' | 'to' | 'sponsor'): `0x${string}` {
+  const given = values[name];
+  if (given === undefined || !ADDRESS.test(given)) {
+    throw new InputError(`--${name} must be an address.`);
+  }
+  return given as `0x${string}`;
+}
+
+function bytesFlag(values: Values, name: 'data' | 'payer-data'): `0x${string}` {
+  const given = values[name] ?? '0x';
+  if (!/^0x([0-9a-fA-F]{2})*$/.test(given)) throw new InputError(`--${name} must be 0x bytes.`);
+  return given as `0x${string}`;
+}
+
+async function runSize(files: string[], values: Values, io: Io): Promise<number> {
+  const flagged = (['from', 'to', 'data', 'sponsor', 'value', 'payer-data'] as const).some(
+    (name) => values[name] !== undefined,
+  );
+  if (values.block !== undefined && !/^\d+$/.test(values.block)) {
+    throw new InputError('--block must be a block number.');
+  }
+  if (values.margin !== undefined && !/^\d+$/.test(values.margin)) {
+    throw new InputError('--margin must be a whole number of gas.');
+  }
+  let maxFee: bigint | undefined;
+  if (values['max-fee'] !== undefined) {
+    const parsed = parseAmount(values['max-fee']);
+    if (parsed === null || parsed <= 0n) {
+      throw new InputError('--max-fee must be an amount such as "2 gwei".');
+    }
+    maxFee = parsed;
+  }
+  let request: SizingRequest;
+  let current: Current | null = null;
+  let quota: 'find' | NonNullable<Suite['quota']> = 'find';
+  let usesNonce = false;
+  if (files.length > 0) {
+    if (flagged) throw new InputError('Give a scenario file or --from --to --sponsor, not both.');
+    const [file, ...extra] = files;
+    if (file === undefined || extra.length > 0) throw new InputError('Usage: wontpay size <file>');
+    const [suite] = loadSuites([file], values, io) as [Suite];
+    if (suite.policy) {
+      throw new InputError('size needs a deployed sponsor; this file names a policy that is not.');
+    }
+    const [wanted, ...more] = values.step ?? [];
+    if (more.length > 0) throw new InputError('size takes one --step.');
+    const sponsored = suite.steps.filter((s) => s.willPay === null);
+    const pick =
+      wanted !== undefined
+        ? suite.steps[stepNumber(wanted, suite) - 1]
+        : sponsored.length === 1
+          ? sponsored[0]
+          : sponsored.filter((s) => s.expect.outcome === 'success').length === 1
+            ? sponsored.find((s) => s.expect.outcome === 'success')
+            : undefined;
+    if (pick === undefined) {
+      throw new InputError(
+        `${file} has ${suite.steps.length} steps: name one with --step <n> (size takes one request).`,
+      );
+    }
+    if (pick.willPay !== null) {
+      throw new InputError('size needs a sponsored request, not a direct call to willPay.');
+    }
+    const from = suite.accounts[pick.from];
+    if (from === undefined) throw new InputError(`Account "${pick.from}" has no address.`);
+    request = {
+      from,
+      to: pick.to,
+      data: pick.data,
+      value: pick.value,
+      payer: suite.sponsor.address,
+      payerData: pick.payerData,
+    };
+    current = {
+      gas: pick.gas,
+      maxFeePerGas: pick.maxFeePerGas,
+      label: `step "${pick.name}" of ${file}`,
+    };
+    if (suite.quota) quota = suite.quota;
+    usesNonce = suite.sponsor.usesNonce;
+  } else {
+    if (values.step !== undefined) throw new InputError('--step needs a scenario file.');
+    if (values.from === undefined || values.to === undefined || values.sponsor === undefined) {
+      throw new InputError(
+        'Usage: wontpay size <file> | --from <a> --to <a> --sponsor <a> [--data ..]',
+      );
+    }
+    let value = 0n;
+    if (values.value !== undefined) {
+      const parsed = parseAmount(values.value);
+      if (parsed === null) throw new InputError('--value must be an amount such as "1 wei".');
+      value = parsed;
+    }
+    request = {
+      from: addressFlag(values, 'from'),
+      to: addressFlag(values, 'to'),
+      data: bytesFlag(values, 'data'),
+      value,
+      payer: addressFlag(values, 'sponsor'),
+      payerData: bytesFlag(values, 'payer-data'),
+    };
+  }
+  const rpc = endpoint(values, io);
+  const report = await sizeGas(rpc, request, {
+    ...selfTestPayer(values),
+    ...(values.block === undefined ? {} : { block: BigInt(values.block) }),
+    ...(maxFee === undefined ? {} : { maxFeePerGas: maxFee }),
+    ...(values.margin === undefined ? {} : { margin: BigInt(values.margin) }),
+    ...(values['no-window'] ? { window: false } : {}),
+    quota,
+    ...(usesNonce ? { usesNonce } : {}),
+  });
+  io.out(
+    values.json
+      ? toJson({
+          schemaVersion: 1,
+          command: 'size',
+          endpointHost: rpc.host,
+          report,
+          ...(current === null ? {} : { current }),
+        })
+      : renderSize(report, io.color && !values['no-color'], current),
+  );
+  return report.status === 'sized' && report.advice !== null
+    ? EXIT.ok
+    : report.status === 'unavailable'
+      ? EXIT.cannotJudge
+      : EXIT.failed;
 }
 
 async function runSnapshot(files: string[], values: Values, io: Io): Promise<number> {
@@ -680,6 +853,7 @@ const COMMANDS = {
   explain: runExplain,
   check: runCheck,
   probe: runProbe,
+  size: runSize,
   snapshot: runSnapshot,
   prove: runProve,
   verify: runVerify,

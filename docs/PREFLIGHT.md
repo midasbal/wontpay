@@ -70,8 +70,9 @@ treated as in [`check --block`](SCENARIOS.md#a-past-block).
 A request that is not a clean success is asked about again, at a limit that should be enough: the
 node's estimate, found at 200,000 or else 2,000,000, plus a tenth. If the answer changes, the gas
 limit was the cause, `gasFinding` says which of four, and `suggestedGas` is a limit at which the node
-approved it. The least limit was not searched for: the node's estimate has run well above it (59,500
-passed where it said 75,542).
+approved it. The least limit is not searched for here: the node's estimate has run well above it (59,500
+passed where it said 75,542). `wontpay size` searches for it, and advises a limit with a margin
+([SIZING.md](SIZING.md)).
 
 | `cause` | What happens | What wontpay says |
 |---|---|---|

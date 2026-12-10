@@ -116,6 +116,16 @@ export { type Authorization, directWillPay, type SimRequest } from './simulate/c
 export { type GasCause, type GasFinding, intrinsicGas } from './simulate/gas.ts';
 export { type Judgement, judge } from './simulate/judge.ts';
 export { type Replay, type ReplayLine, replay } from './simulate/replay.ts';
+export { FEE_HEADROOM, type FeeAdvice, feeRule } from './size/fee.ts';
+export { type Gain, type GainReading, readGain } from './size/gain.ts';
+export { type ConditionReading, MARGIN_FLOOR, type Margin, marginRule } from './size/margin.ts';
+export {
+  type SizingOptions,
+  type SizingReport,
+  type SizingRequest,
+  type SizingStatus,
+  sizeGas,
+} from './size/size.ts';
 export { parseAmount } from './suite/amount.ts';
 export {
   type CheckMethod,

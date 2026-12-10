@@ -62,6 +62,7 @@ Core modules (folders appear with their first code):
 | `evidence` | pack format and verification | M3 |
 | `setup` | run a policy's real constructor and setup calls, build the overlay | M5 |
 | `probe` | change one thing at a time in an approved request, search limits, write scenario files | M7 |
+| `size` | the lowest gas limit at which the node says a request succeeds, the margin, the max fee, the gain, what is not covered | Phase 2 |
 
 A **direct call** step (an ordinary transaction to `willPay`) goes through the same `suite`, `prove`
 and `evidence` modules. For ordering, it is a driver step whose stand-in sponsor always approves and
@@ -83,6 +84,7 @@ const before = await snapshot(rpc, suite);
 // For an undeployed policy, pass its compiled artifact: check(rpc, suite, { policy })
 // probe takes the file's text too, which the files it writes copy from: probe(rpc, text, suite)
 // One request, no file (docs/PREFLIGHT.md): preflight(rpc, { from, to, payer, gas })
+// The lowest limit that succeeds, with margin and max fee (docs/SIZING.md): sizeGas(rpc, request, options)
 
 // Node only
 import { envSigners, fileLedger, loadPolicy, readPack, writePack } from 'wontpay/node';
@@ -112,6 +114,8 @@ is not an importable API.
 node dist/cli/main.js explain <txHash> [--payer <address>]
 node dist/cli/main.js check <suite>... [--account <name=address>]... [--block <number>] [--payer <address>]
 node dist/cli/main.js probe <suite> [--step <n>] [--account <name=address>]... [--out <file>] [--payer <address>]
+node dist/cli/main.js size <suite> [--step <n>] | --from <a> --to <a> --sponsor <a> [--data <hex>]
+    [--max-fee <amount>] [--margin <gas>] [--no-window] [--block <number>]
 node dist/cli/main.js snapshot <suite>... [--account <name=address>]... [--out <file>]
 node dist/cli/main.js prove <suite>... [--key <name=VARIABLE>]... [--key-file <path>]... [--allow-charged]
     [--allow-moves] [--step <n>]... [--max-spend <amount>] [--committer <name>]
@@ -255,6 +259,14 @@ is `undetermined`. A step that differs from its stand-alone answer is marked as 
 
 **preflight** (details in [PREFLIGHT.md](PREFLIGHT.md)): `check` on a one step scenario built in
 memory, its report reshaped; the gas finding is returned as data (`gasFinding`). The ordering driver is not asked for a single step without a quota view.
+
+**size** (details in [SIZING.md](SIZING.md)): `prepare` as `check` does it (self-test, pinned block, the
+sender and the vault, the quota view), then questions the `size` module asks of the node's sponsored
+simulation in the request's own fee form, all at the pinned block: the node's estimate, a bisection for
+the lowest limit that succeeds, a second for where `willPay` starts to approve, the boundary again under
+the access list the node builds and at a later block (the spread), spot checks above, and one ordered
+simulation at two limits for the quota that goes (the gain). The margin, fee, search and gain rules are
+pure functions in `size/margin.ts`, `fee.ts`, `search.ts` and `gain.ts`, tested without a node.
 
 **prove** (details in [PROVE.md](PROVE.md))
 

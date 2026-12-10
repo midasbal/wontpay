@@ -221,6 +221,17 @@ see [SUBMISSION_PROOF.md](SUBMISSION_PROOF.md).
 An approved call that reverts is called `app-revert`: the sponsor is charged and the quota used anyway.
 See [docs/PREFLIGHT.md](docs/PREFLIGHT.md#the-gas-limit).
 
+**What gas limit and max fee should a request carry?** `size` asks the node, at one block, for the
+lowest limit at which the sponsored request succeeds, adds a margin and picks the max fee, and prints
+what that reserves next to what the starter kit would. It sends nothing, and it prints what it did not
+cover. Run on the organizers' sandbox it finds 34,266 for `run(1)` and advises 36,866 gas at 2 gwei:
+[docs/SIZING.md](docs/SIZING.md).
+
+```
+node dist/cli/main.js size scenarios/challenge-sponsor-size.yaml
+node dist/cli/main.js size scenarios/faucet-sponsor-size.yaml
+```
+
 **Test a policy before you deploy it.** Give the contract and its setup calls; the node judges it:
 
 ```

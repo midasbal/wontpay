@@ -1,0 +1,24 @@
+# Sizing a request on ChallengeSponsor: the lowest gas limit at which the node says it succeeds,
+# and the max fee to go with it. Read only: no key, no funds, nothing is sent. Run:
+#   node dist/cli/main.js size scenarios/challenge-sponsor-size.yaml
+#
+# The step's own gas and fee are only what the file says now; size asks the node what the request
+# needs and prints a gas and maxFeePerGas to paste back here.
+version: 1
+name: ChallengeSponsor sizing, run(1)
+
+sponsor:
+  address: 0xfa219F1493D5ee63cEbC266327E40F0A299D431B
+
+accounts:
+  A: 0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37
+  app: 0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983
+
+steps:
+  - name: run(1), the size the starter kit signs
+    from: A
+    to: app
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000001
+    gas: 53_477
+    maxFeePerGas: gasPrice
+    expect: { outcome: success, payer: sponsor }

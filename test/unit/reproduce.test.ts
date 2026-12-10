@@ -114,7 +114,8 @@ test('every bundled pack and scenario is an item', () => {
       .filter((item) => item.startsWith('verify '))
       .map((item) => item.slice(7)),
   );
-  assert.equal(bundledScenarios().length, 23);
+  // 25: the two sizing scenarios (size) are bundled, and are not items of reproduce until pack 08.
+  assert.equal(bundledScenarios().length, 25);
   for (const proof of PROOFS) {
     assert.ok(bundledScenarios().includes(proof.file));
     // The likely cost shown before sending is read from our recorded run.

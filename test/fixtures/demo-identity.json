@@ -815,9 +815,10 @@
  ],
  "addedLater": [
   {
-   "what": "the direct willPay call asked with a fixed gas of 20,000,000 instead of the transaction's gas limit (the question is whether the policy approves, not whether the limit fits). The request is changed and its answer carried over from the recording at the old gas, except where that one ran out of gas",
+   "what": "the direct willPay call asked with a fixed gas of 20,000,000 instead of the transaction's gas limit (the question is whether the policy approves, not whether the limit fits). Each of these answers is the node's own, asked again at that gas and at the recorded block",
    "retrievedAt": "2026-12-10",
-   "exchanges": 1
+   "exchanges": 1,
+   "askedAgain": 1
   }
  ]
 }

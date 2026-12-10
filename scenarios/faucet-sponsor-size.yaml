@@ -1,0 +1,23 @@
+# Sizing a request on FaucetSponsor: the lowest gas limit at which the node says it succeeds, and
+# the max fee to go with it. Read only: no key, no funds, nothing is sent. Run:
+#   node dist/cli/main.js size scenarios/faucet-sponsor-size.yaml
+version: 1
+name: FaucetSponsor sizing, a self transfer
+
+sponsor:
+  address: 0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356
+
+quota:
+  view: allowanceOf(address) returns (uint256 remaining, uint256 period)
+  field: remaining
+
+accounts:
+  # The burn address: it exists, and having no key, nobody can use up its daily allowance.
+  user: 0x000000000000000000000000000000000000dEaD
+
+steps:
+  - name: a transfer to itself
+    from: user
+    to: user
+    gas: 100_000
+    expect: { outcome: success, payer: sponsor, quota: reserved }

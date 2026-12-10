@@ -119,7 +119,7 @@ function amount(value: bigint, what: string, least = 0n): bigint {
 }
 
 /** The one-step scenario `check` is given. Its expectation is not part of the answer. */
-function suiteFor(request: PreflightRequest, options: PreflightOptions): Suite {
+export function suiteFor(request: PreflightRequest, options: PreflightOptions): Suite {
   const payer = address(request.payer, 'payer');
   let quota: Suite['quota'] = null;
   if (options.quota) {

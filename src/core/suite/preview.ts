@@ -118,7 +118,10 @@ export function comparePreview(
   const says = approved
     ? `The sponsor's own preview says ${name}, reserving ${format(raw.reserve)}`
     : `The sponsor's own preview says ${name}`;
-  const approvedByNode = node.outcome === 'success' || node.outcome === 'app-revert';
+  const approvedByNode =
+    node.outcome === 'success' ||
+    node.outcome === 'app-revert' ||
+    node.outcome === 'call-out-of-gas';
   const refusedByNode = node.outcome === 'refused';
   let agrees: SponsorPreview['agrees'] = 'unclear';
   let note: string;

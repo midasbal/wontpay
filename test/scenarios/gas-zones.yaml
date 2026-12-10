@@ -42,7 +42,7 @@ steps:
     data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
     gas: 34265
     maxFeePerGas: "2 gwei"
-    expect: { outcome: undetermined }
+    expect: { outcome: call-out-of-gas, payer: sponsor, quota: reserved }
   - name: "34266 @ 2: the boundary"
     from: a
     to: app
@@ -98,7 +98,7 @@ steps:
     data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
     gas: 34265
     maxFeePerGas: "10 gwei"
-    expect: { outcome: undetermined }
+    expect: { outcome: call-out-of-gas, payer: sponsor, quota: reserved }
   - name: "34266 @ 10: the boundary"
     from: a
     to: app

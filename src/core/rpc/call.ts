@@ -20,6 +20,10 @@ export type CallResult =
   | { kind: 'rejected'; reason: string; funding?: Funding }
   | { kind: 'unknown'; message: string };
 
+/** The node's own answer when the execution runs out of gas (code -32015). */
+export const ranOutOfGas = (result: CallResult): boolean =>
+  result.kind === 'unknown' && /\(code -32015\)$/.test(result.message);
+
 export function readCall(response: RpcResponse): CallResult {
   if ('result' in response) {
     const data = response.result;

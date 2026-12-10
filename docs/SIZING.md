@@ -161,3 +161,18 @@ report.costOfError, report.notes, report.requests;
 
 Also exported: `feeRule`, `marginRule`, `MARGIN_FLOOR`, `readGain`. The modules are under
 `src/core/size/`; the text output is `src/cli/render-size.ts`.
+
+## Checking the rows of a sizing
+
+`check` predicts the rows around the boundary, so that `prove` can send them and `verify` can read them
+back: at the advice and at the boundary `success`, one gas below it `call-out-of-gas` (the sponsor
+approves, the call runs out of gas, status 0, the sponsor pays, the quota is used), and below where
+`willPay` approves `refused`. The `call-out-of-gas` prediction comes from the node's "out of gas"
+answer and the specification. It was not seen on chain when it was written: the first send of such a
+row is the test, and a chain that disagrees (status 1, a different payer, no quota reserved, less than
+the whole limit used) is recorded as a mismatch, never edited away.
+
+At the exact success boundary the ordered simulation spends a few gas of its own and sees the call run
+out of gas where the node does not. For a step on its own (`order: independent`, or a single step) the
+quota of that step is then read from what `willPay` wrote, and the report says so in a note; in a
+`sequential` file with several steps the step stays undetermined.

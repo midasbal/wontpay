@@ -146,7 +146,8 @@ function worded(field: FieldName, value: bigint): string {
   return `${value.toLocaleString('en-US')} wei`;
 }
 
-const included = (outcome: Outcome) => outcome === 'success' || outcome === 'app-revert';
+const included = (outcome: Outcome) =>
+  outcome === 'success' || outcome === 'app-revert' || outcome === 'call-out-of-gas';
 
 function line(spec: Spec, got: StepReport, step: number | null): ProbeLine {
   return {

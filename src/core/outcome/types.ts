@@ -1,7 +1,18 @@
 import type { Address, Hex } from 'viem';
 
-/** `refused`: included after willPay said no. `rejected`: never included. */
-export type Outcome = 'success' | 'app-revert' | 'refused' | 'rejected' | 'undetermined';
+/**
+ * `refused`: included after willPay said no. `rejected`: never included. `call-out-of-gas`: willPay
+ * approved and the call ran out of gas, so the transaction is included with status 0, the sponsor
+ * is charged and the quota is used. It is `app-revert`'s sibling: the call failed because of the gas
+ * limit and not because of the app, and on chain it shows as status 0 with all of the limit used.
+ */
+export type Outcome =
+  | 'success'
+  | 'app-revert'
+  | 'call-out-of-gas'
+  | 'refused'
+  | 'rejected'
+  | 'undetermined';
 
 export type Payer = 'sponsor' | 'sender' | 'nobody' | 'undetermined';
 

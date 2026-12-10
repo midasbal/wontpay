@@ -101,6 +101,34 @@ export interface Attribution {
   verdict: Classification;
 }
 
+/**
+ * An included transaction that failed (status 0), authorized and charged to the sponsor, and used
+ * all of its gas limit, is read as a call that ran out of gas. A call that burns all its gas by
+ * other means (an invalid opcode, say) looks the same: the caveat says so. Nothing else changes.
+ */
+export function withOutOfGas(
+  verdict: Classification,
+  subject: BlockTx,
+  limit: bigint,
+): Classification {
+  if (
+    verdict.outcome !== 'app-revert' ||
+    verdict.paidBy !== 'sponsor' ||
+    subject.status !== 0 ||
+    subject.gasUsed !== limit
+  ) {
+    return verdict;
+  }
+  return {
+    ...verdict,
+    outcome: 'call-out-of-gas',
+    caveats: [
+      ...verdict.caveats,
+      'Status 0 with the whole gas limit used is read as a call that ran out of gas; a call that burns all its gas by other means looks the same.',
+    ],
+  };
+}
+
 export async function attribute(
   rpc: Rpc,
   loaded: Loaded,
@@ -123,7 +151,11 @@ export async function attribute(
     : null;
   const code = hex(await rpc.result('eth_getCode', [subject.from, before]), 'code');
 
-  const verdict = classify({ subject, block, balance, senderHasCode: code !== '0x' });
+  const verdict = withOutOfGas(
+    classify({ subject, block, balance, senderHasCode: code !== '0x' }),
+    subject,
+    tx.gas,
+  );
   const registryTopic = pad(tx.payer).toLowerCase();
   const vaultCheck = vault
     ? checkVault({

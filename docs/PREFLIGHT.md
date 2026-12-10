@@ -41,7 +41,7 @@ Options: `quota: { view, field?, to? }` as in a [scenario](SCENARIOS.md), `usesN
 
 | Field | |
 |---|---|
-| `outcome` | `success`, `app-revert`, `refused`, `rejected` or `undetermined` |
+| `outcome` | `success`, `app-revert`, `call-out-of-gas`, `refused`, `rejected` or `undetermined` |
 | `payer` | `sponsor`, `sender`, `nobody` or `undetermined`. `refused` means the **sender** pays |
 | `method`, `detail` | how the answer was reached, in words |
 | `block` | number, base fee, timestamp |
@@ -78,7 +78,7 @@ passed where it said 75,542). `wontpay size` searches for it, and advises a limi
 |---|---|---|
 | `below-intrinsic` | The limit is under what the request costs before anything runs: 21,000 plus its data. | `outcome` is `rejected`, payer `nobody`. The specification makes such a transaction invalid, so it cannot be included and nobody is charged. How the node answers a real send was **not observed**: wontpay sends nothing. |
 | `sponsor-check` | Enough for that, not for the sponsor's `willPay`. Its check runs out of gas, the node's simulation reverts, and the call alone succeeds. | `outcome` is `refused`, `payer` is the sender and the quota does not change, at any fee: the sender pays, although the sponsor approves at a higher limit. An out-of-gas inside `willPay` rolls back its writes, so it cannot have reserved anything, and the answer is read from the finding and not from a quota that this step never changed. That is the prediction; no such transaction was sent. |
-| `call` | Enough for `willPay`, not for the call. The node answers "out of gas", where a failing `willPay` makes it answer with a revert. | `outcome` stays `undetermined`: the sponsor approves, the call runs out of gas, the transaction is included, the sponsor is charged and the quota is used. By the specification, a body that runs out of gas leaves the payer charged; not observed on chain. |
+| `call` | Enough for `willPay`, not for the call. The node answers "out of gas", where a failing `willPay` makes it answer with a revert. | `outcome` is `call-out-of-gas`, payer `sponsor`: the sponsor approves, the call runs out of gas, the transaction is included with status 0, the sponsor is charged and the quota is used (limit times `maxFeePerGas`). **Predicted from the node's answer and the specification; not seen on chain until [pack 08](SIZING.md) row 3 is sent.** On chain it would show as status 0 with the whole gas limit used, the sponsor's vault paying, and the quota reserved; `verify` reads exactly that, and a different result is recorded as a mismatch. |
 | `too-high` | The sponsor refuses the limit itself and approves a lower one. | `outcome` is `refused`, with the quota each limit would set aside at gas times `maxFeePerGas`. |
 
 **What counts as the intrinsic cost** was read from the node, one limit below and at the value: 21,000;

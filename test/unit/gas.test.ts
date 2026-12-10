@@ -103,8 +103,8 @@ test('case b: enough for the transaction, not for willPay: refused, the sender p
 test('case c: enough for willPay, not for the call: the sponsor is charged and the quota used', async () => {
   const { fixture, suite, options } = faucet();
   const step = (await check(replayRpc(fixture), suite, options)).steps[2];
-  // Not claimed as an app-revert: the node's answer is "out of gas", so the outcome stays open.
-  assert.deepEqual([step?.outcome, step?.payer], ['undetermined', 'undetermined']);
+  // Not an app-revert: the node's answer is "out of gas", which has its own outcome.
+  assert.deepEqual([step?.outcome, step?.payer], ['call-out-of-gas', 'sponsor']);
   assert.deepEqual([step?.gas.finding?.cause, step?.gas.finding?.suggestedGas], ['call', 131_205n]);
   const text = step?.gas.finding?.summary ?? '';
   assert.match(text, /covers the sponsor's willPay but not the call/);

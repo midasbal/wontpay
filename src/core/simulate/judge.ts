@@ -1,6 +1,6 @@
 /** Turns what the simulation calls answered into one outcome. Never guesses. */
 import type { Outcome } from '../outcome/types.ts';
-import type { CallResult } from '../rpc/call.ts';
+import { type CallResult, ranOutOfGas } from '../rpc/call.ts';
 import type { Authorization } from './calls.ts';
 
 export interface Evidence {
@@ -25,6 +25,15 @@ export interface Judgement {
   detail: string;
   by: 'sponsored' | 'direct';
 }
+
+/**
+ * The node answers "out of gas" for a request whose willPay it let through, where a willPay that
+ * fails comes back as a revert (observed on ChallengeSponsor and FaucetSponsor, 2026-12-10). By the
+ * specification the transaction is then included with status 0 and the sponsor is charged. That part
+ * was not seen on chain when this was written: it is the prediction pack 08 row 3 tests.
+ */
+const CALL_OUT_OF_GAS =
+  "willPay approves, and the node answers that the call runs out of gas at this limit: the transaction would be included with status 0, the sponsor charged and the quota used (predicted from the node's answer)";
 
 const sponsored = (outcome: Outcome, detail: string): Judgement => ({
   outcome,
@@ -57,8 +66,8 @@ function afterDirectApproval(body: CallResult, fit: CallResult | undefined): Jud
       'willPay approves when asked directly, and the node simulates the request to success',
     );
   }
+  if (ranOutOfGas(fit)) return direct('call-out-of-gas', CALL_OUT_OF_GAS);
   if (fit.kind === 'unknown') {
-    // After approval the call itself ran out of gas: the node's answer is not an app revert.
     return direct(
       'undetermined',
       `willPay approves when asked directly; the node's simulation of the request answers: ${fit.message}`,
@@ -99,6 +108,7 @@ export function judge({
       : afterDirectApproval(body, fit);
   }
 
+  if (ranOutOfGas(got) && known !== 'refused') return sponsored('call-out-of-gas', CALL_OUT_OF_GAS);
   if (got.kind === 'unknown') return sponsored('undetermined', got.message);
   if (got.kind === 'ok') {
     return known === 'refused'

@@ -78,8 +78,8 @@ const ZONES: Row[] = [
   [21_000, 'rejected', 'nobody', 'admission', 'below-intrinsic'],
   [30_000, 'refused', 'sender', 'gas-finding', 'sponsor-check'],
   [33_956, 'refused', 'sender', 'gas-finding', 'sponsor-check'],
-  // Inside the window: willPay approves, the call runs out of gas. Not upgraded to app-revert.
-  [34_265, 'undetermined', 'undetermined', 'direct-will-pay', 'call'],
+  // Inside the window: willPay approves, the call runs out of gas. Its own outcome, not app-revert.
+  [34_265, 'call-out-of-gas', 'sponsor', 'direct-will-pay', 'call'],
   [34_266, 'success', 'sponsor', 'direct-will-pay', null],
   [35_000, 'success', 'sponsor', 'direct-will-pay', null],
   [36_866, 'success', 'sponsor', 'direct-will-pay', null],
@@ -123,11 +123,22 @@ test('inside the window the verdict is case c: the sponsor approves, the call ru
   for (const index of [3, 11]) {
     const step = report.steps[index];
     assert.equal(step?.gas.limit, 34_265n);
-    assert.equal(step?.outcome, 'undetermined');
+    assert.equal(step?.outcome, 'call-out-of-gas');
+    assert.equal(step?.payer, 'sponsor');
     assert.equal(step?.gas.finding?.cause, 'call');
     assert.match(step?.gas.finding?.summary ?? '', /covers the sponsor's willPay but not the call/);
-    assert.doesNotMatch(step?.detail ?? '', /sender pays|runs out of gas at/);
-    assert.match(step?.detail ?? '', /willPay approves when asked directly/);
+    // Not the sponsor-check reading, where the sender pays and willPay's writes are rolled back.
+    assert.doesNotMatch(step?.detail ?? '', /sender pays|willPay runs out of gas at/);
+    assert.match(
+      step?.detail ?? '',
+      /willPay approves, and the node answers that the call runs out of gas/,
+    );
+    // The quota that goes is the limit times the max fee: 34,265 x 2 gwei, or x 10 gwei.
+    const fee = index === 3 ? 2n : 10n;
+    assert.equal(
+      typeof step?.quota === 'object' && step.quota !== null ? step.quota.change : null,
+      -34_265n * fee * 1_000_000_000n,
+    );
   }
 });
 
@@ -157,7 +168,9 @@ const rejected: CallResult = { kind: 'rejected', reason: 'no' };
 type Fit = [fit: CallResult | undefined, body: CallResult, outcome: Outcome];
 const FITS: Fit[] = [
   [ok, ok, 'success'],
-  [oog, ok, 'undetermined'],
+  [oog, ok, 'call-out-of-gas'],
+  // Constructed: an unknown answer that is not the node's out-of-gas one stays open.
+  [{ kind: 'unknown', message: 'timeout (code -32000)' }, ok, 'undetermined'],
   [empty, ok, 'refused'],
   [bare, ok, 'refused'],
   [app, app, 'app-revert'],
@@ -185,5 +198,28 @@ test('with the direct answer approving, the node simulation reads whether the li
   assert.equal(
     judge({ sponsored: ok, body: ok, direct: 'refused', directDecides: true, fit: ok }).outcome,
     'refused',
+  );
+});
+
+test('at the exact success boundary the quota is read from willPay, and the report says how', async () => {
+  const { fixture, suite, options } = recordedCheck('check-gas-zones');
+  const report = await check(replayRpc(fixture), suite, options);
+  // The driver spends a few gas of its own and sees the call fail at 34,266, where the node succeeds.
+  for (const [index, fee] of [
+    [4, 2n],
+    [12, 10n],
+  ] as const) {
+    const step = report.steps[index];
+    assert.equal(step?.gas.limit, 34_266n);
+    assert.deepEqual([step?.outcome, step?.payer], ['success', 'sponsor']);
+    assert.equal(
+      typeof step?.quota === 'object' && step.quota !== null ? step.quota.change : null,
+      -34_266n * fee * 1_000_000_000n,
+    );
+    assert.ok(step?.caveats.some((c) => c.startsWith('The sequence driver spends a few gas')));
+  }
+  // Said of nothing else: 35,000 gas has room, and the driver agrees with the node there.
+  assert.ok(
+    !report.steps[5]?.caveats.some((c) => c.startsWith('The sequence driver spends a few gas')),
   );
 });

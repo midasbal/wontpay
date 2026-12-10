@@ -19,7 +19,14 @@ import type {
 } from './types.ts';
 import { mustHold } from './watch.ts';
 
-const OUTCOMES: Outcome[] = ['success', 'app-revert', 'refused', 'rejected', 'undetermined'];
+const OUTCOMES: Outcome[] = [
+  'success',
+  'app-revert',
+  'call-out-of-gas',
+  'refused',
+  'rejected',
+  'undetermined',
+];
 const PAYERS: Payer[] = ['sponsor', 'sender', 'nobody', 'undetermined'];
 const NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 const ZERO = '0x0000000000000000000000000000000000000000';

@@ -105,7 +105,9 @@ function details(
     gasPrice !== null &&
     !step.willPay &&
     gas.maxFeePerGas !== gasPrice &&
-    (step.outcome === 'success' || step.outcome === 'app-revert')
+    (step.outcome === 'success' ||
+      step.outcome === 'app-revert' ||
+      step.outcome === 'call-out-of-gas')
   ) {
     add(
       `fee: maxFeePerGas ${gwei(gas.maxFeePerGas)} is not the node's gas price of ${gwei(gasPrice)}, which the starter kit signs. A policy that reserves gas x maxFeePerGas sets aside ${formatAmount(gas.reservation)} here and ${formatAmount(gas.limit * gasPrice)} at ${gwei(gasPrice)}.`,
@@ -146,6 +148,7 @@ const WORDS = [
   '  - fee forms: the same request put to the node with gasPrice, or with maxFeePerGas.',
   '  - call alone: the same call without a sponsor.',
   '  - app-revert: the sponsor approves and the call reverts. The transaction is included, the sponsor is charged and the quota is used.',
+  '  - call-out-of-gas: the sponsor approves and the call runs out of gas at the limit. Included with status 0, the sponsor is charged and the quota is used.',
   '  - intrinsic cost: what a transaction costs before anything in it runs: 21,000 plus its data.',
   '  - asked again: the same request put to the node at another gas limit, to see whether the limit changes the answer.',
 ];

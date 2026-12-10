@@ -200,7 +200,26 @@ const payerOf = (outcome: Outcome, self: boolean): Payer => {
 };
 
 const included = (outcome: Outcome) => outcome !== 'rejected';
+/**
+ * The driver stands in for willPay's effects, with ample gas for the call. A request whose call runs
+ * out of gas at its own limit is approved all the same, so the driver may see it succeed or fail.
+ */
+const driverAgrees = (judged: Outcome, ran: Outcome) =>
+  judged === ran || (judged === 'call-out-of-gas' && (ran === 'success' || ran === 'app-revert'));
 const mayHaveWritten = (outcome: Outcome) => outcome !== 'rejected' && outcome !== 'refused';
+
+/**
+ * Whether the driver and the node agree that the sponsor approved. The driver spends a few gas of its
+ * own, so at the exact limit where the call just succeeds it can see the call run out of gas where the
+ * node does not. What willPay wrote to the quota is the same either way; what the call itself writes
+ * is not simulated then. Used only where steps are not carried into each other.
+ */
+const approvalAgrees = (judged: Outcome, ran: Outcome) =>
+  (judged === 'success' || judged === 'app-revert' || judged === 'call-out-of-gas') &&
+  (ran === 'success' || ran === 'app-revert');
+
+const DRIVER_GAS =
+  'The sequence driver spends a few gas of its own and saw the call end differently from the node here, at the edge of what it needs. The quota below is what willPay wrote, as the driver read it; what the call itself writes is not simulated.';
 
 /** The endpoint tested, the block pinned, the accounts read and any overlay laid. */
 export async function prepare(rpc: Rpc, given: Suite, options: CheckOptions = {}) {
@@ -862,7 +881,14 @@ export async function predictMoves(
   );
   const result = 'ran' in ran ? ran.ran[0] : undefined;
   // A driver that does not answer like the node says nothing about what would move.
-  if (!result || result.outcome !== judged.outcome) return unknown;
+  if (
+    !result ||
+    !(
+      driverAgrees(judged.outcome, result.outcome) || approvalAgrees(judged.outcome, result.outcome)
+    )
+  ) {
+    return unknown;
+  }
   const before = decodeBatch(view, result.quotaBefore, held.length + 1);
   const after = decodeBatch(view, result.quotaAfter, held.length + 1);
   return held.map(({ name }, i) => {
@@ -926,7 +952,8 @@ async function applyOrder(
         runnable.map((a) => sequenceStep(a, 0n)),
       );
   const sequential = suite.order === 'sequential';
-  const carried = sequential && runnable.length > 1 ? await run(true, inOrder) : isolated;
+  const carries = sequential && runnable.length > 1;
+  const carried = carries ? await run(true, inOrder) : isolated;
   const results = (r: Awaited<ReturnType<typeof run>>): SequenceOutcome[] | null =>
     'ran' in r ? r.ran : null;
   const single = results(isolated);
@@ -964,8 +991,10 @@ async function applyOrder(
     const index = driven(a) ? position++ : -1;
     const own = index < 0 ? null : (single?.[index] ?? null);
     const seq = index < 0 ? null : (ordered?.[index] ?? null);
-    const faithful = own !== null && own.outcome === a.outcome;
+    const exact = own !== null && driverAgrees(a.outcome, own.outcome);
+    const faithful = exact || (own !== null && !carries && approvalAgrees(a.outcome, own.outcome));
     const caveats = [...a.caveats];
+    if (faithful && !exact) caveats.push(DRIVER_GAS);
 
     let outcome = a.outcome;
     let method = a.method;

@@ -195,6 +195,8 @@ export function summarize(story: Explanation): string {
       return `The sponsor paid ${amount}: approved, and the call succeeded.`;
     case 'app-revert':
       return `The sponsor paid ${amount}: approved, but the call itself reverted.`;
+    case 'call-out-of-gas':
+      return `The sponsor paid ${amount}: approved, but the call ran out of gas.`;
     case 'refused':
       return `The sender paid ${amount}: the sponsor refused this request.`;
     default:

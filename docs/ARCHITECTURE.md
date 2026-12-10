@@ -96,11 +96,11 @@ const proven = await verify(rpc, readPack(packDir));
 One vocabulary for predicted and observed results:
 
 ```ts
-type Outcome = 'success' | 'app-revert' | 'refused' | 'rejected' | 'undetermined';
+type Outcome = 'success' | 'app-revert' | 'call-out-of-gas' | 'refused' | 'rejected' | 'undetermined';
 type Payer = 'sponsor' | 'sender' | 'nobody' | 'undetermined';
 ```
 
-`refused` means included on chain after `willPay` said no. `rejected` means not included while the run lasted. Each
+`refused` means included on chain after `willPay` said no. `rejected` means not included while the run lasted. `call-out-of-gas` means `willPay` approved and the call ran out of gas: included with status 0, the sponsor charged and the quota used. `check` predicts it from the node's "out of gas" answer, and the observation reads it from the chain as status 0 with the whole gas limit used and the sponsor paying (`withOutOfGas`, `outcome/attribute.ts`). Each
 judgement carries the observations behind it, its method (`sponsored-gas-price`,
 `sponsored-max-fee`, `direct-will-pay`, `ordered-will-pay`, `admission`, `body-only`, `receipt`,
 `balances`) and its caveats.

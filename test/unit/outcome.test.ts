@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type BlockTx, checkVault, classify } from '../../src/core/index.ts';
+import { withOutOfGas } from '../../src/core/outcome/attribute.ts';
 
 const SENDER = '0x1111111111111111111111111111111111111111';
 const SPONSOR = '0x2222222222222222222222222222222222222222';
@@ -96,4 +97,26 @@ test('vault reconciliation reports a mismatch or why it cannot compare', () => {
   assert.equal(checkVault({ ...input, after: 900n }).status, 'differs');
   assert.equal(checkVault({ ...input, registryEvents: 1 }).status, 'not-comparable');
   assert.equal(checkVault({ ...input, subjectChargedToVault: null }).status, 'not-comparable');
+});
+
+// call-out-of-gas: status 0, authorized, the sponsor charged, and all of the gas limit used.
+// Constructed receipts: no such transaction is on chain yet (pack 08 row 3 is the experiment).
+test('a failed call that used its whole gas limit is read as out of gas, nothing else is', () => {
+  const read = (over: Partial<BlockTx>, limit: bigint, balanceChange = 0n) =>
+    withOutOfGas(judge([tx(0, over)], balanceChange), tx(0, over), limit);
+  const out = read({ gasUsed: 34_265n, logCount: 1 }, 34_265n);
+  assert.deepEqual(verdict(out), ['call-out-of-gas', 'sponsor']);
+  assert.match(out.caveats.join(' '), /burns all its gas by other means looks the same/);
+  // Less than the limit used: an ordinary app revert.
+  assert.deepEqual(verdict(read({ gasUsed: 34_233n, logCount: 1 }, 150_000n)), [
+    'app-revert',
+    'sponsor',
+  ]);
+  // The sender paid: a refusal is not relabelled, even when it used its whole limit.
+  assert.deepEqual(verdict(read({ gasUsed: 30_000n }, 30_000n, -30_000n)), ['refused', 'sender']);
+  // A success that used its whole limit is still a success.
+  assert.deepEqual(verdict(read({ gasUsed: 100n, status: 1, logCount: 1 }, 100n)), [
+    'success',
+    'sponsor',
+  ]);
 });

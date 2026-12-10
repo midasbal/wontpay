@@ -53,7 +53,7 @@ steps:                         # in the order you would send them
                                # `gasPrice` is the node's eth_gasPrice, what the starter kit signs
     maxPriorityFeePerGas: 0    # optional; default: 0
     expect:
-      outcome: success         # success, app-revert, refused, rejected, undetermined
+      outcome: success         # success, app-revert, call-out-of-gas, refused, rejected, undetermined
       payer: sponsor           # optional: sponsor, sender, nobody, undetermined
       quota: reserved          # optional: unchanged, reserved, or a change such as -5 gwei
 ```
@@ -158,7 +158,7 @@ always tell the difference, so a call can spend a quota. A step with `willPay` d
       # nonce: 7               # claimed; default: the claimed account's own
       # calls: []              # claimed list of {to, value, data}, instead of to, value, data
     expect:
-      outcome: success         # of the transaction: success, app-revert, rejected, undetermined
+      outcome: success         # of the transaction: success, app-revert, call-out-of-gas, rejected, undetermined
       payer: sender            # sender, nobody
       returns: false           # willPay's answer. Simulation only, see below
       quota: unchanged         # of the claimed sender
@@ -278,6 +278,7 @@ one is refused without being repeated, in case a key was pasted.
 | `fee forms` | the same request put to the node with `gasPrice`, or with `maxFeePerGas` |
 | `call alone` | the same call without a sponsor |
 | `app-revert` | the sponsor approves and the call reverts. The transaction is included, the sponsor is charged and the quota is used anyway, because `willPay`'s writes are kept when the call fails. Both node forms read `undetermined` for it: the node's sponsored simulation cannot tell an app revert from a refusal, so `willPay` is asked directly |
+| `call-out-of-gas` | the sponsor approves and the call runs out of gas at its limit (the node answers "out of gas", where a failing `willPay` makes it revert). The transaction is included with status 0, the sponsor is charged and the quota is used. A prediction: on chain it is read as status 0, the sponsor paying, and all of the gas limit used, which a call that burns its gas by other means also shows |
 | `intrinsic cost` | what a transaction costs before anything in it runs: 21,000 plus its data ([how it is counted](PREFLIGHT.md#the-gas-limit)) |
 | `asked again` | the same request put to the node at another gas limit, to see whether the limit changes the answer |
 | `ordered willPay` | the answer depends on earlier steps and comes from replaying the order |

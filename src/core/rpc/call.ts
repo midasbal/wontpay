@@ -11,7 +11,11 @@ export type Funding = 'water-level' | 'max-gas-price' | 'withdrawal';
 /** What an `eth_call` answered. An unrecognised error is never read as a revert. */
 export type CallResult =
   | { kind: 'ok'; data: Hex }
-  | { kind: 'revert' }
+  /**
+   * `data`: what the node returned with the revert, when it returned any. The sponsor's own gas
+   * failure comes back empty (`0x`); a revert inside the app carries the app's error.
+   */
+  | { kind: 'revert'; data?: Hex }
   /** `funding`: one of the node's checks of the sponsor's vault, by what it checks. */
   | { kind: 'rejected'; reason: string; funding?: Funding }
   | { kind: 'unknown'; message: string };
@@ -22,8 +26,12 @@ export function readCall(response: RpcResponse): CallResult {
     if (typeof data === 'string' && data.startsWith('0x')) return { kind: 'ok', data: data as Hex };
     return { kind: 'unknown', message: 'eth_call returned a non-hex result' };
   }
-  const { code, message } = response.error;
-  if (code === 3) return { kind: 'revert' };
+  const { code, message, data } = response.error;
+  if (code === 3) {
+    return typeof data === 'string' && /^0x[0-9a-fA-F]*$/.test(data)
+      ? { kind: 'revert', data: data as Hex }
+      : { kind: 'revert' };
+  }
   if (code === -32600 && /errcode: 165\b/.test(message)) {
     return {
       kind: 'rejected',

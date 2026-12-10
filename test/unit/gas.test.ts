@@ -150,7 +150,11 @@ test('the note about the node estimate no longer waits for a success', async () 
       : undefined;
   };
   const step = (await check(replayRpc(fixture, tamper), suite, options)).steps[1];
-  assert.equal(step?.outcome, 'refused');
+  // willPay approves when asked directly with ample gas, the call alone succeeds, the node's
+  // simulation reverts, and asking again at a higher limit did not show gas to be the cause: the
+  // verdict is not guessed.
+  assert.equal(step?.outcome, 'undetermined');
+  assert.match(step?.detail ?? '', /too little gas\?/);
   assert.equal(step?.gas.finding, null);
   assert.ok(
     step?.caveats.includes("The gas limit is below the node's sponsored estimate of 76345."),

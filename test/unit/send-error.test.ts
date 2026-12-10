@@ -16,7 +16,7 @@ import {
   type RpcResponse,
 } from '../../src/core/index.ts';
 import { constructedChain, SPONSOR } from '../helpers/chain.ts';
-import { loadFixture, loadSuite, root } from '../helpers/fixtures.ts';
+import { fixtureNames, loadFixture, loadSuite, root } from '../helpers/fixtures.ts';
 import { FUNDED, SCENARIO } from '../helpers/run.ts';
 
 const text = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -209,9 +209,9 @@ test('-32011 is read from the library error and from a node answer; a send is no
 
 test('-32015, -32029, -32013 and -32012 are in the table with the strings we recorded', async () => {
   const { rpc } = node(FUNDED_VAULT);
-  const gas = loadFixture('check-ref-gas').exchanges.find(
-    (e) => 'error' in e.response && e.response.error.code === -32015,
-  );
+  const gas = fixtureNames
+    .flatMap((name) => loadFixture(name).exchanges)
+    .find((e) => 'error' in e.response && e.response.error.code === -32015);
   assert.ok(gas && 'error' in gas.response);
   const outOfGas = await describeSendError(rpc, gas.response.error, { at: 'simulation' });
   assert.equal(outOfGas.kind, 'out-of-gas');

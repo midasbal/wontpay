@@ -1,0 +1,129 @@
+# ChallengeSponsor, A calls run(1) on the ReferenceApp, at eight gas limits and two max fees. The
+# recording is chain data (check-gas-zones); this file only asks the questions.
+version: 1
+name: "Gas zones: run(1) on ChallengeSponsor by gas limit and max fee"
+order: independent
+
+sponsor:
+  address: 0xfa219F1493D5ee63cEbC266327E40F0A299D431B
+
+quota:
+  view: remainingBudgetWei(address) returns (uint256)
+
+accounts:
+  app: 0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983
+  a: 0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37
+
+steps:
+  - name: "21000 @ 2: below intrinsic"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 21000
+    maxFeePerGas: "2 gwei"
+    expect: { outcome: rejected, payer: nobody }
+  - name: "30000 @ 2: willPay out of gas"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 30000
+    maxFeePerGas: "2 gwei"
+    expect: { outcome: refused, payer: sender }
+  - name: "33956 @ 2: just below approval"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 33956
+    maxFeePerGas: "2 gwei"
+    expect: { outcome: refused, payer: sender }
+  - name: "34265 @ 2: inside the window"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 34265
+    maxFeePerGas: "2 gwei"
+    expect: { outcome: undetermined }
+  - name: "34266 @ 2: the boundary"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 34266
+    maxFeePerGas: "2 gwei"
+    expect: { outcome: success, payer: sponsor }
+  - name: "35000 @ 2: above the boundary"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 35000
+    maxFeePerGas: "2 gwei"
+    expect: { outcome: success, payer: sponsor }
+  - name: "36866 @ 2: advised"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 36866
+    maxFeePerGas: "2 gwei"
+    expect: { outcome: success, payer: sponsor }
+  - name: "300001 @ 2: above the cap"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 300001
+    maxFeePerGas: "2 gwei"
+    expect: { outcome: refused, payer: sender }
+  - name: "21000 @ 10: below intrinsic"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 21000
+    maxFeePerGas: "10 gwei"
+    expect: { outcome: rejected, payer: nobody }
+  - name: "30000 @ 10: willPay out of gas"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 30000
+    maxFeePerGas: "10 gwei"
+    expect: { outcome: refused, payer: sender }
+  - name: "33956 @ 10: just below approval"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 33956
+    maxFeePerGas: "10 gwei"
+    expect: { outcome: refused, payer: sender }
+  - name: "34265 @ 10: inside the window"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 34265
+    maxFeePerGas: "10 gwei"
+    expect: { outcome: undetermined }
+  - name: "34266 @ 10: the boundary"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 34266
+    maxFeePerGas: "10 gwei"
+    expect: { outcome: success, payer: sponsor }
+  - name: "35000 @ 10: above the boundary"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 35000
+    maxFeePerGas: "10 gwei"
+    expect: { outcome: success, payer: sponsor }
+  - name: "36866 @ 10: advised"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 36866
+    maxFeePerGas: "10 gwei"
+    expect: { outcome: success, payer: sponsor }
+  - name: "300001 @ 10: above the cap"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 300001
+    maxFeePerGas: "10 gwei"
+    expect: { outcome: refused, payer: sender }

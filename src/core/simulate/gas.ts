@@ -98,6 +98,11 @@ export interface GasInput {
   direct: Authorization | null;
   /** The direct willPay answer rules, not the node's sponsored form. */
   directDecides: boolean;
+  /**
+   * With `directDecides`: the node's simulation with the request's own fee fields, which reads
+   * whether the request fits in its gas limit. Absent where the node's simulation cannot be used.
+   */
+  fit?: CallResult;
 }
 
 export interface GasDiagnosis {
@@ -146,7 +151,12 @@ async function succeedsAt(rpc: Rpc, input: GasInput, gas: bigint): Promise<boole
  * of gas after approval makes it answer "out of gas". Observed on FaucetSponsor, 2026-12-10.
  */
 function runsOutIn(input: GasInput): 'sponsor-check' | 'call' {
-  if (input.directDecides) return input.direct === 'approved' ? 'call' : 'sponsor-check';
+  if (input.directDecides) {
+    // The direct answer (ample gas) says the policy approves; the node's simulation with the
+    // request's own fee fields says which side ran out: a revert is willPay, "out of gas" the call.
+    if (input.direct !== 'approved') return 'sponsor-check';
+    return input.fit?.kind === 'revert' ? 'sponsor-check' : 'call';
+  }
   return input.sponsored.kind === 'unknown' ? 'call' : 'sponsor-check';
 }
 

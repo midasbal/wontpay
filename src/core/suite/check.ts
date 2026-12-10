@@ -654,7 +654,10 @@ export async function judgeStep(
     const sponsored: CallResult = aboutNow(gasPrice)
       ? { kind: 'unknown', message: NOT_AT_THIS_BLOCK }
       : gasPrice;
-    const judged = judge({ sponsored, body, direct, directDecides });
+    // The request's own fee fields are what shows whether it fits in its gas limit; where the
+    // node cannot simulate this block (funding judged now) there is nothing to read.
+    const fit = directDecides && !aboutNow(maxFee) ? maxFee : undefined;
+    const judged = judge({ sponsored, body, direct, directDecides, ...(fit ? { fit } : {}) });
     outcome = judged.outcome;
     detail = judged.detail;
     if (judged.by === 'direct') method = 'direct-will-pay';
@@ -691,6 +694,7 @@ export async function judgeStep(
       body,
       direct,
       directDecides,
+      ...(directDecides && !aboutNow(maxFee) ? { fit: maxFee } : {}),
     });
     ({ estimate, finding } = diagnosis);
   }

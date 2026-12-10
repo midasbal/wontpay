@@ -289,7 +289,9 @@ one is refused without being repeated, in case a key was pasted.
 | `????` | undetermined: not a pass and not a failure |
 
 `willPay` is asked directly when the sponsored simulation reverts, when `maxFeePerGas` is above the
-base fee, and when `usesNonce` is true.
+base fee, and when `usesNonce` is true. The direct call answers whether the policy approves the
+context, so it is given a fixed generous gas, not the step's `gas`; whether the step fits in its own
+`gas` is read from the node's sponsored simulation.
 
 Which endpoints work is in the [README](../README.md#endpoints).
 

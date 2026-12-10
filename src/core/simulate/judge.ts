@@ -11,6 +11,13 @@ export interface Evidence {
   direct: Authorization | null;
   /** The node's form cannot express this request's context, so the direct answer rules. */
   directDecides: boolean;
+  /**
+   * Only with `directDecides`: the node's simulation that shows willPay the request's own fee
+   * fields. The direct answer says whether the policy approves; this one says whether the request
+   * fits in its gas limit, which a direct call (given generous gas) does not test. Absent when the
+   * node's simulation cannot be used at this block.
+   */
+  fit?: CallResult;
 }
 
 export interface Judgement {
@@ -36,7 +43,50 @@ function afterApproval(body: CallResult): Judgement {
   return direct('undetermined', 'willPay approves, but the call alone cannot be judged');
 }
 
-export function judge({ sponsored: got, body, direct: asked, directDecides }: Evidence): Judgement {
+/**
+ * The policy approves (asked directly, with ample gas). Whether the request also fits in its gas
+ * limit is read from the node's simulation with the request's own fee fields.
+ */
+function afterDirectApproval(body: CallResult, fit: CallResult | undefined): Judgement {
+  if (fit === undefined || (fit.kind !== 'ok' && fit.kind !== 'revert' && fit.kind !== 'unknown')) {
+    return afterApproval(body);
+  }
+  if (fit.kind === 'ok') {
+    return direct(
+      'success',
+      'willPay approves when asked directly, and the node simulates the request to success',
+    );
+  }
+  if (fit.kind === 'unknown') {
+    // After approval the call itself ran out of gas: the node's answer is not an app revert.
+    return direct(
+      'undetermined',
+      `willPay approves when asked directly; the node's simulation of the request answers: ${fit.message}`,
+    );
+  }
+  if (body.kind === 'ok') {
+    return direct(
+      'refused',
+      'willPay approves with ample gas, yet the request reverts at this limit while the call alone succeeds: willPay runs out of gas',
+    );
+  }
+  // Both revert. A willPay that runs out of gas comes back empty; an app revert carries its error.
+  if (fit.data === '0x') {
+    return direct(
+      'undetermined',
+      'willPay approves, but the request and the call alone both revert without a reason: a willPay out of gas and an app revert look the same',
+    );
+  }
+  return afterApproval(body);
+}
+
+export function judge({
+  sponsored: got,
+  body,
+  direct: asked,
+  directDecides,
+  fit,
+}: Evidence): Judgement {
   if (got.kind === 'rejected') return sponsored('rejected', got.reason);
   const known = asked === 'unknown' ? null : asked;
 
@@ -46,7 +96,7 @@ export function judge({ sponsored: got, body, direct: asked, directDecides }: Ev
     }
     return known === 'refused'
       ? direct('refused', 'willPay refuses when asked directly')
-      : afterApproval(body);
+      : afterDirectApproval(body, fit);
   }
 
   if (got.kind === 'unknown') return sponsored('undetermined', got.message);

@@ -160,9 +160,25 @@ and evidence in [PROVE.md](PROVE.md).
    whatever the simulation said.
 5. `willPay` asked directly, with the exact context including the nonce, when a sponsored form
    reverts, when `maxFee` exceeds the base fee, or when the policy is declared to use the nonce. In
-   the last two cases the direct answer rules. With `gasPrice` set the node reports the real base
-   fee in such a call (**observed**); the sender balance is raised by `gas x gasPrice` so that the
-   policy sees the real balance.
+   the last two cases the direct answer rules **for the policy**. With `gasPrice` set the node
+   reports the real base fee in such a call (**observed**); the sender balance is raised by
+   `gas x gasPrice` so that the policy sees the real balance.
+
+   **The direct call gets a fixed gas of 20,000,000 (`MAX_AUTHORIZATION_GAS`), not the
+   transaction's gas limit.** It answers "does the policy approve this context"; whether the
+   request fits in its gas limit is the sponsored simulation's question. The two differ: a direct
+   call is an ordinary transaction to the sponsor with 580 bytes of calldata, and on ChallengeSponsor
+   it approves from 36,841 gas, 2,575 more than the whole sponsored request needs (34,266,
+   **observed**, block 34324118). Given the transaction's limit it answered "out of gas" at limits
+   the node simulates to success, and the verdict read 35,000 gas as "refused, the sender pays".
+   The fit is read from the node's simulation with the request's own fee fields (the `maxFee` form,
+   already asked): success means it fits, a revert means willPay ran out of gas, "out of gas" means
+   the call did (`judge`, `fit`), and a revert of the call alone is an app revert only if the node
+   returned the app's error with it (empty data is what a willPay out of gas returns). The constant
+   is not the sponsor's own cap (`maxGasLimitPerTx` on ChallengeSponsor): there is no getter every
+   sponsor shares, so reading it would cost a request that only some sponsors could answer.
+   Where the node's simulation cannot be used at the block (funding judged as of now), the call
+   alone is what is left and the fit is not tested.
 6. Gas (`core/simulate/gas.ts`). A success gets the node's estimate with `payer`. A step that is not
    a clean success, and could be mended by gas (not a revert of the call alone), is asked again at the
    node's estimate plus a tenth, the estimate being taken at 200,000 or else 2,000,000 because the
@@ -174,6 +190,10 @@ and evidence in [PROVE.md](PROVE.md).
    the step is judged from the finding (`method` `gas-finding`): `refused`, payer the sender, quota
    unchanged, at any fee, because an out-of-gas inside `willPay` rolls back its writes. The step is
    then not given to the ordering driver, which would otherwise see it as a sponsored success.
+   When the verdict rests on the direct answer, the limit asked again is confirmed by a direct call
+   (ample gas) and the call alone, not by a second sponsored simulation: the limit is the node's own
+   sponsored estimate plus a tenth, so the sponsored request has already run at that gas. A request
+   asked at another limit than that one is judged by its own sponsored simulation, as above.
 6a. Quota and preview (`core/suite/quota.ts`, `preview.ts`, `fee.ts`). With no `quota` section,
    `findQuotaView` asks the first account's `remainingBudgetWei(address)`, then `allowanceOf(address)`,
    one request each, in `check`, `preflight` and `prove` (the `snapshot` that `verify` runs asks

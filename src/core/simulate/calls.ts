@@ -7,7 +7,7 @@ import { type PaymentContext, willPayCalldata } from '../context/payment-context
 import { type CallResult, readCall } from '../rpc/call.ts';
 import type { Rpc } from '../rpc/rpc.ts';
 
-/** The node never gives `willPay` more gas than this. */
+/** The gas of a direct willPay call, and the most the node is given to run willPay at all. */
 export const MAX_AUTHORIZATION_GAS = 20_000_000n;
 
 export interface SimRequest {
@@ -89,10 +89,23 @@ export interface DirectInput {
   senderBalance: bigint;
 }
 
-/** Asks `willPay` itself, from the sender, with the exact context a real send would carry. */
+/**
+ * Asks `willPay` itself, from the sender, with the exact context a real send would carry.
+ *
+ * The question is "does the policy approve this context", so the call gets a fixed generous gas
+ * and not the transaction's gas limit. A direct call is an ordinary transaction to the sponsor: it
+ * pays for 580 bytes of calldata and needs about 2,600 gas more than willPay does inside a
+ * sponsored transaction (observed on ChallengeSponsor, 2026-12-10: approves from 36,841 gas
+ * directly against 34,266 for the whole sponsored request). Given the transaction's limit it
+ * answered "out of gas" for limits the node's own simulation succeeds at, and the verdict called
+ * those limits refused. Whether the request fits in its gas limit is the sponsored simulation's
+ * question (see `judge`). The constant is not the sponsor's own cap: only some sponsors have one
+ * and there is no getter every sponsor shares, so reading it would cost a request that only some
+ * answers could use.
+ */
 export async function directWillPay(rpc: Rpc, input: DirectInput, at: Hex): Promise<Authorization> {
   const { context, payer, gasPrice, senderBalance } = input;
-  const gas = context.gasLimit < MAX_AUTHORIZATION_GAS ? context.gasLimit : MAX_AUTHORIZATION_GAS;
+  const gas = MAX_AUTHORIZATION_GAS;
   // The node takes gas x price from the caller first; adding it keeps the real balance visible.
   const balance = numberToHex(senderBalance + gas * gasPrice);
   const got = await call(rpc, [

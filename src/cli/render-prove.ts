@@ -1,4 +1,5 @@
 import {
+  type DryRun,
   formatAmount,
   formatRounded,
   formatRoundedUp,
@@ -104,6 +105,36 @@ export function renderPlan(
       .map(([name, amount]) => `${name} ${formatRoundedUp(amount)}`)
       .join(', ')}, sponsor vault ${formatRoundedUp(summary.sponsorWorst)}.`,
     ...marks,
+    '',
+  ];
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * What a dry run adds under the plan: the spend cap as prove would apply it, row by row, and that
+ * nothing was signed or sent.
+ */
+export function renderDryRun(dry: DryRun, cap: bigint | undefined, color: boolean): string {
+  const rows = (dry.cap ?? []).map((row) => [
+    row.what === 'commitment' ? 'commitment, at its limit' : `step ${row.what}, estimated`,
+    formatRounded(row.paid),
+    formatRounded(row.next),
+    row.stops ? 'prove WOULD STOP: over the cap' : 'within the cap',
+  ]);
+  const stops = (dry.cap ?? []).some((row) => row.stops);
+  const lines = [
+    bold('Dry run', color),
+    `Committer: ${dry.committer} (${dry.summary.plan.committer}), the account that would send the commitment.`,
+    ...(cap === undefined
+      ? ['No --max-spend was given: prove would apply no cap.']
+      : [
+          `Spend cap ${formatAmount(cap)}, as prove checks it before each transaction (paid so far plus the next estimate):`,
+          ...table([['before', 'paid so far', 'next', ''], ...rows]).map((line) => `  ${line}`),
+          stops
+            ? 'The cap is too low: prove would stop.'
+            : 'The cap holds for every step, if the estimates do.',
+        ]),
+    'No key was read, and nothing was signed or sent. A dry run cannot do either.',
     '',
   ];
   return `${lines.join('\n')}\n`;

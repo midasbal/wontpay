@@ -65,11 +65,16 @@ export {
 } from './probe/probe.ts';
 export { type StepCost, stepCost } from './prove/plan.ts';
 export {
+  type CapRow,
+  type DryRun,
+  type DryRunOptions,
+  dryRun,
   type PlanSummary,
   type ProveOptions,
   type ProveResult,
   prove,
   resume,
+  spendCapRows,
 } from './prove/prove.ts';
 export { spent } from './prove/run.ts';
 export type { Ledger, LedgerState, ProveEvent, RunOptions, Stop } from './prove/types.ts';

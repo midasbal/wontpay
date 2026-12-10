@@ -176,3 +176,14 @@ At the exact success boundary the ordered simulation spends a few gas of its own
 out of gas where the node does not. For a step on its own (`order: independent`, or a single step) the
 quota of that step is then read from what `willPay` wrote, and the report says so in a note; in a
 `sequential` file with several steps the step stays undetermined.
+
+**Why the rows of a sizing are not one sequential file.** `prove` sends only `order: sequential`
+files, and the ordered simulation runs every step inside one `eth_call`. That is one transaction for
+the node, so a storage slot or account an earlier step touched is already warm for the next, and a
+call at its exact limit can come out cheaper than as a separate transaction. Observed on
+`ChallengeSponsor.run(1)`: asked after the rows at 36,866 and 34,266 gas, the ordered simulation saw
+34,265 gas succeed, where the same request on its own runs out of gas (the verdict then reads
+"depends on earlier steps" and does not match). The cause (warm access) is inferred, not isolated.
+Measuring the driver's own shortfall at 34,266 and making it up (85 gas there) fixed that one row but
+not this one, so it was not kept. A sizing pack is therefore four packs of one step each, every
+one judged from its own state and re-checked by `prove` before it is signed.

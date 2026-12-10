@@ -112,7 +112,10 @@ function requireFunds(report: CheckReport): void {
   );
 }
 
-function requireSendable(report: CheckReport, options: ProveOptions): void {
+function requireSendable(
+  report: CheckReport,
+  options: Pick<ProveOptions, 'allowCharged' | 'allowMoves'>,
+): void {
   requireFunds(report);
   const wrong = report.steps.filter(
     (s) => s.result !== 'pass' || s.expect.outcome === 'undetermined',
@@ -138,7 +141,12 @@ function requireSendable(report: CheckReport, options: ProveOptions): void {
 }
 
 /** The commitment costs gas, so its sender must exist and hold something. */
-function chooseCommitter(suite: Suite, report: CheckReport, options: ProveOptions): Address {
+function chooseCommitter(
+  suite: Suite,
+  report: CheckReport,
+  named: string | undefined,
+  keyed: (name: string) => boolean,
+): Address {
   const able = (name: string) => {
     const account = report.accounts[name];
     const price = 2n * report.block.baseFee;
@@ -147,14 +155,16 @@ function chooseCommitter(suite: Suite, report: CheckReport, options: ProveOption
       account.exists === true &&
       account.codeHash === EMPTY_CODE_HASH &&
       account.balance >= 100_000n * price &&
-      options.signers[name] !== undefined
+      keyed(name)
     );
   };
-  const name = options.committer ?? suite.steps.map((s) => s.from).find(able);
+  const name = named ?? suite.steps.map((s) => s.from).find(able);
   if (name === undefined || !able(name)) {
-    const keyed = Object.keys(options.signers).map((n) => holds(n, report));
+    const seen = Object.keys(report.accounts)
+      .filter(keyed)
+      .map((n) => holds(n, report));
     throw new RefusedError(
-      `No account can send the commitment: it needs a key, an activated account without code, and some ${ATLANTIC.symbol}. ${keyed.join('; ')}.\nName one with --committer, or fund one.\n${GET_FUNDS}`,
+      `No account can send the commitment: it needs a key, an activated account without code, and some ${ATLANTIC.symbol}. ${seen.join('; ')}.\nName one with --committer, or fund one.\n${GET_FUNDS}`,
     );
   }
   return report.accounts[name]?.address as Address;
@@ -221,7 +231,8 @@ function summarizePlan(state: LedgerState, report: CheckReport): PlanSummary {
   };
 }
 
-export async function prove(rpc: Rpc, suite: Suite, options: ProveOptions): Promise<ProveResult> {
+/** What stops a file from being sent at all, whatever keys there are. */
+function requireSendableFile(suite: Suite): void {
   requireAtlantic(suite.chainId);
   if (suite.policy) {
     throw new RefusedError(
@@ -233,8 +244,26 @@ export async function prove(rpc: Rpc, suite: Suite, options: ProveOptions): Prom
       'This file judges each step on its own. Sent one after another they would affect each other, so prove needs "order: sequential".',
     );
   }
-  requireSigners(suite, options);
+}
 
+interface PlanOptions {
+  runId: string;
+  allowCharged?: boolean;
+  allowMoves?: boolean;
+  committer?: string;
+  selfTestPayer?: Address;
+}
+
+/**
+ * The check, the snapshot, the plan and its commitment: everything prove decides before it asks.
+ * Reads the chain and signs nothing; `keyed` says which accounts have a key.
+ */
+async function planRun(
+  rpc: Rpc,
+  suite: Suite,
+  options: PlanOptions,
+  keyed: (name: string) => boolean,
+): Promise<{ state: LedgerState; report: CheckReport }> {
   // The predictions and the snapshot are read at the same block.
   const reads = memoRpc(rpc);
   const { committer: named, selfTestPayer } = options;
@@ -249,7 +278,7 @@ export async function prove(rpc: Rpc, suite: Suite, options: ProveOptions): Prom
   const before = toPlain<PlainSnapshot>(
     await snapshot(reads, proven, { block: report.block.number }),
   );
-  const committer = chooseCommitter(suite, report, options);
+  const committer = chooseCommitter(suite, report, named, keyed);
   const plan = toPlain<Plan>(buildPlan(proven, report, committer));
   const hash = commitmentHash(plan, before);
   const call = { from: committer, to: committer, data: hash, value: '0x0' };
@@ -272,11 +301,92 @@ export async function prove(rpc: Rpc, suite: Suite, options: ProveOptions): Prom
     commitment: null,
     steps: plan.steps.map(() => null),
   };
+  return { state, report };
+}
+
+export async function prove(rpc: Rpc, suite: Suite, options: ProveOptions): Promise<ProveResult> {
+  requireSendableFile(suite);
+  requireSigners(suite, options);
+  const { state, report } = await planRun(
+    rpc,
+    suite,
+    options,
+    (name) => options.signers[name] !== undefined,
+  );
   if (!(await options.confirm(summarizePlan(state, report)))) {
     throw new RefusedError('Not confirmed. Nothing was signed or sent.');
   }
   options.ledger.save(state);
   return finish(rpc, state, await continueRun(rpc, state, options));
+}
+
+export interface DryRunOptions {
+  allowCharged?: boolean;
+  allowMoves?: boolean;
+  committer?: string;
+  selfTestPayer?: Address;
+  /** The spend cap prove would be given. */
+  maxSpend?: bigint;
+}
+
+/** One check of the spend cap, as `prove` makes it before a transaction. */
+export interface CapRow {
+  /** `commitment`, or the number of the step. */
+  what: string;
+  /** Paid before it, if every earlier transaction cost what was estimated. */
+  paid: bigint;
+  /** What prove compares: the commitment at its limit, a step at its estimate. */
+  next: bigint;
+  /** Whether prove would stop here for the cap. */
+  stops: boolean;
+}
+
+export interface DryRun {
+  /** Always false: a dry run has no key, no ledger and no way to send. */
+  sent: false;
+  summary: PlanSummary;
+  /** The account that would send the commitment. */
+  committer: string;
+  cap: CapRow[] | null;
+}
+
+/**
+ * The spend cap as prove applies it: before the commitment, its limit times its max fee; before each
+ * step, what has been paid plus the step's estimate. Paid so far counts every transaction at its
+ * estimate (the commitment at its limit and the base fee).
+ */
+export function spendCapRows(summary: PlanSummary, maxSpend: bigint): CapRow[] {
+  const rows: CapRow[] = [];
+  let paid = 0n;
+  const rule = (what: string, next: bigint) => {
+    rows.push({ what, paid, next, stops: paid + next > maxSpend });
+  };
+  rule('commitment', summary.commitment.worst);
+  paid = summary.commitment.expected;
+  for (const [i, cost] of summary.steps.entries()) {
+    rule(`${summary.plan.steps[i]?.index ?? i + 1}`, cost.expected);
+    paid += cost.expected;
+  }
+  return rows;
+}
+
+/**
+ * Everything `prove` checks and refuses before it signs, for the addresses pinned in the file and no
+ * key: order, expectations, charged and moving steps, the committer, the plan and the spend cap.
+ * It has no signer, no ledger and no send, so it cannot sign or send, whatever the answer.
+ */
+export async function dryRun(rpc: Rpc, suite: Suite, options: DryRunOptions = {}): Promise<DryRun> {
+  requireSendableFile(suite);
+  const { state, report } = await planRun(rpc, suite, { ...options, runId: 'dry-run' }, () => true);
+  const summary = summarizePlan(state, report);
+  const committer =
+    Object.entries(state.plan.accounts).find(([, a]) => a === state.plan.committer)?.[0] ?? '?';
+  return {
+    sent: false,
+    summary,
+    committer,
+    cap: options.maxSpend === undefined ? null : spendCapRows(summary, options.maxSpend),
+  };
 }
 
 export async function resume(rpc: Rpc, options: RunOptions): Promise<ProveResult> {

@@ -5,6 +5,7 @@ import {
   type CheckReport,
   check,
   createRpc,
+  dryRun,
   type ErrorKind,
   explain,
   InputError,
@@ -46,7 +47,13 @@ import {
 import { renderExplanation } from './render.ts';
 import { renderCheck, renderSnapshot } from './render-check.ts';
 import { renderProbe, type Written } from './render-probe.ts';
-import { renderEvent, renderPlan, renderResult, renderResume } from './render-prove.ts';
+import {
+  renderDryRun,
+  renderEvent,
+  renderPlan,
+  renderResult,
+  renderResume,
+} from './render-prove.ts';
 import { type Current, renderSize } from './render-size.ts';
 import { renderVerify, verdictOf } from './render-verify.ts';
 
@@ -125,6 +132,9 @@ prove
                           take another account's place
   --pack <dir>            where to put the evidence pack; default inside the run folder
   --yes                   do not ask before sending
+  --dry-run               build the plan and apply every check and refusal prove makes before
+                          signing, for the addresses pinned in the file (implies --pin), with no
+                          key; print the plan and the spend cap row by row; sign and send nothing
   --resume <runDir>       continue a stored run; never signs a step twice
   --rebroadcast           with --resume: send stored bytes the chain does not have; asks first
 
@@ -189,6 +199,7 @@ function parse(argv: string[]) {
         pin: { type: 'boolean' },
         pack: { type: 'string' },
         yes: { type: 'boolean' },
+        'dry-run': { type: 'boolean' },
         resume: { type: 'string' },
         rebroadcast: { type: 'boolean' },
         name: { type: 'string' },
@@ -249,6 +260,7 @@ const FLAGS_FOR = {
     'pin',
     'pack',
     'yes',
+    'dry-run',
     'resume',
     'rebroadcast',
   ],
@@ -676,7 +688,60 @@ function stepNumber(text: string, suite: Suite): number {
   throw new InputError(`--step must be 1 to ${suite.steps.length} for ${suite.source}.`);
 }
 
+/** `prove --dry-run`: the plan and every refusal, with no key, and nothing signed or sent. */
+async function runDryRun(files: string[], values: Values, io: Io): Promise<number> {
+  const taken = ['key', 'key-file', 'yes', 'pack', 'resume', 'rebroadcast', 'account'].filter(
+    (flag) => values[flag as keyof Values] !== undefined && values[flag as keyof Values] !== false,
+  );
+  if (taken.length > 0) {
+    throw new InputError(
+      `--dry-run reads no key and sends nothing, so it takes no ${taken.map((flag) => `--${flag}`).join(', ')}. The addresses are the ones written in the file.`,
+    );
+  }
+  const color = io.color && !values['no-color'];
+  const runsDir = io.runsDir ?? RUNS_DIR;
+  const limit = cap(values);
+  const suites = loadSuites(files, values, io, {}, [], true).map((s) =>
+    chosenSteps(s, values.step),
+  );
+  const rpc = endpoint(values, io);
+  const runs: unknown[] = [];
+  let code: number = EXIT.ok;
+  for (const suite of suites) {
+    const open = unfinishedRuns(runsDir, new Set<string>(Object.values(suite.accounts)));
+    if (open.length > 0) {
+      throw new RefusedError(
+        `An earlier run has a transaction whose fate is unknown. prove would start nothing beside it: ${open.join(', ')}`,
+      );
+    }
+    const dry = await dryRun(rpc, suite, {
+      ...selfTestPayer(values),
+      ...limit,
+      ...(values['allow-charged'] ? { allowCharged: true } : {}),
+      ...(values['allow-moves'] ? { allowMoves: true } : {}),
+      ...(values.committer === undefined ? {} : { committer: values.committer }),
+    });
+    if ((dry.cap ?? []).some((row) => row.stops)) code = EXIT.refused;
+    runs.push({
+      sent: dry.sent,
+      committer: dry.committer,
+      plan: dry.summary.plan,
+      commitment: dry.summary.commitment,
+      steps: dry.summary.steps,
+      worst: dry.summary.worst,
+      cap: dry.cap,
+    });
+    if (!values.json) {
+      io.out(renderPlan(dry.summary, limit.maxSpend, color, io.command));
+      io.out(renderDryRun(dry, limit.maxSpend, color));
+    }
+  }
+  if (values.json) io.out(toJson({ schemaVersion: 1, command: 'prove', dryRun: true, runs }));
+  return code;
+}
+
 async function runProve(files: string[], values: Values, io: Io): Promise<number> {
+  if (values['dry-run']) return runDryRun(files, values, io);
   if (values.json && !values.yes) throw new InputError('--json needs --yes: it cannot ask.');
   const color = io.color && !values['no-color'];
   // Progress is not part of the JSON document.

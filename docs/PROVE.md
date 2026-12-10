@@ -162,6 +162,27 @@ estimate for that step must stay within it, or the run stops. It is a guard, not
 the charge can differ from the estimate. The most the senders could pay is the "at most" column of the
 plan.
 
+### Dry run
+
+`npm run wontpay -- prove <file> --dry-run [--committer <name>] [--allow-charged] [--allow-moves] [--max-spend <amount>]`
+does everything `prove` does before it asks, with **no key**, and then stops. It checks the same
+things in the same order and refuses for the same reasons: another chain, a file that judges each step
+on its own (`order: independent`), a step that does not pass `check` or has no definite expectation,
+refused steps without `--allow-charged`, moving steps without `--allow-moves`, an account that cannot
+pay for the commitment, an unfinished earlier run. It then prints the plan table `prove` would print
+and, with `--max-spend`, the spend cap row by row: before the commitment its limit times its max fee,
+before each step what the senders have paid by then (the commitment at its limit and the base fee,
+steps at their estimates) plus that step's estimate, with the row where `prove` would stop (exit 5).
+
+The addresses are the ones written in the file, as with `--pin`: the file must write one for every
+account, and `--account`, `WONTPAY_ACCOUNT_<NAME>` and any key are refused (`--key`, `--key-file`,
+`--yes`, `--pack`, `--resume`, `--rebroadcast` too, exit 2). Nothing is signed or sent in any case:
+the library function `dryRun(rpc, suite, options)` takes no signer and no ledger, writes no run
+folder, and returns `sent: false`. What it cannot do is what needs a key or a later state: that the
+key of each account is its address, the nonces at the time of sending, the state each step is
+asked again in, and whether a transaction is one already published. `prove` still checks those.
+`--json` prints `{ dryRun: true, runs: [{ sent: false, committer, plan, commitment, steps, cap }] }`.
+
 ## Interruptions
 
 The run is stored in `.wontpay/runs/<run>/`. It holds signed transactions, which anyone could

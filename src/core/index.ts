@@ -42,6 +42,7 @@ export {
   type Explanation,
   explain,
   formatAmount,
+  formatRounded,
   summarize,
 } from './explain.ts';
 export { type Classification, classify } from './outcome/classify.ts';

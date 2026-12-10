@@ -24,6 +24,8 @@ export interface LedgerStep extends SentTx {
   beforeSigning: PackStep['beforeSigning'];
   observed: Observation | null;
   differences: string[];
+  /** Saved into the pack as `notes`. */
+  notes?: string[];
 }
 
 export interface LedgerState {

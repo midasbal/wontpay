@@ -195,6 +195,14 @@ export interface Listed {
  * move. A node may go on listing bytes it refused, and a later block may hold them: that says
  * nothing about the run, so it is returned apart as `listed`.
  */
+/** What the node says about these bytes now, or null when it does not list them. */
+export async function listingOf(rpc: Rpc, hash: Hex): Promise<Listed | null> {
+  const found = await rpc.result('eth_getTransactionByHash', [hash]);
+  if (found === null) return null;
+  const holding = object(found, 'transaction').blockNumber;
+  return { block: holding == null ? null : quantity(holding, 'block number') };
+}
+
 export async function observeAbsent(
   rpc: Rpc,
   plan: Plan,
@@ -203,10 +211,7 @@ export async function observeAbsent(
   blocks: { before: bigint; after: bigint },
   until: bigint = blocks.after,
 ): Promise<{ observed: Observation; listed: Listed | null }> {
-  const found = await rpc.result('eth_getTransactionByHash', [hash]);
-  const holding = found === null ? null : object(found, 'transaction').blockNumber;
-  const listed =
-    found === null ? null : { block: holding == null ? null : quantity(holding, 'block number') };
+  const listed = await listingOf(rpc, hash);
   const duringRun = listed !== null && listed.block !== null && listed.block <= until;
   const nonce = quantity(
     await rpc.result('eth_getTransactionCount', [step.sender, numberToHex(blocks.after)]),

@@ -197,11 +197,12 @@ export function stepCost(step: PlanStep, likelyGas: bigint | null): StepCost {
   const price = BigInt(step.maxFeePerGas);
   const value = step.to === step.sender ? 0n : BigInt(step.value);
   const { outcome } = step.prediction;
+  // An estimate can run above the limit the step is signed with, which is all it can use.
+  const likely = likelyGas === null || likelyGas > gas ? gas : likelyGas;
   if (step.willPay) {
-    const expected = outcome === 'rejected' ? 0n : (likelyGas ?? gas) * price;
+    const expected = outcome === 'rejected' ? 0n : likely * price;
     return { expected, senderWorst: gas * price, sponsorWorst: 0n };
   }
-  const expected =
-    outcome === 'refused' ? (likelyGas ?? gas) * price : outcome === 'success' ? value : 0n;
+  const expected = outcome === 'refused' ? likely * price : outcome === 'success' ? value : 0n;
   return { expected, senderWorst: gas * price + value, sponsorWorst: gas * price };
 }

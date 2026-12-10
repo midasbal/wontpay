@@ -386,6 +386,8 @@ export async function continueRun(
         note = `the node refused it but still lists it as pending. No block up to ${head} holds it.`;
       }
     }
+    if (note !== undefined && !entry.notes?.includes(note))
+      entry.notes = [...(entry.notes ?? []), note];
     entry.differences = missed(step, entry.observed);
     options.ledger.save(state);
     options.report?.({

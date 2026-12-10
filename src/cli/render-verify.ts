@@ -40,6 +40,10 @@ export function renderVerify(report: VerifyReport, color: boolean): string {
     lines.push('After the run (not part of the verdict)');
     lines.push(...report.later.map((l) => `  - ${l}`), '');
   }
+  if (report.recorded.length > 0) {
+    lines.push('Recorded by prove during the run (as saved in the pack; not derived again)');
+    lines.push(...report.recorded.map((l) => `  - ${l}`), '');
+  }
   lines.push('What this cannot show', ...report.notes.map((n) => `  - ${n}`));
   return `${lines.join('\n')}\n`;
 }

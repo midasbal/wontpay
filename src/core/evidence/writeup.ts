@@ -108,6 +108,8 @@ function compose(plan: Plan, commitment: CommitmentRecord, steps: PackStep[]): s
     const step = found.get(planned.index);
     if (!step) continue;
     lines.push('', `## ${planned.index}. ${planned.name}`, '', ...evidence(planned, step));
+    for (const note of step.notes ?? [])
+      lines.push(`- Recorded by \`prove\` during the run: ${note}`);
     for (const difference of step.differences) lines.push(`- **Mismatch:** ${difference}`);
   }
   lines.push(

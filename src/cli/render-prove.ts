@@ -1,12 +1,13 @@
 import {
   formatAmount,
+  formatRounded,
   type LedgerState,
   type PlanSummary,
   type ProveEvent,
   type ProveResult,
   stepCost,
 } from '../core/index.ts';
-import { bold, signed } from './format.ts';
+import { bold } from './format.ts';
 
 export function table(rows: string[][]): string[] {
   const widths = (rows[0] ?? []).map((_, column) =>
@@ -19,6 +20,8 @@ export function table(rows: string[][]): string[] {
       .trimEnd(),
   );
 }
+
+const signedRounded = (wei: bigint): string => `${wei > 0n ? '+' : ''}${formatRounded(wei)}`;
 
 /** An account the proof needs to stay unknown to the chain must never be sent anything. */
 function neverFund(summary: PlanSummary, name: string): string {
@@ -45,10 +48,10 @@ export function renderPlan(
       step.name,
       step.from,
       `${step.prediction.outcome}, ${step.prediction.payer}`,
-      formatAmount(cost?.expected ?? 0n),
-      formatAmount(cost?.senderWorst ?? 0n),
-      formatAmount(cost?.sponsorWorst ?? 0n),
-      quota === null ? '' : quota === '0' ? 'unchanged' : signed(BigInt(quota)),
+      formatRounded(cost?.expected ?? 0n),
+      formatRounded(cost?.senderWorst ?? 0n),
+      formatRounded(cost?.sponsorWorst ?? 0n),
+      quota === null ? '' : quota === '0' ? 'unchanged' : signedRounded(BigInt(quota)),
     ];
   });
   const header = [
@@ -92,12 +95,12 @@ export function renderPlan(
     '',
     ...table([header, ...rows]),
     '',
-    `First, a commitment: ${plan.committer} sends itself one plain transaction carrying the hash of this plan, estimated at ${formatAmount(summary.commitment.expected)}.`,
-    `Transactions: ${plan.steps.length + 1}. Estimated cost to the senders in all: ${formatAmount(summary.expected)}${cap === undefined ? '' : `, spend cap ${formatAmount(cap)}`}.`,
+    `First, a commitment: ${plan.committer} sends itself one plain transaction carrying the hash of this plan, estimated at ${formatRounded(summary.commitment.expected)}.`,
+    `Transactions: ${plan.steps.length + 1}. Estimated cost to the senders in all: ${formatRounded(summary.expected)}${cap === undefined ? '' : `, spend cap ${formatAmount(cap)}`}.`,
     "Estimates come from the node's gas estimates, which have run above what was then charged.",
     `At most, if every fee limit were reached: ${Object.entries(summary.worst)
-      .map(([name, amount]) => `${name} ${formatAmount(amount)}`)
-      .join(', ')}, sponsor vault ${formatAmount(summary.sponsorWorst)}.`,
+      .map(([name, amount]) => `${name} ${formatRounded(amount)}`)
+      .join(', ')}, sponsor vault ${formatRounded(summary.sponsorWorst)}.`,
     ...marks,
     '',
   ];
@@ -125,8 +128,8 @@ export function renderResume(state: LedgerState, paid: bigint, runDir: string): 
         step.from,
         `${step.prediction.outcome}, ${step.prediction.payer}`,
         entry ? 'signed, looked up' : 'to sign',
-        formatAmount(cost.expected),
-        formatAmount(cost.senderWorst),
+        formatRounded(cost.expected),
+        formatRounded(cost.senderWorst),
       ],
     ];
   });
@@ -142,7 +145,7 @@ export function renderResume(state: LedgerState, paid: bigint, runDir: string): 
     '',
     ...table([header, ...rows]),
     '',
-    `To sign and send: ${toSign} transaction(s). At most ${formatAmount(most)} more from the senders.`,
+    `To sign and send: ${toSign} transaction(s). At most ${formatRounded(most)} more from the senders.`,
     'A signed transaction is never signed again.',
     '',
   ];

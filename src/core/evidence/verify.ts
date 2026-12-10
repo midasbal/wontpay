@@ -58,6 +58,8 @@ export interface VerifyReport {
   notes: string[];
   /** What happened to bytes of this pack after its run. Never part of the verdict. */
   later: string[];
+  /** What `prove` saved about its steps. Shown as it was written: nothing here is derived again. */
+  recorded: string[];
 }
 
 function parse<T>(files: PackFiles, path: string): T {
@@ -212,6 +214,9 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
     steps: verified,
     notes,
     later,
+    recorded: steps.flatMap((s) =>
+      (s.notes ?? []).map((n) => `Step ${s.index}, ${s.txHash}: ${n}`),
+    ),
   };
 }
 

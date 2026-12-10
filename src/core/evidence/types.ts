@@ -144,6 +144,12 @@ export interface PackStep {
   send: Send;
   observed: Observation;
   differences: string[];
+  /**
+   * What `prove` noticed about this step while it ran and saved as it said it, for example that
+   * the node refused the bytes but still listed them as pending. Optional: packs made before it
+   * existed lack it. `verify` shows it as recorded and never derives it again.
+   */
+  notes?: string[];
 }
 
 export interface PackIndex {

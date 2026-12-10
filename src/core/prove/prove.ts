@@ -2,11 +2,12 @@
  * `prove`: check, show what sending can cost, ask, commit to the predictions on chain, send, and
  * export the evidence. `resume` picks a stored run up again.
  */
-import type { Address } from 'viem';
+import type { Address, Hex } from 'viem';
 import { EMPTY_CODE_HASH } from '../admission/state.ts';
 import { ATLANTIC } from '../chain.ts';
 import { willPayCalldata } from '../context/payment-context.ts';
 import { InputError, RefusedError } from '../errors.ts';
+import { listingOf } from '../evidence/observe.ts';
 import { type PackFiles, packFiles } from '../evidence/pack.ts';
 import { commitmentHash, toPlain } from '../evidence/plain.ts';
 import type { PackStep, PlainSnapshot, Plan } from '../evidence/types.ts';
@@ -286,13 +287,41 @@ export async function resume(rpc: Rpc, options: RunOptions): Promise<ProveResult
   return finish(rpc, state, await continueRun(rpc, state, options));
 }
 
+/**
+ * What the node says at the end of the run about each step that was not included, to be saved as
+ * a note of that step. Not an observation of the run: a node may go on listing bytes it refused.
+ */
+async function listedAfterRun(
+  rpc: Rpc,
+  state: LedgerState,
+  end: bigint | null,
+): Promise<Map<Hex, string[]>> {
+  const notes = new Map<Hex, string[]>();
+  if (end === null) return notes;
+  for (const entry of state.steps) {
+    if (!entry?.observed || entry.observed.included) continue;
+    const listed = await attempt(() => listingOf(rpc, entry.txHash));
+    if (listed.error !== '') continue;
+    const text =
+      listed.value === null
+        ? 'does not list it'
+        : listed.value.block === null
+          ? 'still lists it as pending, and no block up to there holds it'
+          : `lists it in block ${listed.value.block}`;
+    notes.set(entry.txHash, [`At the end of the run, block ${end}, the node ${text}.`]);
+  }
+  return notes;
+}
+
 async function finish(rpc: Rpc, state: LedgerState, stopped: Stop | null): Promise<ProveResult> {
   const { commitment, plan } = state;
   if (!commitment?.included) return { stopped, files: null, state };
   const after = await attempt(() => snapshot(rpc, suiteOf(plan)));
+  const afterRun = await listedAfterRun(rpc, state, after.value?.block.number ?? null);
   const steps = state.steps.flatMap((entry, i): PackStep[] => {
     if (!entry?.observed || !entry.send) return [];
     const { txHash, raw, beforeSigning, send, observed, differences } = entry;
+    const notes = [...(entry.notes ?? []), ...(afterRun.get(txHash) ?? [])];
     return [
       {
         index: i + 1,
@@ -302,6 +331,7 @@ async function finish(rpc: Rpc, state: LedgerState, stopped: Stop | null): Promi
         send,
         observed,
         differences,
+        ...(notes.length === 0 ? {} : { notes }),
       },
     ];
   });

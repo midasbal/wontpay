@@ -70,8 +70,8 @@ and what each item shows. The exit code is non-zero if anything did not hold. On
 
 A full run takes about 12 minutes and 1,200 requests, with two announced pauses of about 2 minutes
 each for the public endpoint's limit. For the rehearsal packs, packs 02 and 05 of the
-[challenge evidence](evidence/challenge/) and the demos only, about 3 minutes and 400 requests,
-without a pause:
+[challenge evidence](evidence/challenge/) and the demos only, about 3 minutes and 400 requests
+(we measured 409 requests in 162 s), without a pause:
 
 ```
 npm run reproduce -- --quick

@@ -366,11 +366,49 @@ export function render(root: string): string {
     packs.flatMap((p) => p.steps.map((step) => BigInt(step.observed.blocks.after))),
   ).at(-1);
 
+  // --- The receipts' payer field, on every sponsored-type step that was included.
+  const receipts = packs.flatMap((pack) =>
+    pack.plan.steps.flatMap((planned, index) => {
+      const step = pack.steps[index] as PackStep;
+      return step.observed.receipt?.payer === undefined
+        ? []
+        : [{ pack, planned, step, payer: step.observed.receipt.payer }];
+    }),
+  );
+  const refusedReceipts = receipts.filter((r) => r.step.observed.outcome === 'refused');
+  claim(
+    refusedReceipts.length === 6 &&
+      receipts.every((r) => r.payer.toLowerCase() === sponsor.toLowerCase()) &&
+      refusedReceipts.every((r) => r.step.observed.paidBy === 'sender'),
+    'every sponsored receipt names the sponsor as payer, the six refused ones too, although their sender paid',
+  );
+  claim(
+    refusedReceipts.every(
+      (r) =>
+        r.step.observed.quota !== 'unreadable' &&
+        r.step.observed.quota?.before === r.step.observed.quota?.after,
+    ),
+    'every refused step left its sender quota alone',
+  );
+  const example = gas.steps[0] as PackStep;
+  const exampleBalance = example.observed.senderBalance as { before: string; after: string };
+
+  // --- What the check says about the gas, for the reading of the sponsor's source.
+  const intrinsic = wei(
+    /covers the transaction itself \(([\d,]+)\)/.exec(check)?.[1]?.replaceAll(',', '') ?? '0',
+  );
+  claim(intrinsic > 0n, 'the saved check names the intrinsic cost');
+  const leftForWillPay = wei(lowPlan.gas) - intrinsic;
+  const beyondIntrinsic = wei(kitReceipt.gasUsed) - intrinsic;
+  const refusedCount = refusedReceipts.length;
+  const sponsoredReceipts = receipts.length;
+  const seven = `${rejection.name.slice(0, 2)}`;
+
   const lines = `# Submission proof: wontpay on the ChallengeSponsor
 
-**Track 2, Preflight Guard.** Network: Pharos Atlantic testnet, chain 688689.
-Nothing in this file is typed in by hand: \`scripts/submission-proof.ts\` in the repository writes it from
-the evidence packs in [\`${FOLDER}\`](${FOLDER}/), and a test fails if the file and the packs disagree.
+**Track 2, Preflight Guard.** On the organizers' ChallengeSponsor, our accounts A, B and C sent ${sent} transactions in ${packs.length} runs, each after publishing a hash of its plan on chain; ${included} are on chain, ${sent - included} was turned away by the node, and \`verify\` re-derives every result from the chain without a key. The headline: at ${count(lowPlan.gas)} gas the sponsor's own preview said Approved, wontpay said before sending that \`willPay\` runs out of gas and the sender pays, and the chain agreed (status ${lowReceipt.status}, all ${count(lowReceipt.gasUsed)} gas used, A's balance down ${pros(fee(lowReceipt))}, A's quota unchanged). B's control was sponsored cleanly, and the refusals, the app revert, the reservation and the bid above the vault cap behaved as described below; nothing here is claimed as a vulnerability.
+
+Nothing in this file is typed in by hand: \`scripts/submission-proof.ts\` in the repository writes it from the evidence packs in [\`evidence/challenge\`](evidence/challenge/), and a test fails if the file and the packs disagree. Network: Pharos Atlantic testnet, chain 688689; blocks ${firstBlock} to ${lastBlock}.
 
 | | Address |
 |---|---|
@@ -380,13 +418,11 @@ the evidence packs in [\`${FOLDER}\`](${FOLDER}/), and a test fails if the file 
 | Account A, the account that is tried | \`${accounts.a}\` |
 | Account C, no budget; it also sends every commitment | \`${accounts.c}\` |
 
-We sent ${sent} step transactions in ${packs.length} runs (packs), each after a commitment of its own, in blocks ${firstBlock} to ${lastBlock}. ${included} are on chain; ${sent - included} was turned away by the node and is not included. Each run first published a hash of its plan in a transaction of its own, then sent its steps, and was then checked against the chain by \`verify\`.
-
 ## The three required items
 
 **1. B's control: a clean successful call.** [Pack 02, step 1](#${anchor(control.name, 1)}): B calls \`run(1)\` through the sponsor at ${count(bPlan.gas)} gas and ${gwei(wei(bPlan.maxFeePerGas))}, the transaction ${link(bStep.txHash)} is included in block ${bReceipt.blockNumber} with status ${bReceipt.status}, the sponsor pays, B's balance does not move, and B's quota falls by ${pros(bReserved)}.
 
-**2. The boundaries, on chain.** Each row is a request the sponsor does not cover or the node does not take, and what happened:
+**2. The boundaries, on chain.** Each row is a request the sponsor does not cover or the node does not take:
 
 | Row | Request | Result | Transaction |
 |---|---|---|---|
@@ -395,12 +431,29 @@ ${stepLinks(isolation, [1, 2, 3, 4])}
 ${stepLinks(gas, [1])}
 ${stepLinks(rejection, [1])}
 
-**3. The preflight decision, reproducible without a key.** [\`scenarios/challenge-sponsor-gas.yaml\`](scenarios/challenge-sponsor-gas.yaml) asks the node about requests like these and prints the sponsor's own preview beside the node's answer; [pack 05](#pack-05) is the same case sent for real, with the check that preceded it saved as [\`check-05-gas.txt\`](${FOLDER}/05-gas/check-05-gas.txt). The chain agreed with the check on both steps. See [the 30,000-gas case](#the-30000-gas-case).
+**3. The preflight decision, reproducible without a key.** [\`scenarios/challenge-sponsor-gas.yaml\`](scenarios/challenge-sponsor-gas.yaml) asks the node about requests like these and prints the sponsor's own preview beside the node's answer; [pack 05](#pack-05) is the same case sent for real, with the check that preceded it saved as [\`check-05-gas.txt\`](${FOLDER}/05-gas/check-05-gas.txt). See [the 30,000-gas case](#the-30000-gas-case).
 
 \`\`\`
 node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 node dist/cli/main.js verify ${FOLDER}/05-gas
 \`\`\`
+
+## Expected behaviour and discrepancies
+
+**Expected protocol behaviour.** Each of these is how the protocol and this sponsor are meant to work, and the packs show it:
+
+- A refused request is included and its sender pays, the quota untouched: ${refusedCount} of them, 03.1, 04.1 to 04.4 and 05.1.
+- An approved call that reverts is charged to the sponsor and still uses the quota: [06.1](#${anchor(accounting.name, 1)}).
+- The reservation, gas limit times max fee, is not returned: [02.1](#${anchor(control.name, 1)}), and [fee attribution](#fee-attribution).
+- A direct \`willPay\` call is an ordinary transaction that its sender pays, and it still uses the caller's own quota: [06.2](#${anchor(accounting.name, 2)}).
+- A request naming another account in \`payerData\` is refused and the named account's quota does not move: [03.1](#${anchor(identity.name, 1)}).
+- A request above the vault's maximum gas price is turned away by the node and costs nobody anything: [${seven}.1](#${anchor(rejection.name, 1)}).
+
+**Not as expected, or not as one would expect.** None of these is a protocol or security issue, and none is claimed as one:
+
+1. **The preview disagrees with the node at ${count(lowPlan.gas)} gas.** The sponsor's read-only \`checkPayment\` says Approved where \`willPay\` runs out of gas. This is a limitation of the preview, explained from the sponsor's source in [the 30,000-gas case](#the-30000-gas-case); the protocol itself behaved consistently, and the chain sided with the node.
+2. **At pack ${seven}, the node answered the send with error 165 while the transaction was reported pending.** The pack records the error and that the transaction was never included; the report that the node still listed it as pending was seen in the terminal and is not recorded in the pack (see [pack ${seven}](#pack-${seven}-notes)).
+3. **The receipt's \`payer\` field names the sponsor on refused steps too**, although their sender paid (see [fee attribution](#fee-attribution)). Attribution here rests on balances, not on that field.
 
 ## The runs
 
@@ -412,14 +465,14 @@ ${packs.map(packSection).join('\n\n')}
 
 Both rows are from [pack 05](#pack-05): the same call, \`run(1)\` by A, at two gas limits.
 
-| | [05, step 1](#${anchor(gas.name, 1)}) | [05, step 2](#${anchor(gas.name, 2)}) |
+| | [05, step 1](#pack-05-step-1) | [05, step 2](#pack-05-step-2) |
 |---|---|---|
 | Gas limit | ${count(lowPlan.gas)} | ${count(kitPlan.gas)} |
 | Transaction | ${link(low.txHash)} | ${link(kit.txHash)} |
 | The sponsor's preview, before sending | Approved, reserving 0.0003 PROS | Approved, reserving 0.00053477 PROS |
 | The node, before sending | ${lowPlan.prediction.outcome}, ${lowPlan.prediction.payer} pays | ${kitPlan.prediction.outcome}, ${kitPlan.prediction.payer} pays |
 | On chain | ${low.observed.outcome}: status ${lowReceipt.status}, gas used ${count(lowReceipt.gasUsed)} | ${kit.observed.outcome}: status ${kitReceipt.status}, gas used ${count(kitReceipt.gasUsed)} |
-| Who paid | **${low.observed.paidBy}**: fee ${pros(fee(lowReceipt))}, balance ${change(wei((low.observed.senderBalance as { after: string; before: string }).after) - wei((low.observed.senderBalance as { before: string }).before))} | **${kit.observed.paidBy}**: balance unchanged |
+| Who paid | **${low.observed.paidBy}**: fee ${pros(fee(lowReceipt))}, balance ${change(wei(exampleBalance.after) - wei(exampleBalance.before))} | **${kit.observed.paidBy}**: balance unchanged |
 | A's quota | ${quotaCell(low).split('<br>')[0]} | ${quotaCell(kit).split('<br>')[0]} |
 
 What \`check\` printed before anything was sent, verbatim from the saved [\`check-05-gas.txt\`](${FOLDER}/05-gas/check-05-gas.txt):
@@ -430,9 +483,38 @@ What \`check\` printed before anything was sent, verbatim from the saved [\`chec
 >
 > ${lowVerdict}
 
-and for the second row: "${kitPreview}"
+and for the second row: "${kitPreview}" The node's estimate for this call is ${estimate} and the kit signs ${count(Math.ceil(estimateNumber * 1.2))}.
 
-In plain words: the sponsor has a read-only function, \`checkPayment\`, that says what it would decide. At ${count(lowPlan.gas)} gas it says Approved. On the node, the real \`willPay\` runs out of gas at that limit, so the request is refused and the sender pays. The preview does not model the gas \`willPay\` itself needs (our reading; the sponsor's code was not used to confirm it). wontpay therefore prints the preview next to the node's answer and never in place of it, and says where they differ. The chain decides, and it sided with the node: the refusal is status ${lowReceipt.status} with all ${count(lowReceipt.gasUsed)} gas used, A's balance went down by ${pros(fee(lowReceipt))}, and A's quota did not move. The same call at ${count(kitPlan.gas)} gas (the node's estimate is ${estimate}, and the kit signs ${count(Math.ceil(estimateNumber * 1.2))}) was approved and sponsored.
+**Why the preview says Approved: what the sponsor's source shows.** The source is the organizers' starter kit v0.20.0, \`contracts/ChallengeSponsor.sol\`, abridged here (not part of the packs; we did not compile it against the deployed bytecode, which the organizers' runbook says was verified on the explorer):
+
+\`\`\`solidity
+function willPay(PaymentContext calldata ctx) external override returns (bool) {
+    if (ctx.sender != msg.sender) return false;
+    (Decision decision, uint256 reserveWei, uint256 availableWei) = _evaluate(ctx);
+    if (decision != Decision.Approved) return false;
+
+    uint256 remaining = availableWei - reserveWei;
+    remainingBudgetWei[msg.sender] = remaining;
+    emit QuotaReserved(msg.sender, ctx.nonce, reserveWei, remaining);
+    return true;
+}
+
+function checkPayment(PaymentContext calldata ctx) external view
+    returns (Decision decision, uint256 reserveWei, uint256 remainingWei)
+{
+    return _evaluate(ctx);
+}
+
+// inside _evaluate:
+if (ctx.gasLimit > maxGasLimitPerTx) return (Decision.GasLimitTooHigh, 0, availableWei);
+reserveWei = uint256(ctx.gasLimit) * ctx.maxFeePerGas;
+\`\`\`
+
+Both run the same \`_evaluate\`: paused, chain id, exactly one call, target, zero value, selector, \`ctx.gasLimit\` against the cap of 300,000, and \`gasLimit x maxFeePerGas\` against the sender's budget. \`ctx.gasLimit\` is a number inside the struct that is compared and multiplied; the file never reads the gas actually left (it has no \`gasleft()\`). \`checkPayment\` is a \`view\` and stops after \`_evaluate\`. \`willPay\` also writes the sender's budget slot and emits \`QuotaReserved\`, and begins with a \`ctx.sender != msg.sender\` test that a preview, which anyone calls, does not repeat. Asked through \`eth_call\`, the preview runs as a call of its own with its own gas, so it cannot see that the transaction's gas limit leaves \`willPay\` too little.
+
+What the packs add: at ${count(lowPlan.gas)} gas, with an intrinsic cost of ${count(intrinsic)} (from the saved check), ${count(leftForWillPay)} gas are left for the sponsor's \`willPay\`; a successful \`run(1)\` used ${count(kitReceipt.gasUsed)} in all, ${count(beyondIntrinsic)} beyond the intrinsic cost for \`willPay\` and the app call together; the refusal used all ${count(lowReceipt.gasUsed)}, and its sender paid, so \`willPay\` did not approve. INFERRED, not measured: that the storage write and the event are what \`willPay\` cannot afford in ${count(leftForWillPay)} gas, since we did not measure its gas on its own.
+
+wontpay therefore prints the preview next to the node's answer and never in place of it, and says where they differ. The chain decides, and it sided with the node: status ${lowReceipt.status}, all ${count(lowReceipt.gasUsed)} gas used, A's balance down by ${pros(fee(lowReceipt))}, A's quota unchanged.
 
 ## Fee attribution
 
@@ -442,36 +524,37 @@ Every included transaction, from the pack's receipts and readings. The reservati
 |---|---|---|---|---|---|---|---|
 ${attribution.join('\n')}
 
-Two things stated as observed:
+1. **The explorer shows a fee on B's control but not who paid it.** This is what the explorer's page for the transaction showed when it was opened; the page is not recorded in the pack. The pack settles it: B's balance is ${pros(wei((bStep.observed.senderBalance as { before: string }).before))} before and after, and the vault fell by ${pros(bVaultPaid)}, the gas used ${count(bReceipt.gasUsed)} x the price charged ${gwei(wei(bReceipt.effectiveGasPrice))}. The sponsor paid.
+2. **B's quota was charged ${pros(bReserved)}, which is ${count(bPlan.gas)} x ${gwei(wei(bPlan.maxFeePerGas))}, while the vault paid ${pros(bVaultPaid)}, which is gas used x the price charged.** Read after the transaction, at block ${bStep.observed.blocks.after}, the quota is still down by the whole reservation, ${ratio} times what the sponsor paid. The app revert in [06.1](#${anchor(accounting.name, 1)}) and the direct call in [06.2](#${anchor(accounting.name, 2)}) show the same.
+3. **The receipt's \`payer\` field names the sponsor on all ${sponsoredReceipts} receipts of sponsored-type transactions, including the ${refusedCount} refused steps, where the sender paid.** Example: [05.1](#pack-05-step-1), ${link(example.txHash)}, receipt \`payer\` ${sponsor}, while A's balance went from ${pros(wei(exampleBalance.before))} to ${pros(wei(exampleBalance.after))}. So attribution rests on the sender's balance and the vault readings, and \`decidedBy\` says which ("balances" for a refusal, "receipt" where a receipt settles it); the field is recorded as the node gives it.
 
-1. **The explorer shows a fee on B's control but not who paid it.** This is what the explorer's page for the transaction showed when it was opened; the page is not recorded in the pack. What the pack holds settles it: B's balance is ${pros(wei((bStep.observed.senderBalance as { before: string }).before))} before and after, and the vault (the sponsor's locked balance) fell by ${pros(bVaultPaid)}, which is the gas used ${count(bReceipt.gasUsed)} x the price charged ${gwei(wei(bReceipt.effectiveGasPrice))}. The sponsor paid. The receipt's own \`payer\` field is ${bReceipt.payer}, the sponsor, but it repeats the transaction, so we do not rest the claim on it.
-2. **B's quota was charged ${pros(bReserved)}, which is ${count(bPlan.gas)} x ${gwei(wei(bPlan.maxFeePerGas))}, while the vault paid ${pros(bVaultPaid)}, which is gas used x the price charged.** The quota is charged the reservation, the gas limit times the max fee, and the part not used is not returned: read after the transaction, at block ${bStep.observed.blocks.after}, the quota is still down by the whole reservation. Here that is ${ratio} times what the sponsor paid. The same holds for the app revert in [pack 06, step 1](#${anchor(accounting.name, 1)}), where the sponsor pays and A's quota falls by ${pros(reserved(accounting.steps[0] as PackStep))}, and for the direct call in [pack 06, step 2](#${anchor(accounting.name, 2)}), which A pays as an ordinary transaction and which still uses ${pros(reserved(accounting.steps[1] as PackStep))} of A's quota.
+<a id="pack-${seven}-notes"></a>
 
-## Pack 07: a request the node turns away
+## Pack ${seven}: a request the node turns away
 
-[Pack 07](#${anchor(rejection.name, 1)}) sends C's request with a max fee of ${gwei(wei(bidPlan.maxFeePerGas))}, above the sponsor's limit: the vault's maximum gas price is ${gwei(wei(f.sponsor.vault.maxGasPrice))}, and the node's answer just before signing, as the pack recorded it, was "${bid.beforeSigning.detail}". The pack recorded the node's answer to the send, verbatim:
+[Pack ${seven}](#${anchor(rejection.name, 1)}) sends C's request with a max fee of ${gwei(wei(bidPlan.maxFeePerGas))}, above the vault's maximum gas price of ${gwei(wei(f.sponsor.vault.maxGasPrice))} (the pack's words for the check before signing: "${bid.beforeSigning.detail}"). The pack recorded the node's answer to the send, verbatim:
 
 > \`${bid.send.error}\`
 
-The transaction was never included (its receipt is null in the pack, and its signed bytes are not kept because they are not on chain). Nobody paid: C's balance is ${pros(wei((bid.observed.senderBalance as { before: string }).before))} before and after, its quota is unchanged, and ${bidWatched} held. The pack's blocks run from ${bid.observed.blocks.before} to ${bid.observed.blocks.after}. \`verify\` says of this row: "For a step that was not included, the chain shows only that nothing happened. The node message in the pack cannot be re-derived."
+The transaction was never included (its receipt is null, and its signed bytes are not kept because they are not on chain). Nobody paid: C's balance is ${pros(wei((bid.observed.senderBalance as { before: string }).before))} before and after, its quota is unchanged, and ${bidWatched} held. \`verify\` says of this row: "For a step that was not included, the chain shows only that nothing happened. The node message in the pack cannot be re-derived."
 
-One observation is not in the pack: when the bid was sent, \`prove\` reported in the terminal that the node still listed the transaction as pending. That line was not saved, so it is not evidence here. When \`verify\` looked the hash up afterwards, on ${later.retrievedAt.slice(0, 10)}, the node answered null (recorded in \`test/fixtures/verify-challenge-free-rejection.json\`). Neither changes the result: no block holds the transaction and no balance moved. It is the last run because C sends every commitment: a bid held pending would otherwise have blocked C's nonce for the runs after it.
+Not in the pack: when the bid was sent, \`prove\` reported in the terminal that the node still listed the transaction as pending, and that line was not saved (packs made by \`prove\` from now on keep such notes in the step). When \`verify\` looked the hash up afterwards, on ${later.retrievedAt.slice(0, 10)}, the node answered null (recorded in \`test/fixtures/verify-challenge-free-rejection.json\`). Neither changes the result: no block holds the transaction and no balance moved. This run is last because C sends every commitment: a bid held pending would otherwise have blocked C's nonce for the runs after it.
 
 ## Snapshots, and what the senders paid
 
-Initial snapshot at block ${i.block.number} (${initial.createdAt}), final snapshot at block ${f.block.number} (${final.createdAt}), from [\`initial.json\`](${FOLDER}/initial.json) and [\`final.json\`](${FOLDER}/final.json):
+Initial snapshot at block ${i.block.number} (${initial.createdAt}), final at block ${f.block.number} (${final.createdAt}), from [\`initial.json\`](${FOLDER}/initial.json) and [\`final.json\`](${FOLDER}/final.json):
 
 | Account | Address | Quota at the start | Quota at the end | Change | Balance at the start | Balance at the end | Change |
 |---|---|---|---|---|---|---|---|
 ${accountRows.join('\n')}
 
-The sponsor's vault held ${pros(wei(i.sponsor.vault.locked))} at the start and ${pros(wei(f.sponsor.vault.locked))} at the end. It fell by ${pros(wei(i.sponsor.vault.locked) - wei(f.sponsor.vault.locked))}, of which ${pros(sponsored)} is the fees of the sponsor-paid transactions above. The vault is shared with everyone who uses the sponsor, so the rest is most likely other users (our reading), and the vault's fall attributes nothing by itself.
+The sponsor's vault held ${pros(wei(i.sponsor.vault.locked))} at the start and ${pros(wei(f.sponsor.vault.locked))} at the end: it fell by ${pros(wei(i.sponsor.vault.locked) - wei(f.sponsor.vault.locked))}, of which ${pros(sponsored)} is the fees of the sponsor-paid transactions above. The vault is shared with everyone who uses the sponsor, so the rest is most likely other users (our reading), and the fall attributes nothing by itself.
 
-**Total paid by the senders: ${pros(totalPaid)}.** A paid ${pros(paidBy.a as bigint)} in the ${paidSteps.a} steps it paid for (the refusals and the direct call), B paid ${pros(paidBy.b as bigint)} (${paidSteps.b} steps, and it sent no commitment), and C paid ${pros(paidBy.c as bigint)}: ${packs.length} commitments and ${paidSteps.c} refused step. These are summed from the receipts and equal the balance differences of the two snapshots above, to the wei. The senders' quota was used for the sponsored transactions of A (${pros(wei(i.accounts.a?.quota as string) - wei(f.accounts.a?.quota as string))}) and B (${pros(wei(i.accounts.b?.quota as string) - wei(f.accounts.b?.quota as string))}); the quota is not money the senders held.
+**Total paid by the senders: ${pros(totalPaid)}.** A paid ${pros(paidBy.a as bigint)} in ${paidSteps.a} steps (the refusals and the direct call), B paid ${paidBy.b === 0n ? 'nothing' : pros(paidBy.b as bigint)} (it sent no commitment), and C paid ${pros(paidBy.c as bigint)}: ${packs.length} commitments and ${paidSteps.c} refused step. These are summed from the receipts and equal the balance differences of the two snapshots, to the wei. The quota used by sponsored transactions was ${pros(wei(i.accounts.a?.quota as string) - wei(f.accounts.a?.quota as string))} of A's and ${pros(wei(i.accounts.b?.quota as string) - wei(f.accounts.b?.quota as string))} of B's; quota is not money the senders held.
 
 ## The fee decision
 
-Every sponsored request is signed with an explicit max fee per gas of ${gwei(wei(bPlan.maxFeePerGas))}, the kit's figure, and a tip of 0; the scenario files write it out, so the node's gas price at the time of sending cannot change it. The gas limits are the starter kit's: the node's estimate for \`run(1)\` was ${estimate}, and the kit signs that times 1.2 rounded up, ${count(bPlan.gas)}; \`run(0)\`, which reverts, is signed at ${count((accounting.plan.steps[0] as PlanStep).gas)}. The kit's fee is the larger of 1 gwei and the node's gas price, and the node's gas price was 10 gwei when we read it. The kit's rule is from its source (read, not run) and the node's gas price from the node, neither of them in the packs; the estimate is in \`check-05-gas.txt\`, and the packs hold what was signed. The one exception is the bid of [pack 07](#${anchor(rejection.name, 1)}), at ${gwei(wei(bidPlan.maxFeePerGas))}: it is meant to be refused, because the sponsor accepts at most ${gwei(wei(f.sponsor.vault.maxGasPrice))}.
+Every sponsored request is signed with an explicit max fee per gas of ${gwei(wei(bPlan.maxFeePerGas))}, the kit's figure, and a tip of 0; the scenario files write it out, so the node's gas price when sending cannot change it. The gas limits are the kit's: ${count(bPlan.gas)} for \`run(1)\` (the node's estimate ${estimate} times 1.2, rounded up) and ${count((accounting.plan.steps[0] as PlanStep).gas)} for the reverting \`run(0)\`. The kit's fee rule (the larger of 1 gwei and the node's gas price, which was 10 gwei) is from its source, read and not run, and not in the packs. The one exception is the bid of [pack ${seven}](#${anchor(rejection.name, 1)}) at ${gwei(wei(bidPlan.maxFeePerGas))}, meant to be refused.
 
 ## Reproduce without a key
 
@@ -484,13 +567,11 @@ node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 npm run reproduce
 \`\`\`
 
-\`verify\` re-derives each pack from the chain: it finds the commitment and compares it with the plan, then reads every receipt and balance again and compares them with what the pack says. \`check\` asks the node about the two bundled challenge files. \`npm run reproduce\` does all of that for every pack and bundled file in one run; \`npm run reproduce -- --quick\` runs the rehearsal packs, the demos, and packs 02 and 05.
+\`npm run reproduce\` does all of this for every pack and bundled file in one run; \`npm run reproduce -- --quick\` runs the rehearsal packs, the demos, and packs 02 and 05.
 
 ## What is and is not in this repository
 
-No private key, token or environment value is in this repository. The packs hold signed transactions, hashes and public readings only. The owner's leak check, run over the whole working tree before publication, is what confirms it; its result is not part of this file.
-
-A pack shows that its plan existed before its transactions, not that no other run was made. The explorer's page for a transaction is not recorded here.
+No private key, token or environment value is in this repository. The packs hold signed transactions, hashes and public readings only. The owner's leak check, run over the whole working tree before publication, is what confirms it; its result is not part of this file. A pack shows that its plan existed before its transactions, not that no other run was made.
 `;
   return lines;
 }

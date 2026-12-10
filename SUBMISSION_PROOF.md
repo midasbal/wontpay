@@ -1,8 +1,8 @@
 # Submission proof: wontpay on the ChallengeSponsor
 
-**Track 2, Preflight Guard.** Network: Pharos Atlantic testnet, chain 688689.
-Nothing in this file is typed in by hand: `scripts/submission-proof.ts` in the repository writes it from
-the evidence packs in [`evidence/challenge`](evidence/challenge/), and a test fails if the file and the packs disagree.
+**Track 2, Preflight Guard.** On the organizers' ChallengeSponsor, our accounts A, B and C sent 12 transactions in 6 runs, each after publishing a hash of its plan on chain; 11 are on chain, 1 was turned away by the node, and `verify` re-derives every result from the chain without a key. The headline: at 30,000 gas the sponsor's own preview said Approved, wontpay said before sending that `willPay` runs out of gas and the sender pays, and the chain agreed (status 0, all 30,000 gas used, A's balance down 0.00003 PROS, A's quota unchanged). B's control was sponsored cleanly, and the refusals, the app revert, the reservation and the bid above the vault cap behaved as described below; nothing here is claimed as a vulnerability.
+
+Nothing in this file is typed in by hand: `scripts/submission-proof.ts` in the repository writes it from the evidence packs in [`evidence/challenge`](evidence/challenge/), and a test fails if the file and the packs disagree. Network: Pharos Atlantic testnet, chain 688689; blocks 34313232 to 34315259.
 
 | | Address |
 |---|---|
@@ -12,13 +12,11 @@ the evidence packs in [`evidence/challenge`](evidence/challenge/), and a test fa
 | Account A, the account that is tried | `0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37` |
 | Account C, no budget; it also sends every commitment | `0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a` |
 
-We sent 12 step transactions in 6 runs (packs), each after a commitment of its own, in blocks 34313232 to 34315259. 11 are on chain; 1 was turned away by the node and is not included. Each run first published a hash of its plan in a transaction of its own, then sent its steps, and was then checked against the chain by `verify`.
-
 ## The three required items
 
 **1. B's control: a clean successful call.** [Pack 02, step 1](#pack-02-step-1): B calls `run(1)` through the sponsor at 53,477 gas and 10 gwei, the transaction [0x05f0…529c](https://atlantic.pharosscan.xyz/tx/0x05f02b1c154be03e7c59815c2dc332bc3d21e24153dcb1370077ee4cb141529c) is included in block 34313241 with status 1, the sponsor pays, B's balance does not move, and B's quota falls by 0.00053477 PROS.
 
-**2. The boundaries, on chain.** Each row is a request the sponsor does not cover or the node does not take, and what happened:
+**2. The boundaries, on chain.** Each row is a request the sponsor does not cover or the node does not take:
 
 | Row | Request | Result | Transaction |
 |---|---|---|---|
@@ -30,12 +28,29 @@ We sent 12 step transactions in 6 runs (packs), each after a commitment of its o
 | [Pack 05, step 1](#pack-05-step-1) | A: run(1) at a gas limit too low for willPay | refused, sender paid | [0x8717…ce82](https://atlantic.pharosscan.xyz/tx/0x8717bcd2dca63ac15398170d3090883af2971146aa8a2780917f5f69aa20ce82) |
 | [Pack 07, step 1](#pack-07-step-1) | C: bids above the sponsor max gas price | rejected, nobody paid | [0x9a28…74e0](https://atlantic.pharosscan.xyz/tx/0x9a28bf1d2919a163384be036f6dd32db44c5798a2e6aab880c894071d8af74e0) |
 
-**3. The preflight decision, reproducible without a key.** [`scenarios/challenge-sponsor-gas.yaml`](scenarios/challenge-sponsor-gas.yaml) asks the node about requests like these and prints the sponsor's own preview beside the node's answer; [pack 05](#pack-05) is the same case sent for real, with the check that preceded it saved as [`check-05-gas.txt`](evidence/challenge/05-gas/check-05-gas.txt). The chain agreed with the check on both steps. See [the 30,000-gas case](#the-30000-gas-case).
+**3. The preflight decision, reproducible without a key.** [`scenarios/challenge-sponsor-gas.yaml`](scenarios/challenge-sponsor-gas.yaml) asks the node about requests like these and prints the sponsor's own preview beside the node's answer; [pack 05](#pack-05) is the same case sent for real, with the check that preceded it saved as [`check-05-gas.txt`](evidence/challenge/05-gas/check-05-gas.txt). See [the 30,000-gas case](#the-30000-gas-case).
 
 ```
 node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 node dist/cli/main.js verify evidence/challenge/05-gas
 ```
+
+## Expected behaviour and discrepancies
+
+**Expected protocol behaviour.** Each of these is how the protocol and this sponsor are meant to work, and the packs show it:
+
+- A refused request is included and its sender pays, the quota untouched: 6 of them, 03.1, 04.1 to 04.4 and 05.1.
+- An approved call that reverts is charged to the sponsor and still uses the quota: [06.1](#pack-06-step-1).
+- The reservation, gas limit times max fee, is not returned: [02.1](#pack-02-step-1), and [fee attribution](#fee-attribution).
+- A direct `willPay` call is an ordinary transaction that its sender pays, and it still uses the caller's own quota: [06.2](#pack-06-step-2).
+- A request naming another account in `payerData` is refused and the named account's quota does not move: [03.1](#pack-03-step-1).
+- A request above the vault's maximum gas price is turned away by the node and costs nobody anything: [07.1](#pack-07-step-1).
+
+**Not as expected, or not as one would expect.** None of these is a protocol or security issue, and none is claimed as one:
+
+1. **The preview disagrees with the node at 30,000 gas.** The sponsor's read-only `checkPayment` says Approved where `willPay` runs out of gas. This is a limitation of the preview, explained from the sponsor's source in [the 30,000-gas case](#the-30000-gas-case); the protocol itself behaved consistently, and the chain sided with the node.
+2. **At pack 07, the node answered the send with error 165 while the transaction was reported pending.** The pack records the error and that the transaction was never included; the report that the node still listed it as pending was seen in the terminal and is not recorded in the pack (see [pack 07](#pack-07-notes)).
+3. **The receipt's `payer` field names the sponsor on refused steps too**, although their sender paid (see [fee attribution](#fee-attribution)). Attribution here rests on balances, not on that field.
 
 ## The runs
 
@@ -153,9 +168,38 @@ What `check` printed before anything was sent, verbatim from the saved [`check-0
 >
 > verdict: willPay runs out of gas at 30,000 gas: the sponsor's check fails, so the request is refused, the sender pays, and willPay's writes are rolled back (no quota changes)
 
-and for the second row: "The sponsor's own preview says Approved, reserving 0.00053477 PROS, and the node agrees: the sponsor approves."
+and for the second row: "The sponsor's own preview says Approved, reserving 0.00053477 PROS, and the node agrees: the sponsor approves." The node's estimate for this call is 44,564 and the kit signs 53,477.
 
-In plain words: the sponsor has a read-only function, `checkPayment`, that says what it would decide. At 30,000 gas it says Approved. On the node, the real `willPay` runs out of gas at that limit, so the request is refused and the sender pays. The preview does not model the gas `willPay` itself needs (our reading; the sponsor's code was not used to confirm it). wontpay therefore prints the preview next to the node's answer and never in place of it, and says where they differ. The chain decides, and it sided with the node: the refusal is status 0 with all 30,000 gas used, A's balance went down by 0.00003 PROS, and A's quota did not move. The same call at 53,477 gas (the node's estimate is 44,564, and the kit signs 53,477) was approved and sponsored.
+**Why the preview says Approved: what the sponsor's source shows.** The source is the organizers' starter kit v0.20.0, `contracts/ChallengeSponsor.sol`, abridged here (not part of the packs; we did not compile it against the deployed bytecode, which the organizers' runbook says was verified on the explorer):
+
+```solidity
+function willPay(PaymentContext calldata ctx) external override returns (bool) {
+    if (ctx.sender != msg.sender) return false;
+    (Decision decision, uint256 reserveWei, uint256 availableWei) = _evaluate(ctx);
+    if (decision != Decision.Approved) return false;
+
+    uint256 remaining = availableWei - reserveWei;
+    remainingBudgetWei[msg.sender] = remaining;
+    emit QuotaReserved(msg.sender, ctx.nonce, reserveWei, remaining);
+    return true;
+}
+
+function checkPayment(PaymentContext calldata ctx) external view
+    returns (Decision decision, uint256 reserveWei, uint256 remainingWei)
+{
+    return _evaluate(ctx);
+}
+
+// inside _evaluate:
+if (ctx.gasLimit > maxGasLimitPerTx) return (Decision.GasLimitTooHigh, 0, availableWei);
+reserveWei = uint256(ctx.gasLimit) * ctx.maxFeePerGas;
+```
+
+Both run the same `_evaluate`: paused, chain id, exactly one call, target, zero value, selector, `ctx.gasLimit` against the cap of 300,000, and `gasLimit x maxFeePerGas` against the sender's budget. `ctx.gasLimit` is a number inside the struct that is compared and multiplied; the file never reads the gas actually left (it has no `gasleft()`). `checkPayment` is a `view` and stops after `_evaluate`. `willPay` also writes the sender's budget slot and emits `QuotaReserved`, and begins with a `ctx.sender != msg.sender` test that a preview, which anyone calls, does not repeat. Asked through `eth_call`, the preview runs as a call of its own with its own gas, so it cannot see that the transaction's gas limit leaves `willPay` too little.
+
+What the packs add: at 30,000 gas, with an intrinsic cost of 21,510 (from the saved check), 8,490 gas are left for the sponsor's `willPay`; a successful `run(1)` used 34,266 in all, 12,756 beyond the intrinsic cost for `willPay` and the app call together; the refusal used all 30,000, and its sender paid, so `willPay` did not approve. INFERRED, not measured: that the storage write and the event are what `willPay` cannot afford in 8,490 gas, since we did not measure its gas on its own.
+
+wontpay therefore prints the preview next to the node's answer and never in place of it, and says where they differ. The chain decides, and it sided with the node: status 0, all 30,000 gas used, A's balance down by 0.00003 PROS, A's quota unchanged.
 
 ## Fee attribution
 
@@ -175,24 +219,25 @@ Every included transaction, from the pack's receipts and readings. The reservati
 | 06.2 | success, **sender** | 36,865 x 1 gwei = 0.000036865 PROS | -0.000036865 PROS | not read (nothing sponsored) | -0.00053477 PROS | 150,000 x 10 gwei = 0.0015 PROS | [0x5d25…3b3b](https://atlantic.pharosscan.xyz/tx/0x5d25772d38a6ee48fc81ea5672fe65d482bfd0676aaeab038a0149efdc4d3b3b) |
 | 06.3 | success, **sponsor** | 34,266 x 1 gwei = 0.000034266 PROS | unchanged | -0.000034266 PROS | -0.00053477 PROS | 53,477 x 10 gwei = 0.00053477 PROS | [0x8db3…d355](https://atlantic.pharosscan.xyz/tx/0x8db355a3c05427ce7af45eaa7d87dacaa7a6a182a51e117e3db757499bb9d355) |
 
-Two things stated as observed:
+1. **The explorer shows a fee on B's control but not who paid it.** This is what the explorer's page for the transaction showed when it was opened; the page is not recorded in the pack. The pack settles it: B's balance is 0.019979 PROS before and after, and the vault fell by 0.000034266 PROS, the gas used 34,266 x the price charged 1 gwei. The sponsor paid.
+2. **B's quota was charged 0.00053477 PROS, which is 53,477 x 10 gwei, while the vault paid 0.000034266 PROS, which is gas used x the price charged.** Read after the transaction, at block 34313241, the quota is still down by the whole reservation, 15.6 times what the sponsor paid. The app revert in [06.1](#pack-06-step-1) and the direct call in [06.2](#pack-06-step-2) show the same.
+3. **The receipt's `payer` field names the sponsor on all 10 receipts of sponsored-type transactions, including the 6 refused steps, where the sender paid.** Example: [05.1](#pack-05-step-1), [0x8717…ce82](https://atlantic.pharosscan.xyz/tx/0x8717bcd2dca63ac15398170d3090883af2971146aa8a2780917f5f69aa20ce82), receipt `payer` 0xfa219F1493D5ee63cEbC266327E40F0A299D431B, while A's balance went from 0.01986793 PROS to 0.01983793 PROS. So attribution rests on the sender's balance and the vault readings, and `decidedBy` says which ("balances" for a refusal, "receipt" where a receipt settles it); the field is recorded as the node gives it.
 
-1. **The explorer shows a fee on B's control but not who paid it.** This is what the explorer's page for the transaction showed when it was opened; the page is not recorded in the pack. What the pack holds settles it: B's balance is 0.019979 PROS before and after, and the vault (the sponsor's locked balance) fell by 0.000034266 PROS, which is the gas used 34,266 x the price charged 1 gwei. The sponsor paid. The receipt's own `payer` field is 0xfa219F1493D5ee63cEbC266327E40F0A299D431B, the sponsor, but it repeats the transaction, so we do not rest the claim on it.
-2. **B's quota was charged 0.00053477 PROS, which is 53,477 x 10 gwei, while the vault paid 0.000034266 PROS, which is gas used x the price charged.** The quota is charged the reservation, the gas limit times the max fee, and the part not used is not returned: read after the transaction, at block 34313241, the quota is still down by the whole reservation. Here that is 15.6 times what the sponsor paid. The same holds for the app revert in [pack 06, step 1](#pack-06-step-1), where the sponsor pays and A's quota falls by 0.0015 PROS, and for the direct call in [pack 06, step 2](#pack-06-step-2), which A pays as an ordinary transaction and which still uses 0.00053477 PROS of A's quota.
+<a id="pack-07-notes"></a>
 
 ## Pack 07: a request the node turns away
 
-[Pack 07](#pack-07-step-1) sends C's request with a max fee of 21 gwei, above the sponsor's limit: the vault's maximum gas price is 20 gwei, and the node's answer just before signing, as the pack recorded it, was "maxFeePerGas 21 gwei, vault maximum 20 gwei". The pack recorded the node's answer to the send, verbatim:
+[Pack 07](#pack-07-step-1) sends C's request with a max fee of 21 gwei, above the vault's maximum gas price of 20 gwei (the pack's words for the check before signing: "maxFeePerGas 21 gwei, vault maximum 20 gwei"). The pack recorded the node's answer to the send, verbatim:
 
 > `{"code":-32600,"message":"errcode: 165, errmsg: TX_SPONSOR_GASPRICE_TOO_HIGH"}`
 
-The transaction was never included (its receipt is null in the pack, and its signed bytes are not kept because they are not on chain). Nobody paid: C's balance is 0.01981637 PROS before and after, its quota is unchanged, and A and B held. The pack's blocks run from 34315242 to 34315259. `verify` says of this row: "For a step that was not included, the chain shows only that nothing happened. The node message in the pack cannot be re-derived."
+The transaction was never included (its receipt is null, and its signed bytes are not kept because they are not on chain). Nobody paid: C's balance is 0.01981637 PROS before and after, its quota is unchanged, and A and B held. `verify` says of this row: "For a step that was not included, the chain shows only that nothing happened. The node message in the pack cannot be re-derived."
 
-One observation is not in the pack: when the bid was sent, `prove` reported in the terminal that the node still listed the transaction as pending. That line was not saved, so it is not evidence here. When `verify` looked the hash up afterwards, on 2026-12-10, the node answered null (recorded in `test/fixtures/verify-challenge-free-rejection.json`). Neither changes the result: no block holds the transaction and no balance moved. It is the last run because C sends every commitment: a bid held pending would otherwise have blocked C's nonce for the runs after it.
+Not in the pack: when the bid was sent, `prove` reported in the terminal that the node still listed the transaction as pending, and that line was not saved (packs made by `prove` from now on keep such notes in the step). When `verify` looked the hash up afterwards, on 2026-12-10, the node answered null (recorded in `test/fixtures/verify-challenge-free-rejection.json`). Neither changes the result: no block holds the transaction and no balance moved. This run is last because C sends every commitment: a bid held pending would otherwise have blocked C's nonce for the runs after it.
 
 ## Snapshots, and what the senders paid
 
-Initial snapshot at block 34312425 (2026-12-10T10:51:13.343Z), final snapshot at block 34315703 (2026-12-10T11:51:10.459Z), from [`initial.json`](evidence/challenge/initial.json) and [`final.json`](evidence/challenge/final.json):
+Initial snapshot at block 34312425 (2026-12-10T10:51:13.343Z), final at block 34315703 (2026-12-10T11:51:10.459Z), from [`initial.json`](evidence/challenge/initial.json) and [`final.json`](evidence/challenge/final.json):
 
 | Account | Address | Quota at the start | Quota at the end | Change | Balance at the start | Balance at the end | Change |
 |---|---|---|---|---|---|---|---|
@@ -200,13 +245,13 @@ Initial snapshot at block 34312425 (2026-12-10T10:51:13.343Z), final snapshot at
 | B | `0xB04977D980649AF3Ee1C53171980Bbfa281b3900` | 0.01 PROS | 0.00946523 PROS | -0.00053477 PROS | 0.019979 PROS | 0.019979 PROS | unchanged |
 | C | `0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a` | 0 PROS | 0 PROS | unchanged | 0.019979 PROS | 0.01981637 PROS | -0.00016263 PROS |
 
-The sponsor's vault held 409.997842133 PROS at the start and 409.997533838 PROS at the end. It fell by 0.000308295 PROS, of which 0.000137031 PROS is the fees of the sponsor-paid transactions above. The vault is shared with everyone who uses the sponsor, so the rest is most likely other users (our reading), and the vault's fall attributes nothing by itself.
+The sponsor's vault held 409.997842133 PROS at the start and 409.997533838 PROS at the end: it fell by 0.000308295 PROS, of which 0.000137031 PROS is the fees of the sponsor-paid transactions above. The vault is shared with everyone who uses the sponsor, so the rest is most likely other users (our reading), and the fall attributes nothing by itself.
 
-**Total paid by the senders: 0.000340565 PROS.** A paid 0.000177935 PROS in the 6 steps it paid for (the refusals and the direct call), B paid 0 PROS (0 steps, and it sent no commitment), and C paid 0.00016263 PROS: 6 commitments and 1 refused step. These are summed from the receipts and equal the balance differences of the two snapshots above, to the wei. The senders' quota was used for the sponsored transactions of A (0.00310431 PROS) and B (0.00053477 PROS); the quota is not money the senders held.
+**Total paid by the senders: 0.000340565 PROS.** A paid 0.000177935 PROS in 6 steps (the refusals and the direct call), B paid nothing (it sent no commitment), and C paid 0.00016263 PROS: 6 commitments and 1 refused step. These are summed from the receipts and equal the balance differences of the two snapshots, to the wei. The quota used by sponsored transactions was 0.00310431 PROS of A's and 0.00053477 PROS of B's; quota is not money the senders held.
 
 ## The fee decision
 
-Every sponsored request is signed with an explicit max fee per gas of 10 gwei, the kit's figure, and a tip of 0; the scenario files write it out, so the node's gas price at the time of sending cannot change it. The gas limits are the starter kit's: the node's estimate for `run(1)` was 44,564, and the kit signs that times 1.2 rounded up, 53,477; `run(0)`, which reverts, is signed at 150,000. The kit's fee is the larger of 1 gwei and the node's gas price, and the node's gas price was 10 gwei when we read it. The kit's rule is from its source (read, not run) and the node's gas price from the node, neither of them in the packs; the estimate is in `check-05-gas.txt`, and the packs hold what was signed. The one exception is the bid of [pack 07](#pack-07-step-1), at 21 gwei: it is meant to be refused, because the sponsor accepts at most 20 gwei.
+Every sponsored request is signed with an explicit max fee per gas of 10 gwei, the kit's figure, and a tip of 0; the scenario files write it out, so the node's gas price when sending cannot change it. The gas limits are the kit's: 53,477 for `run(1)` (the node's estimate 44,564 times 1.2, rounded up) and 150,000 for the reverting `run(0)`. The kit's fee rule (the larger of 1 gwei and the node's gas price, which was 10 gwei) is from its source, read and not run, and not in the packs. The one exception is the bid of [pack 07](#pack-07-step-1) at 21 gwei, meant to be refused.
 
 ## Reproduce without a key
 
@@ -224,10 +269,8 @@ node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 npm run reproduce
 ```
 
-`verify` re-derives each pack from the chain: it finds the commitment and compares it with the plan, then reads every receipt and balance again and compares them with what the pack says. `check` asks the node about the two bundled challenge files. `npm run reproduce` does all of that for every pack and bundled file in one run; `npm run reproduce -- --quick` runs the rehearsal packs, the demos, and packs 02 and 05.
+`npm run reproduce` does all of this for every pack and bundled file in one run; `npm run reproduce -- --quick` runs the rehearsal packs, the demos, and packs 02 and 05.
 
 ## What is and is not in this repository
 
-No private key, token or environment value is in this repository. The packs hold signed transactions, hashes and public readings only. The owner's leak check, run over the whole working tree before publication, is what confirms it; its result is not part of this file.
-
-A pack shows that its plan existed before its transactions, not that no other run was made. The explorer's page for a transaction is not recorded here.
+No private key, token or environment value is in this repository. The packs hold signed transactions, hashes and public readings only. The owner's leak check, run over the whole working tree before publication, is what confirms it; its result is not part of this file. A pack shows that its plan existed before its transactions, not that no other run was made.

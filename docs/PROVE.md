@@ -188,7 +188,7 @@ of unknown fate, a new run for the same account is refused.
 | `plan.json` | the committed requests, expectations and predictions |
 | `snapshot-before.json` | sponsor, vault and account state at the planning block |
 | `commitment.json` | the hash and the transaction that published it |
-| `steps/NN.json` | transaction, signed bytes, receipt, sender balance and vault before and after, quota, verdict; for a direct call also the sponsor's log count and the simulated answer; with `watch`, each watched quota at both blocks |
+| `steps/NN.json` | transaction, signed bytes, receipt, sender balance and vault before and after, quota, verdict; for a direct call also the sponsor's log count and the simulated answer; with `watch`, each watched quota at both blocks; optionally `notes`, what `prove` noticed about the step and saved as it said it (the node listing refused bytes as pending, and what it listed at the end of the run). Packs made before this lack the field |
 | `snapshot-after.json` | the same state after the run |
 | `attribution.md` | who paid and how we know, generated from the files above |
 
@@ -209,7 +209,9 @@ that still serves state at those blocks.
 A step that was not included is judged against the run's own window, up to the block of the pack's
 final snapshot. A transaction included in that window fails the pack. If the node lists the same
 bytes as pending when you verify, or a later block holds them, that is reported under **After the
-run** and does not change the verdict.
+run** and does not change the verdict. What `prove` saved in a step's `notes` is shown apart, under
+**Recorded by prove during the run**, as written: `verify` does not derive it again, and the write-up
+must still match it, so an edited note fails the pack.
 
 With [`watch`](SCENARIOS.md#watching-other-accounts) the watched quotas are read again at every
 step, and a step on which one moved did not go as committed.

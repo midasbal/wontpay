@@ -151,6 +151,22 @@ export function formatAmount(wei: bigint): string {
   return `${formatUnits(wei, 18)} ${ATLANTIC.symbol}`;
 }
 
+/** Significant digits kept by `formatRounded`. A fee is never worth more. */
+const ROUNDED_DIGITS = 9;
+
+/**
+ * For tables of estimates: rounded to 9 significant digits, so that a 1 wei value beside a fee
+ * prints as 0.00053477 and not 0.000534770000000001. A value of fewer digits is exact, and what was
+ * paid is never rounded: that is shown with `formatAmount`.
+ */
+export function formatRounded(wei: bigint): string {
+  const size = wei < 0n ? -wei : wei;
+  const drop = Math.max(0, size.toString().length - ROUNDED_DIGITS);
+  const unit = 10n ** BigInt(drop);
+  const rounded = ((size + unit / 2n) / unit) * unit;
+  return `${wei < 0n ? '-' : ''}${formatUnits(rounded, 18)} ${ATLANTIC.symbol}`;
+}
+
 /** The verdict as one plain sentence. */
 export function summarize(story: Explanation): string {
   const amount = formatAmount(story.fee.amount);

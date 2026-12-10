@@ -2,16 +2,30 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
+  type Baseline,
+  baselineOf,
+  baselineText,
   type CheckReport,
   check,
   createRpc,
+  DEFAULT_MAX_REQUESTS,
+  declaredQuota,
+  declaredView,
   dryRun,
   type ErrorKind,
   explain,
   InputError,
+  jsonLines,
+  type MonitorAccount,
+  type MonitorSize,
+  monitor,
+  monitorWindow,
   type ProveResult,
   parseAmount,
+  parseBaseline,
   parseSuite,
+  parseWindow,
+  planWindow,
   probe,
   prove,
   RefusedError,
@@ -28,6 +42,7 @@ import {
   verify,
   WontpayError,
   why,
+  windowLines,
 } from '../core/index.ts';
 import {
   createKeyFile,
@@ -47,6 +62,7 @@ import {
 } from '../node/index.ts';
 import { renderExplanation } from './render.ts';
 import { renderCheck, renderSnapshot } from './render-check.ts';
+import { renderBaseline, renderMonitor, renderWindow } from './render-monitor.ts';
 import { renderProbe, type Written } from './render-probe.ts';
 import {
   renderDryRun,
@@ -88,6 +104,9 @@ Usage
                                   approved, and find where each limit is (sends nothing)
   wontpay size <file> | --from ..  the lowest gas limit at which the node says a request succeeds,
                                   and the max fee to go with it: what it reserves (sends nothing)
+  wontpay monitor <sponsor|file>  read-only checks of a sponsor and its vault: settings against a
+                                  pinned baseline, what the node admits, the vault against your
+                                  floor, quota and runway, and a forecast (sends nothing, no key)
   wontpay snapshot <file>...      record the starting state of the accounts and the sponsor
   wontpay prove <file>...         commit to the predictions on chain, send, and keep the evidence
   wontpay verify <packDir>        re-derive an evidence pack from the chain (no key)
@@ -120,6 +139,24 @@ size
   --margin <gas>          replace the margin rule (the larger of the measured spread and 2,600)
   --no-window             do not look for where willPay starts to approve (14 requests fewer)
   --block <number>        size at this block, which every question of the search names
+
+monitor
+  --write-baseline <file> pin what the sponsor is now into a new file, and stop
+  --baseline <file>       compare the pins of that file with what is read now (exit 10 if they differ)
+  --floor <amount>        the vault must hold at least this, such as "400 PROS" (exit 12 below it)
+  --gas <n> --max-fee <amount>
+                          the request to probe and to count the runway of; or --from-size <file>
+                          (the output of size --json), or a scenario file and --step
+  --probe-from <name>     the account the probe is sent from; without a sender the probe is not run
+  --min-runway <n>        exit 13 when an account can send fewer requests of that size
+  --history <blocks>      forecast from this many blocks of history (windows of 1,000), against
+                          --floor; prints its request cost before reading
+  --warn-within <time>    exit 14 when the fastest end of the forecast is within it: 90m, 36h, 3d
+  --max-requests <n>      refuse to start a run planned above this; default 300
+  --view <name()>         also pin this getter (repeatable); --quota "<view>" declares a quota view
+  --window A..B           the vault over a past span, from pinned reads (no probe)
+  Exit codes: 0 passed, 10 setting changed, 11 not admitted, 12 vault, 13 runway, 14 forecast,
+  3 could not read, 4 endpoint failed, 2 usage. Docs: docs/MONITOR.md.
 
 prove
   --key <name=VARIABLE>   which env variable holds the key of a scenario account; repeatable
@@ -217,6 +254,19 @@ function parse(argv: string[]) {
         margin: { type: 'string' },
         'no-window': { type: 'boolean' },
         why: { type: 'boolean' },
+        baseline: { type: 'string' },
+        'write-baseline': { type: 'string' },
+        floor: { type: 'string' },
+        gas: { type: 'string' },
+        'from-size': { type: 'string' },
+        'min-runway': { type: 'string' },
+        'probe-from': { type: 'string' },
+        history: { type: 'string' },
+        'warn-within': { type: 'string' },
+        view: { type: 'string', multiple: true },
+        quota: { type: 'string' },
+        'max-requests': { type: 'string' },
+        window: { type: 'string' },
         json: { type: 'boolean' },
         'no-color': { type: 'boolean' },
         help: { type: 'boolean' },
@@ -249,6 +299,26 @@ const FLAGS_FOR = {
     'max-fee',
     'margin',
     'no-window',
+  ],
+  monitor: [
+    'account',
+    'step',
+    'to',
+    'data',
+    'max-fee',
+    'baseline',
+    'write-baseline',
+    'floor',
+    'gas',
+    'from-size',
+    'min-runway',
+    'probe-from',
+    'history',
+    'warn-within',
+    'view',
+    'quota',
+    'max-requests',
+    'window',
   ],
   snapshot: ['account', 'out'],
   probe: ['payer', 'account', 'step', 'out'],
@@ -928,11 +998,305 @@ async function runKey(args: string[], values: Values, io: Io): Promise<number> {
   return EXIT.ok;
 }
 
+const MONITOR_RUN_ONLY = [
+  'baseline',
+  'floor',
+  'gas',
+  'from-size',
+  'min-runway',
+  'probe-from',
+  'history',
+  'warn-within',
+  'max-fee',
+  'to',
+  'data',
+  'step',
+] as const;
+
+/** `36h`, `3d`, `90m`: seconds. */
+function duration(text: string): bigint {
+  const match = /^(\d+)([mhd])$/.exec(text);
+  if (!match) throw new InputError('--warn-within must be a time such as 90m, 36h or 3d.');
+  const unit = { m: 60n, h: 3600n, d: 86_400n }[match[2] as 'm' | 'h' | 'd'];
+  return BigInt(match[1] as string) * unit;
+}
+
+const whole = (text: string, flag: string): bigint => {
+  if (!/^\d+$/.test(text) || BigInt(text) === 0n) {
+    throw new InputError(`--${flag} must be a whole number above 0.`);
+  }
+  return BigInt(text);
+};
+
+function amountFlag(values: Values, name: 'floor' | 'max-fee'): bigint | undefined {
+  const given = values[name];
+  if (given === undefined) return undefined;
+  const parsed = parseAmount(given);
+  if (parsed === null || parsed <= 0n) {
+    throw new InputError(
+      `--${name} must be an amount such as "${name === 'floor' ? '400 PROS' : '2 gwei'}".`,
+    );
+  }
+  return parsed;
+}
+
+/** What `size --json` wrote that `monitor` needs: the request's sender, gas limit and max fee. */
+function readSizeFile(path: string, sponsor: `0x${string}`) {
+  let doc: { command?: string; report?: Record<string, unknown> };
+  try {
+    doc = JSON.parse(readText(path));
+  } catch {
+    throw new InputError(`${path} is not JSON.`);
+  }
+  const report = doc.report as
+    | {
+        status?: string;
+        sponsor?: string;
+        sender?: string;
+        block?: { number?: string };
+        advice?: { gasLimit?: string; maxFeePerGas?: string } | null;
+      }
+    | undefined;
+  if (doc.command !== 'size' || !report)
+    throw new InputError(`${path} is not the output of size --json.`);
+  if (report.status !== 'sized' || !report.advice?.gasLimit || !report.advice.maxFeePerGas) {
+    throw new InputError(`${path} holds no sizing advice (its status is ${report.status}).`);
+  }
+  if (
+    report.sponsor?.toLowerCase() !== sponsor.toLowerCase() ||
+    !ADDRESS.test(report.sender ?? '')
+  ) {
+    throw new InputError(`${path} was sized for another sponsor.`);
+  }
+  return {
+    sender: report.sender as `0x${string}`,
+    gas: BigInt(report.advice.gasLimit),
+    maxFeePerGas: BigInt(report.advice.maxFeePerGas),
+    label: `the advice of ${path}${report.block?.number ? ` (block ${report.block.number})` : ''}`,
+  };
+}
+
+async function runMonitor(args: string[], values: Values, io: Io): Promise<number> {
+  const [target, ...extra] = args;
+  if (target === undefined || extra.length > 0) {
+    throw new InputError('Usage: wontpay monitor <sponsor address | scenario file> [options]');
+  }
+  const color = io.color && !values['no-color'];
+  // Who and what: an address, or a scenario file (its sponsor, accounts, quota view and a step).
+  let sponsor: `0x${string}`;
+  let accounts: MonitorAccount[] = [];
+  let suite: Suite | undefined;
+  if (ADDRESS.test(target)) {
+    sponsor = target as `0x${string}`;
+    for (const [name, address] of pairs(values.account, '--account must look like name=0x...')) {
+      if (!ADDRESS.test(address)) {
+        throw new InputError(
+          `--account ${name}= is not a 20-byte address (only addresses are accepted, never keys).`,
+        );
+      }
+      accounts.push({ name, address: address as `0x${string}` });
+    }
+  } else {
+    [suite] = loadSuites([target], values, io) as [Suite];
+    if (suite.policy)
+      throw new InputError(
+        'monitor needs a deployed sponsor; this file names a policy that is not.',
+      );
+    sponsor = suite.sponsor.address;
+    // The senders of its steps: the app and other names it lists have no quota of their own.
+    const senders = [...new Set(suite.steps.map((step) => step.from))];
+    accounts = senders.flatMap((name) => {
+      const address = suite?.accounts[name];
+      return address === undefined ? [] : [{ name, address }];
+    });
+  }
+  const rpc = endpoint(values, io);
+  const cap =
+    values['max-requests'] === undefined
+      ? undefined
+      : Number(whole(values['max-requests'], 'max-requests'));
+  const given = (names: readonly string[]) =>
+    names.filter((n) => values[n as keyof Values] !== undefined);
+  const emit = (lines: string[]) => io.out(`${lines.join('\n')}\n`);
+
+  // --- A past span: pinned reads only.
+  if (values.window !== undefined) {
+    const clash = given([...MONITOR_RUN_ONLY, 'write-baseline', 'view', 'quota']);
+    if (clash.length > 0)
+      throw new InputError(`--window reads the past and takes none of --${clash.join(', --')}.`);
+    const { from, to } = parseWindow(values.window);
+    const planned = planWindow(from, to);
+    if (planned > (cap ?? DEFAULT_MAX_REQUESTS)) {
+      throw new InputError(
+        `This window is planned at ${planned} requests, above --max-requests ${cap ?? DEFAULT_MAX_REQUESTS}. Raise it, or ask for a shorter span.`,
+      );
+    }
+    const report = await monitorWindow(rpc, { sponsor, from, to });
+    if (values.json) emit(windowLines(report));
+    else io.out(renderWindow(report, color));
+    return EXIT.ok;
+  }
+
+  const declaredViews = (values.view ?? []).map(declaredView);
+  const quota = values.quota === undefined ? undefined : declaredQuota(values.quota);
+
+  // --- A baseline: what is pinned, nothing else.
+  if (values['write-baseline'] !== undefined) {
+    const clash = given(MONITOR_RUN_ONLY);
+    if (clash.length > 0)
+      throw new InputError(
+        `--write-baseline only pins, and takes none of --${clash.join(', --')}.`,
+      );
+    const path = values['write-baseline'];
+    if (existsSync(path)) throw new InputError(`${path} already exists and is not overwritten.`);
+    const result = await baselineOf(rpc, {
+      sponsor,
+      madeAt: new Date().toISOString().slice(0, 10),
+      accounts,
+      views: declaredViews,
+      ...(quota ? { quota } : {}),
+      ...(suite?.quota ? { quotaView: suite.quota } : {}),
+    });
+    writeNewFile(path, baselineText(result.baseline));
+    io.out(
+      values.json
+        ? toJson({
+            schemaVersion: 1,
+            command: 'monitor',
+            mode: 'write-baseline',
+            endpointHost: rpc.host,
+            path,
+            ...result,
+          })
+        : renderBaseline(result, path, color),
+    );
+    return EXIT.ok;
+  }
+
+  // --- A run.
+  const baseline: Baseline | undefined =
+    values.baseline === undefined
+      ? undefined
+      : parseBaseline(readText(values.baseline), values.baseline);
+  const floor = amountFlag(values, 'floor');
+  let history: number | undefined;
+  if (values.history !== undefined) {
+    if (floor === undefined)
+      throw new InputError('--history needs --floor: the forecast is against a floor you give.');
+    history = Number((whole(values.history, 'history') + 999n) / 1000n);
+  }
+  if (values['warn-within'] !== undefined && history === undefined) {
+    throw new InputError('--warn-within needs --history and --floor.');
+  }
+  const named = (flag: 'probe-from') => {
+    const wanted = values[flag];
+    if (wanted === undefined) return undefined;
+    const found = accounts.find((a) => a.name === wanted);
+    if (!found)
+      throw new InputError(`--${flag} names no account: give it with --account ${wanted}=0x...`);
+    return found;
+  };
+  const probeFrom = named('probe-from');
+  const flagGas = values.gas === undefined ? undefined : whole(values.gas, 'gas');
+  const flagFee = amountFlag(values, 'max-fee');
+  let size: MonitorSize | undefined;
+  if (values['from-size'] !== undefined) {
+    const read = readSizeFile(values['from-size'], sponsor);
+    const same = accounts.find((a) => a.address.toLowerCase() === read.sender.toLowerCase());
+    size = {
+      gas: flagGas ?? read.gas,
+      maxFeePerGas: flagFee ?? read.maxFeePerGas,
+      label: read.label,
+      sender: probeFrom ??
+        same ?? {
+          name: `${read.sender.slice(0, 6)}...${read.sender.slice(-4)}`,
+          address: read.sender,
+        },
+    };
+  } else if (suite) {
+    const sponsored = suite.steps.filter((s) => s.willPay === null);
+    const [wanted] = values.step ?? [];
+    const pick =
+      wanted !== undefined
+        ? suite.steps[stepNumber(wanted, suite) - 1]
+        : sponsored.length === 1
+          ? sponsored[0]
+          : sponsored.filter((s) => s.expect.outcome === 'success').length === 1
+            ? sponsored.find((s) => s.expect.outcome === 'success')
+            : undefined;
+    if (pick && pick.willPay === null) {
+      const fee =
+        flagFee ?? (typeof pick.maxFeePerGas === 'bigint' ? pick.maxFeePerGas : undefined);
+      const from = accounts.find((a) => a.name === pick.from);
+      if (fee !== undefined) {
+        size = {
+          gas: flagGas ?? pick.gas,
+          maxFeePerGas: fee,
+          label: `step "${pick.name}" of ${target}`,
+          to: pick.to,
+          data: pick.data,
+          // The step's own request, as long as the probe is sent by the step's own sender.
+          yours: probeFrom === undefined || probeFrom.name === pick.from,
+          ...((probeFrom ?? from) ? { sender: (probeFrom ?? from) as MonitorAccount } : {}),
+        };
+      }
+    }
+  }
+  if (size === undefined && flagGas !== undefined && flagFee !== undefined) {
+    size = {
+      gas: flagGas,
+      maxFeePerGas: flagFee,
+      label: '--gas and --max-fee',
+      ...(probeFrom ? { sender: probeFrom } : {}),
+    };
+  } else if (size === undefined && (flagGas !== undefined || flagFee !== undefined)) {
+    throw new InputError(
+      '--gas and --max-fee go together (or give --from-size, or a scenario file).',
+    );
+  }
+  if (size && values.to !== undefined) size.to = addressFlag(values, 'to');
+  if (size && values.data !== undefined) size.data = bytesFlag(values, 'data');
+  // Given on the command line, the target and the data are the user's own only when both are.
+  if (size && (values.to !== undefined || values.data !== undefined)) {
+    size.yours = values.to !== undefined && values.data !== undefined;
+  }
+
+  const report = await monitor(rpc, {
+    sponsor,
+    ...(baseline ? { baseline } : {}),
+    ...(declaredViews.length > 0 ? { views: declaredViews } : {}),
+    ...(quota ? { quota } : {}),
+    ...(suite?.quota ? { quotaView: suite.quota } : {}),
+    accounts,
+    ...(floor === undefined ? {} : { floor }),
+    ...(size ? { size } : {}),
+    ...(values['min-runway'] === undefined
+      ? {}
+      : { minRunway: whole(values['min-runway'], 'min-runway') }),
+    ...(history === undefined ? {} : { history }),
+    ...(values['warn-within'] === undefined ? {} : { warnWithin: duration(values['warn-within']) }),
+    ...(cap === undefined ? {} : { maxRequests: cap }),
+    onPlan: (plan) => {
+      if (history === undefined) return;
+      const parts = Object.entries(plan.parts)
+        .map(([k, n]) => `${k} ${n}`)
+        .join(', ');
+      io.err(
+        `wontpay monitor: planned ${plan.atMost ? 'up to ' : ''}${plan.requests} requests (${parts}), before reading.\n`,
+      );
+    },
+  });
+  if (values.json) emit(jsonLines(report));
+  else io.out(renderMonitor(report, color));
+  return report.exit;
+}
+
 const COMMANDS = {
   explain: runExplain,
   check: runCheck,
   probe: runProbe,
   size: runSize,
+  monitor: runMonitor,
   snapshot: runSnapshot,
   prove: runProve,
   verify: runVerify,

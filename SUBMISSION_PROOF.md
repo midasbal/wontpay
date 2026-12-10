@@ -362,9 +362,31 @@ Three snapshots of the accounts and the sponsor: at block 34312425 (2026-12-10T1
 | B | 0.019979 PROS | 0.019979 PROS | 0.019979 PROS | unchanged |
 | C | 0.019979 PROS | 0.01981637 PROS | 0.01981637 PROS | -0.00016263 PROS |
 
-The sponsor's vault held 409.997842133 PROS at the start, 409.997533838 PROS after packs 02 to 07 and 409.997225544 PROS after pack 08. It fell by 0.000308295 PROS in the first interval, of which 0.000137031 PROS is the fees of the sponsor-paid transactions above, and by 0.000308294 PROS in the second, of which 0.000102797 PROS is the fees of the three sponsor-paid transactions of pack 08. The vault is shared with everyone who uses the sponsor, so the rest is most likely other users (our reading), and a fall attributes nothing by itself.
+The sponsor's vault held 409.997842133 PROS at the start, 409.997533838 PROS after packs 02 to 07 and 409.997225544 PROS after pack 08. It fell by 0.000308295 PROS in the first interval, of which 0.000137031 PROS is the fees of the sponsor-paid transactions above, and by 0.000308294 PROS in the second, of which 0.000102797 PROS is the fees of the three sponsor-paid transactions of pack 08. The vault is shared with everyone who uses the sponsor, and a fall attributes nothing by itself: the sponsor's own events show that the rest of the whole fall came in windows where other senders reserved quota ([Watching the pool](#watching-the-pool)), and what those senders paid stays inferred.
 
 **Total paid by the senders: 0.000463581 PROS.** In packs 02 to 07, A paid 0.000177935 PROS in 6 steps (the refusals and the direct call), B paid nothing (it sent no commitment), and C paid 0.00016263 PROS: 6 commitments and 1 refused step. In pack 08, A paid 0.000123016 PROS: 4 commitments (A sent them, not C) and the refused step 08d.1; B and C paid nothing. These are summed from the receipts and equal the balance differences of the snapshots, to the wei. B sent one transaction in all, its control, and no commitment. The quota used by sponsored transactions was 0.00310431 PROS of A's and 0.00053477 PROS of B's in packs 02 to 07, and 0.000210794 PROS of A's in pack 08 (the three sponsored rows' reservations); quota is not money the senders held.
+
+## Watching the pool
+
+The sponsor's vault is shared, so a fall does not say whose it is. `wontpay monitor` reads it without a key ([`docs/MONITOR.md`](docs/MONITOR.md)), and its window mode reads a past span from pinned reads: the locked balance every 1,000 blocks, the registry's events for the sponsor, and the sponsor's own `QuotaReserved` events. Over the span of the snapshots above, blocks 34,312,425 to 34,333,687 (22 windows of 1,000 blocks, the last shorter), the result is [`monitor-window.json`](evidence/challenge/monitor-window.json), made by `scripts/monitor-window.ts` from a recording of the public node (69 requests) and the receipts of the packs; `node scripts/monitor-window.ts --check` says whether it is current.
+
+The vault fell by 0.000616589 PROS, in 8 of the 22 windows. **0.000239828 PROS of that is the fees of our sponsor-paid transactions**, summed from their receipts and equal, to the wei, to the sponsored fees of the two intervals above; **the other 0.000376761 PROS fell in exactly 4 windows**, the ones where the fall is above our fees:
+
+| Blocks | The vault fell | Our sponsor-paid fees | The rest | Reservations by us | Reservations by others |
+|---|---|---|---|---|---|
+| 34,312,426 to 34,313,425 | 0.000034266 PROS | 0.000034266 PROS | 0 PROS | 1 | 0 |
+| 34,313,426 to 34,314,425 | 0.000034266 PROS | 0.000034266 PROS | 0 PROS | 1 | 0 |
+| 34,314,426 to 34,315,425 | 0.000239763 PROS | 0.000068499 PROS | 0.000171264 PROS | 3 | 5 |
+| 34,317,426 to 34,318,425 | 0.000068499 PROS | 0 PROS | 0.000068499 PROS | 0 | 2 |
+| 34,318,426 to 34,319,425 | 0.000068499 PROS | 0 PROS | 0.000068499 PROS | 0 | 2 |
+| 34,325,426 to 34,326,425 | 0.000068499 PROS | 0 PROS | 0.000068499 PROS | 0 | 2 |
+| 34,331,426 to 34,332,425 | 0.000068532 PROS | 0.000068532 PROS | 0 PROS | 2 | 0 |
+| 34,332,426 to 34,333,425 | 0.000034265 PROS | 0.000034265 PROS | 0 PROS | 1 | 0 |
+
+In those 4 windows the sponsor's own events show **11 reservations by 10 other senders**. No other window has a reservation by anyone but us (our own transactions emitted 8, the sponsored ones and the direct `willPay` call of [06.2](#pack-06-step-2)). The registry logged **no deposit, withdrawal, claim or cap change** for this sponsor in any of the 22 windows: it logged no event at all that names the sponsor as its first indexed argument, which is how the registry's `Locked` and `MaxGasPriceSet` events carry it.
+
+What this does not show. Who the other senders are: no address is kept here or in the file. What they paid: their receipts were not read, so that the rest is their fees is an inference (11 reservations and 0.000376761 PROS is 34,251 gas at 1 gwei each on average, near our own 34,233 to 34,266); the events show that others reserved and when, not what was charged. A registry event that did not name the sponsor as its first indexed argument would not have been seen; the withdrawal and claim events have not been observed on this chain, so their shape is not verified. That the vault will not run down: a window that fell says nothing about the next, and the monitor states no distance to the water level because the chain does not let anyone read it. What the node would admit now: the window mode makes no admission probe, which judges the head and not a past block.
+
 
 ## The fee decision
 

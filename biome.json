@@ -8,6 +8,7 @@
       "!**/.wontpay",
       "!**/package-lock.json",
       "!test/fixtures",
+      "!test/baselines",
       "!test/artifacts",
       "!limits*.yaml",
       "!before.json",

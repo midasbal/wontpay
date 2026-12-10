@@ -47,6 +47,67 @@ export {
   formatRoundedUp,
   summarize,
 } from './explain.ts';
+export {
+  type Admission,
+  admissionOf,
+  admissionProbe,
+  type ProbeRequest as AdmissionProbeRequest,
+} from './monitor/admission.ts';
+export {
+  type Baseline,
+  baselineText,
+  compareBaseline,
+  type Drift,
+  parseBaseline,
+  showPin,
+} from './monitor/baseline.ts';
+export {
+  type Excluded,
+  type Forecast,
+  type ForecastInput,
+  forecast,
+  MINIMUM_CLEAN_WINDOWS,
+  SHARED_SLOPE,
+  spanText,
+  WINDOW_BLOCKS,
+  type WindowRead,
+} from './monitor/forecast.ts';
+export {
+  declaredView,
+  KNOWN_GETTERS,
+  type KnownGetter,
+  readView,
+  showRaw,
+} from './monitor/known.ts';
+export { jsonLines, windowLines } from './monitor/lines.ts';
+export {
+  type BaselineResult,
+  baselineOf,
+  type CheckStatus,
+  DEFAULT_MAX_REQUESTS,
+  declaredQuota,
+  MONITOR_EXIT,
+  type MonitorAccount,
+  type MonitorCheckName,
+  type MonitorCheckResult,
+  type MonitorOptions,
+  type MonitorPlan,
+  type MonitorReport,
+  type MonitorSize,
+  monitor,
+  planRun,
+  readPins,
+  reservationOf,
+  runway,
+} from './monitor/monitor.ts';
+export { QUOTA_RESERVED, type SponsorEvents } from './monitor/series.ts';
+export {
+  monitorWindow,
+  parseWindow,
+  planWindow,
+  type WindowOptions,
+  type WindowReport,
+} from './monitor/window.ts';
 export { type Classification, classify } from './outcome/classify.ts';
 export type { BlockTx, Outcome, Payer } from './outcome/types.ts';
 export { checkVault, type VaultCheck } from './outcome/vault.ts';

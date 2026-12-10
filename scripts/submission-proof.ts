@@ -57,6 +57,37 @@ interface SnapshotFile {
   }[];
 }
 
+/** The part of evidence/challenge/monitor-window.json this document reads. */
+interface PoolFile {
+  from: string;
+  to: string;
+  requests: number;
+  windows: {
+    start: string;
+    end: string;
+    lockedStart: string;
+    lockedEnd: string;
+    fall: string;
+    ourFees: string;
+    rest: string;
+    registryEvents: number;
+    sponsorEvents: { reservations: number; ours: number; others: number; otherSenders: number };
+  }[];
+  totals: {
+    windows: number;
+    fall: string;
+    ourFees: string;
+    rest: string;
+    windowsWithFall: number;
+    windowsWithRest: number;
+    registryEvents: number;
+    ourReservations: number;
+    otherReservations: number;
+    otherReservationsInRestWindows: number;
+    otherSenders: number | null;
+  };
+}
+
 const read = (root: string, path: string) => readFileSync(join(root, path), 'utf8');
 
 function load(root: string, name: string): Pack {
@@ -161,6 +192,76 @@ function packTable(pack: Pack): string {
   ].join('\n');
 }
 
+/**
+ * "Watching the pool": the vault's fall over the span of the snapshots, split into our sponsor-paid
+ * fees (from the receipts, asserted to the wei) and the rest, and what the events say about the
+ * rest. Counts only: no sender's address or transaction is named.
+ */
+function poolSection(
+  pool: PoolFile,
+  from: SnapshotFile['snapshots'][0],
+  to: SnapshotFile['snapshots'][0],
+  sponsoredByUs: bigint,
+  ourGas: { low: bigint; high: bigint },
+  directLink: string,
+): string {
+  const first = pool.windows[0];
+  const last = pool.windows[pool.windows.length - 1];
+  const t = pool.totals;
+  if (!first || !last) throw new Error('monitor-window.json has no windows');
+  const assert = (ok: boolean, what: string) => {
+    if (!ok) throw new Error(`monitor-window.json: ${what}`);
+  };
+  assert(
+    pool.from === from.block.number && pool.to === to.block.number,
+    'the span is not the first and last snapshot',
+  );
+  assert(
+    wei(first.lockedStart) === wei(from.sponsor.vault.locked),
+    'the first balance is not the first snapshot',
+  );
+  assert(
+    wei(last.lockedEnd) === wei(to.sponsor.vault.locked),
+    'the last balance is not the last snapshot',
+  );
+  assert(
+    wei(t.fall) === wei(from.sponsor.vault.locked) - wei(to.sponsor.vault.locked),
+    'the fall is not the snapshots',
+  );
+  assert(wei(t.ourFees) === sponsoredByUs, 'our fees are not the receipts of the packs');
+  assert(wei(t.fall) === wei(t.ourFees) + wei(t.rest), 'the fall is not our fees and the rest');
+  assert(t.registryEvents === 0, 'the registry logged an event; the text below says it did not');
+  // "Exactly those windows": every window with a rest has other senders, and no other window has.
+  const restWindows = pool.windows.filter((w) => wei(w.rest) > 0n);
+  assert(
+    restWindows.length === t.windowsWithRest &&
+      restWindows.every((w) => w.sponsorEvents.others > 0) &&
+      t.otherReservationsInRestWindows === t.otherReservations,
+    'the other senders are not in exactly the windows where the fall is above our fees',
+  );
+  const rows = pool.windows
+    .filter((w) => wei(w.fall) > 0n)
+    .map(
+      (w) =>
+        `| ${count(BigInt(w.start) + 1n)} to ${count(w.end)} | ${pros(wei(w.fall))} | ${pros(wei(w.ourFees))} | ${pros(wei(w.rest))} | ${w.sponsorEvents.ours} | ${w.sponsorEvents.others} |`,
+    );
+  const perOther = wei(t.rest) / BigInt(t.otherReservations);
+  return `## Watching the pool
+
+The sponsor's vault is shared, so a fall does not say whose it is. \`wontpay monitor\` reads it without a key ([\`docs/MONITOR.md\`](docs/MONITOR.md)), and its window mode reads a past span from pinned reads: the locked balance every 1,000 blocks, the registry's events for the sponsor, and the sponsor's own \`QuotaReserved\` events. Over the span of the snapshots above, blocks ${count(pool.from)} to ${count(pool.to)} (${t.windows} windows of 1,000 blocks, the last shorter), the result is [\`monitor-window.json\`](${FOLDER}/monitor-window.json), made by \`scripts/monitor-window.ts\` from a recording of the public node (${pool.requests} requests) and the receipts of the packs; \`node scripts/monitor-window.ts --check\` says whether it is current.
+
+The vault fell by ${pros(wei(t.fall))}, in ${t.windowsWithFall} of the ${t.windows} windows. **${pros(wei(t.ourFees))} of that is the fees of our sponsor-paid transactions**, summed from their receipts and equal, to the wei, to the sponsored fees of the two intervals above; **the other ${pros(wei(t.rest))} fell in exactly ${t.windowsWithRest} windows**, the ones where the fall is above our fees:
+
+| Blocks | The vault fell | Our sponsor-paid fees | The rest | Reservations by us | Reservations by others |
+|---|---|---|---|---|---|
+${rows.join('\n')}
+
+In those ${t.windowsWithRest} windows the sponsor's own events show **${t.otherReservations} reservations by ${t.otherSenders} other senders**. No other window has a reservation by anyone but us (our own transactions emitted ${t.ourReservations}, the sponsored ones and the direct \`willPay\` call of [06.2](${directLink})). The registry logged **no deposit, withdrawal, claim or cap change** for this sponsor in any of the ${t.windows} windows: it logged no event at all that names the sponsor as its first indexed argument, which is how the registry's \`Locked\` and \`MaxGasPriceSet\` events carry it.
+
+What this does not show. Who the other senders are: no address is kept here or in the file. What they paid: their receipts were not read, so that the rest is their fees is an inference (${t.otherReservations} reservations and ${pros(wei(t.rest))} is ${count(perOther / 1_000_000_000n)} gas at 1 gwei each on average, near our own ${count(ourGas.low)} to ${count(ourGas.high)}); the events show that others reserved and when, not what was charged. A registry event that did not name the sponsor as its first indexed argument would not have been seen; the withdrawal and claim events have not been observed on this chain, so their shape is not verified. That the vault will not run down: a window that fell says nothing about the next, and the monitor states no distance to the water level because the chain does not let anyone read it. What the node would admit now: the window mode makes no admission probe, which judges the head and not a past block.
+`;
+}
+
 function commitmentTable(pack: Pack): string {
   const c = pack.commitment;
   const sender = pack.plan.committer;
@@ -240,6 +341,7 @@ export function render(root: string): string {
     let sent = 0;
     let included = 0;
     let sponsored = 0n;
+    const sponsoredGas: bigint[] = [];
     for (const pack of list) {
       const committer = nameOf(pack, pack.plan.committer);
       paidBy[committer] =
@@ -257,10 +359,11 @@ export function render(root: string): string {
           paidSteps[planned.from] = (paidSteps[planned.from] as number) + 1;
         } else if (step.observed.paidBy === 'sponsor') {
           sponsored += cost;
+          sponsoredGas.push(wei(step.observed.receipt.gasUsed));
         }
       }
     }
-    return { paidBy, paidSteps, commitments, sent, included, sponsored };
+    return { paidBy, paidSteps, commitments, sent, included, sponsored, sponsoredGas };
   };
   const six = tally(packs);
   const eight = tally(sizing);
@@ -283,6 +386,10 @@ export function render(root: string): string {
       );
     }
   }
+  const pool = JSON.parse(read(root, `${FOLDER}/monitor-window.json`)) as PoolFile;
+  const ownGas = [...six.sponsoredGas, ...eight.sponsoredGas];
+  const byGas = [...ownGas].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const gasRange = { low: byGas[0] as bigint, high: byGas[byGas.length - 1] as bigint };
   const sent = six.sent + eight.sent;
   const included = six.included + eight.included;
   const paidBy: Record<string, bigint> = {
@@ -810,9 +917,11 @@ ${quotaRows.join('\n')}
 |---|---|---|---|---|
 ${balanceRows.join('\n')}
 
-The sponsor's vault held ${pros(wei(i.sponsor.vault.locked))} at the start, ${pros(wei(f.sponsor.vault.locked))} after packs 02 to 07 and ${pros(wei(g.sponsor.vault.locked))} after pack 08. It fell by ${pros(wei(i.sponsor.vault.locked) - wei(f.sponsor.vault.locked))} in the first interval, of which ${pros(six.sponsored)} is the fees of the sponsor-paid transactions above, and by ${pros(wei(f.sponsor.vault.locked) - wei(g.sponsor.vault.locked))} in the second, of which ${pros(eight.sponsored)} is the fees of the three sponsor-paid transactions of pack 08. The vault is shared with everyone who uses the sponsor, so the rest is most likely other users (our reading), and a fall attributes nothing by itself.
+The sponsor's vault held ${pros(wei(i.sponsor.vault.locked))} at the start, ${pros(wei(f.sponsor.vault.locked))} after packs 02 to 07 and ${pros(wei(g.sponsor.vault.locked))} after pack 08. It fell by ${pros(wei(i.sponsor.vault.locked) - wei(f.sponsor.vault.locked))} in the first interval, of which ${pros(six.sponsored)} is the fees of the sponsor-paid transactions above, and by ${pros(wei(f.sponsor.vault.locked) - wei(g.sponsor.vault.locked))} in the second, of which ${pros(eight.sponsored)} is the fees of the three sponsor-paid transactions of pack 08. The vault is shared with everyone who uses the sponsor, and a fall attributes nothing by itself: the sponsor's own events show that the rest of the whole fall came in windows where other senders reserved quota ([Watching the pool](#watching-the-pool)), and what those senders paid stays inferred.
 
 **Total paid by the senders: ${pros(totalPaid)}.** In packs 02 to 07, A paid ${pros(six.paidBy.a as bigint)} in ${six.paidSteps.a} steps (the refusals and the direct call), B paid ${six.paidBy.b === 0n ? 'nothing' : pros(six.paidBy.b as bigint)} (it sent no commitment), and C paid ${pros(six.paidBy.c as bigint)}: ${six.commitments.c} commitments and ${six.paidSteps.c} refused step. In pack 08, A paid ${pros(eight.paidBy.a as bigint)}: ${eight.commitments.a} commitments (A sent them, not C) and the refused step 08d.1; B and C paid ${eight.paidBy.b === 0n && eight.paidBy.c === 0n ? 'nothing' : 'something'}. These are summed from the receipts and equal the balance differences of the snapshots, to the wei. B sent one transaction in all, its control, and no commitment. The quota used by sponsored transactions was ${pros(wei(i.accounts.a?.quota as string) - wei(f.accounts.a?.quota as string))} of A's and ${pros(wei(i.accounts.b?.quota as string) - wei(f.accounts.b?.quota as string))} of B's in packs 02 to 07, and ${pros(wei(f.accounts.a?.quota as string) - wei(g.accounts.a?.quota as string))} of A's in pack 08 (the three sponsored rows' reservations); quota is not money the senders held.
+
+${poolSection(pool, i, g, six.sponsored + eight.sponsored, gasRange, `#${anchor(accounting.name, 2)}`)}
 
 ## The fee decision
 

@@ -1,0 +1,457 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "scripts/monitor-window.ts, from the recording test/fixtures/monitor-window-challenge.json and the receipts of the packs",
+  "chainId": "688689",
+  "endpointHost": "atlantic.dplabs-internal.com",
+  "retrievedAt": "2026-12-10T17:56:52.318Z",
+  "sponsor": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+  "from": "34312425",
+  "to": "34333687",
+  "windowBlocks": "1000",
+  "times": {
+    "from": "1796899865",
+    "to": "1796919793"
+  },
+  "requests": 69,
+  "ourTransactions": [
+    {
+      "pack": "02-control-b",
+      "step": 1,
+      "hash": "0x05f02b1c154be03e7c59815c2dc332bc3d21e24153dcb1370077ee4cb141529c",
+      "block": "34313241",
+      "fee": "34266000000000"
+    },
+    {
+      "pack": "05-gas",
+      "step": 2,
+      "hash": "0x2ac7960e1aa3b775008e074a90d06348e751c979daccd4b2f4a6ed82c5ba3f99",
+      "block": "34314384",
+      "fee": "34266000000000"
+    },
+    {
+      "pack": "06-accounting",
+      "step": 1,
+      "hash": "0x4942e1d9270fc267d7e4e51cbbd5bbda806e1a70c0f403afb792442d487e8f55",
+      "block": "34314861",
+      "fee": "34233000000000"
+    },
+    {
+      "pack": "06-accounting",
+      "step": 3,
+      "hash": "0x8db355a3c05427ce7af45eaa7d87dacaa7a6a182a51e117e3db757499bb9d355",
+      "block": "34314890",
+      "fee": "34266000000000"
+    },
+    {
+      "pack": "08a-sizing-advice",
+      "step": 1,
+      "hash": "0x0c6216241547c0bbff15f5ff882a7635d23ff864b859ee75190a6d544c2109b9",
+      "block": "34332048",
+      "fee": "34266000000000"
+    },
+    {
+      "pack": "08b-sizing-boundary",
+      "step": 1,
+      "hash": "0x9c3a2ca2ae3095527130e2c004d6660be610d63372101f9252bad980f35dea49",
+      "block": "34332419",
+      "fee": "34266000000000"
+    },
+    {
+      "pack": "08c-sizing-out-of-gas",
+      "step": 1,
+      "hash": "0x0ee46b6fd7f3316c5bcc6124797bff8adf559a60d9c8a2d62aff17bbdc1a9e8a",
+      "block": "34332890",
+      "fee": "34265000000000"
+    }
+  ],
+  "windows": [
+    {
+      "start": "34312425",
+      "end": "34313425",
+      "lockedStart": "409997842133000000000",
+      "lockedEnd": "409997807867000000000",
+      "fall": "34266000000000",
+      "ourFees": "34266000000000",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 1,
+        "reservations": 1,
+        "ours": 1,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34313425",
+      "end": "34314425",
+      "lockedStart": "409997807867000000000",
+      "lockedEnd": "409997773601000000000",
+      "fall": "34266000000000",
+      "ourFees": "34266000000000",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 1,
+        "reservations": 1,
+        "ours": 1,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34314425",
+      "end": "34315425",
+      "lockedStart": "409997773601000000000",
+      "lockedEnd": "409997533838000000000",
+      "fall": "239763000000000",
+      "ourFees": "68499000000000",
+      "rest": "171264000000000",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 8,
+        "reservations": 8,
+        "ours": 3,
+        "others": 5,
+        "otherSenders": 4
+      }
+    },
+    {
+      "start": "34315425",
+      "end": "34316425",
+      "lockedStart": "409997533838000000000",
+      "lockedEnd": "409997533838000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34316425",
+      "end": "34317425",
+      "lockedStart": "409997533838000000000",
+      "lockedEnd": "409997533838000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34317425",
+      "end": "34318425",
+      "lockedStart": "409997533838000000000",
+      "lockedEnd": "409997465339000000000",
+      "fall": "68499000000000",
+      "ourFees": "0",
+      "rest": "68499000000000",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 2,
+        "reservations": 2,
+        "ours": 0,
+        "others": 2,
+        "otherSenders": 2
+      }
+    },
+    {
+      "start": "34318425",
+      "end": "34319425",
+      "lockedStart": "409997465339000000000",
+      "lockedEnd": "409997396840000000000",
+      "fall": "68499000000000",
+      "ourFees": "0",
+      "rest": "68499000000000",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 2,
+        "reservations": 2,
+        "ours": 0,
+        "others": 2,
+        "otherSenders": 2
+      }
+    },
+    {
+      "start": "34319425",
+      "end": "34320425",
+      "lockedStart": "409997396840000000000",
+      "lockedEnd": "409997396840000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34320425",
+      "end": "34321425",
+      "lockedStart": "409997396840000000000",
+      "lockedEnd": "409997396840000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34321425",
+      "end": "34322425",
+      "lockedStart": "409997396840000000000",
+      "lockedEnd": "409997396840000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34322425",
+      "end": "34323425",
+      "lockedStart": "409997396840000000000",
+      "lockedEnd": "409997396840000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34323425",
+      "end": "34324425",
+      "lockedStart": "409997396840000000000",
+      "lockedEnd": "409997396840000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34324425",
+      "end": "34325425",
+      "lockedStart": "409997396840000000000",
+      "lockedEnd": "409997396840000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34325425",
+      "end": "34326425",
+      "lockedStart": "409997396840000000000",
+      "lockedEnd": "409997328341000000000",
+      "fall": "68499000000000",
+      "ourFees": "0",
+      "rest": "68499000000000",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 2,
+        "reservations": 2,
+        "ours": 0,
+        "others": 2,
+        "otherSenders": 2
+      }
+    },
+    {
+      "start": "34326425",
+      "end": "34327425",
+      "lockedStart": "409997328341000000000",
+      "lockedEnd": "409997328341000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34327425",
+      "end": "34328425",
+      "lockedStart": "409997328341000000000",
+      "lockedEnd": "409997328341000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34328425",
+      "end": "34329425",
+      "lockedStart": "409997328341000000000",
+      "lockedEnd": "409997328341000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34329425",
+      "end": "34330425",
+      "lockedStart": "409997328341000000000",
+      "lockedEnd": "409997328341000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34330425",
+      "end": "34331425",
+      "lockedStart": "409997328341000000000",
+      "lockedEnd": "409997328341000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34331425",
+      "end": "34332425",
+      "lockedStart": "409997328341000000000",
+      "lockedEnd": "409997259809000000000",
+      "fall": "68532000000000",
+      "ourFees": "68532000000000",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 2,
+        "reservations": 2,
+        "ours": 2,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34332425",
+      "end": "34333425",
+      "lockedStart": "409997259809000000000",
+      "lockedEnd": "409997225544000000000",
+      "fall": "34265000000000",
+      "ourFees": "34265000000000",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 1,
+        "reservations": 1,
+        "ours": 1,
+        "others": 0,
+        "otherSenders": 0
+      }
+    },
+    {
+      "start": "34333425",
+      "end": "34333687",
+      "lockedStart": "409997225544000000000",
+      "lockedEnd": "409997225544000000000",
+      "fall": "0",
+      "ourFees": "0",
+      "rest": "0",
+      "registryEvents": 0,
+      "sponsorEvents": {
+        "events": 0,
+        "reservations": 0,
+        "ours": 0,
+        "others": 0,
+        "otherSenders": 0
+      }
+    }
+  ],
+  "totals": {
+    "windows": 22,
+    "fall": "616589000000000",
+    "ourFees": "239828000000000",
+    "rest": "376761000000000",
+    "windowsWithFall": 8,
+    "windowsWithRest": 4,
+    "registryEvents": 0,
+    "reservations": 19,
+    "ourReservations": 8,
+    "otherReservations": 11,
+    "otherReservationsInRestWindows": 11,
+    "otherSenders": 10
+  }
+}

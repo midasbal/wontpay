@@ -1,0 +1,33 @@
+{
+  "block": "34340134",
+  "chainId": "688689",
+  "information": {
+    "locked": "999969344350000000000",
+    "quota": {
+      "0xbc90048754d1de57d46b6a74dab2d39e4d68fe37": "10000000000000000"
+    }
+  },
+  "madeAt": "2026-12-10",
+  "pins": {
+    "registry.codeHash": "0xd8684c6f5d6ec15200a5a4ed0aa9fe8056f815e6af802e316e5ba0f26425c169",
+    "registry.implementation": "0x9a68e7edab08168e5f9cdd943d4290b1ad4af21a",
+    "registry.implementationCodeHash": "0x11678cadad2e2c15d476e6c256526066be6dcd0c8cffc63c97a3e0dbd1bb9f42",
+    "registry.paused": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "sponsor.codeHash": "0xf63f2ab87d2d87abee67ac97aee26a1a5b16d47d5768a936dda02a6330bde564",
+    "sponsor.implementation": "0x26851c8d750ba93156cde8c84c5aabe46e45f585",
+    "sponsor.implementationCodeHash": "0x50566d7ce76f6db7b9b39c8ae1fd619a6725856d60b422c3a013866b656674ad",
+    "vault.maxGasPrice": "20000000000",
+    "view.owner()": "0x000000000000000000000000014de0228fbc3373add6c0d1c195a0e22495f4d5",
+    "view.registry()": "0x0000000000000000000000006971878d08a820dcd2ac83a879752788ade4f6c5"
+  },
+  "quotaView": {
+    "field": "remaining",
+    "view": "allowanceOf(address) returns (uint256 remaining, uint256 period)"
+  },
+  "schemaVersion": 1,
+  "sponsor": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+  "views": [
+    "owner()",
+    "registry()"
+  ]
+}

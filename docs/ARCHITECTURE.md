@@ -1,7 +1,7 @@
 # wontpay architecture
 
 Status: built are `explain` (and `explain --why`), `check` (deployed sponsors and undeployed policies), `probe`,
-`snapshot`, `prove`, `verify` and `key new`.
+`size`, `monitor`, `snapshot`, `prove`, `verify` and `key new`.
 Protocol statements come from read-only experiments on Pharos Atlantic (chain 688689); anything not
 yet confirmed is marked **unverified**.
 
@@ -22,6 +22,7 @@ src/cli/        argument parsing, rendering, exit codes
 test/unit/      offline
 test/live/      read-only calls to a real endpoint, opt in
 test/fixtures/  recorded chain data
+test/baselines/ the monitor baselines the recorded runs read
 test/helpers/   fixture loading and replay
 test/scenarios/ scenario files used only by tests
 scenarios/      bundled scenario files
@@ -63,6 +64,7 @@ Core modules (folders appear with their first code):
 | `setup` | run a policy's real constructor and setup calls, build the overlay | M5 |
 | `probe` | change one thing at a time in an approved request, search limits, write scenario files | M7 |
 | `size` | the lowest gas limit at which the node says a request succeeds, the margin, the max fee, the gain, what is not covered | Phase 2 |
+| `monitor` | read-only checks of a sponsor and its vault: the baseline and its drift, the admission probe, the vault against a floor, quota and runway, the history of the vault in windows and the forecast from it, the request count of a run | Phase 4 |
 
 A **direct call** step (an ordinary transaction to `willPay`) goes through the same `suite`, `prove`
 and `evidence` modules. For ordering, it is a driver step whose stand-in sponsor always approves and
@@ -86,6 +88,7 @@ const before = await snapshot(rpc, suite);
 // probe takes the file's text too, which the files it writes copy from: probe(rpc, text, suite)
 // One request, no file (docs/PREFLIGHT.md): preflight(rpc, { from, to, payer, gas })
 // The lowest limit that succeeds, with margin and max fee (docs/SIZING.md): sizeGas(rpc, request, options)
+// A sponsor and its vault, read only (docs/MONITOR.md): monitor(rpc, { sponsor, baseline, accounts, floor, size, history })
 
 // Node only
 import { envSigners, fileLedger, loadPolicy, readPack, writePack } from 'wontpay/node';
@@ -117,6 +120,10 @@ node dist/cli/main.js check <suite>... [--account <name=address>]... [--block <n
 node dist/cli/main.js probe <suite> [--step <n>] [--account <name=address>]... [--out <file>] [--payer <address>]
 node dist/cli/main.js size <suite> [--step <n>] | --from <a> --to <a> --sponsor <a> [--data <hex>]
     [--max-fee <amount>] [--margin <gas>] [--no-window] [--block <number>]
+node dist/cli/main.js monitor <sponsor | suite> [--baseline <file> | --write-baseline <file>] [--account <name=address>]...
+    [--floor <amount>] [--gas <n> --max-fee <amount> | --from-size <file>] [--probe-from <name>]
+    [--min-runway <n>] [--history <blocks>] [--warn-within <time>] [--max-requests <n>]
+    [--view <getter>]... [--quota <view>] | --window <from>..<to>
 node dist/cli/main.js snapshot <suite>... [--account <name=address>]... [--out <file>]
 node dist/cli/main.js prove <suite>... [--key <name=VARIABLE>]... [--key-file <path>]... [--allow-charged]
     [--allow-moves] [--step <n>]... [--max-spend <amount>] [--committer <name>]
@@ -162,6 +169,24 @@ and evidence in [PROVE.md](PROVE.md).
    what disagreed. Agreement names one cause (`why.ts`, `nameCause`).
 4. List the earlier transactions of the block that touch the sender, the sponsor or the registry;
    if any, the cause is "possibly affected". They are not replayed.
+
+**monitor** ([MONITOR.md](MONITOR.md))
+
+1. Plan the run from the options and the baseline (`planRun`) and refuse a plan above
+   `--max-requests`. Every request goes through a counting wrapper that names the part of the run
+   that made it, so the count printed is the sum of what was asked.
+2. Read the head and the chain id; pin one block for every state read. Send the probe next, one
+   sponsored `eth_call` at `latest`, and read the head again.
+3. Settings: code hashes and implementation slots of the sponsor and the registry, `paused()`,
+   each getter the baseline lists (raw return values). Compare with the pins (`compareBaseline`).
+4. Vault: `vaultStatus()` when the sponsor answers four words, else `readVault` (the registry,
+   and `max_gasprice` by the access list). Quota: the view the baseline, the options or the known
+   getters give, one request per account.
+5. With `--history` and `--floor`: the locked balance at each window boundary, the registry's
+   events naming the sponsor in each window (`eth_getLogs`, at most 1,000 blocks), two block times.
+   `forecast` is a pure function of that series.
+6. Each check returns its sentences and its JSON records; the exit code is the lowest alert code, or
+   3 when something could not be read, or 0.
 
 **check**
 
@@ -426,6 +451,7 @@ never by hand:
 ```
 
 - `blocks` lists every block the exchanges read, with its hash.
+- A `monitor` fixture holds the whole command line in `subject.argv` (`{root}` and `{tmp}` are filled in by the test and the recorder). The recorder writes a baseline that a `--write-baseline` run makes to `test/baselines/`, and the later runs read it from there.
 - The replay transport matches method and parameters exactly and fails on anything unrecorded.
 - A test rejects fixtures without provenance.
 - `test/fixtures/` is excluded from the formatter, so recorded data is never rewritten.

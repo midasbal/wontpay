@@ -1,0 +1,44 @@
+{
+  "block": "34341061",
+  "chainId": "688689",
+  "information": {
+    "locked": "409997157045000000000",
+    "quota": {
+      "0xb04977d980649af3ee1c53171980bbfa281b3900": "9465230000000000",
+      "0xbc90048754d1de57d46b6a74dab2d39e4d68fe37": "16684896000000000",
+      "0xc4a8bd7e88f27c4d1df214bdc3464e2ddf00a56a": "0"
+    }
+  },
+  "madeAt": "2026-12-10",
+  "pins": {
+    "registry.codeHash": "0xd8684c6f5d6ec15200a5a4ed0aa9fe8056f815e6af802e316e5ba0f26425c169",
+    "registry.implementation": "0x9a68e7edab08168e5f9cdd943d4290b1ad4af21a",
+    "registry.implementationCodeHash": "0x11678cadad2e2c15d476e6c256526066be6dcd0c8cffc63c97a3e0dbd1bb9f42",
+    "registry.paused": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "sponsor.codeHash": "0xf40898d6995c78048444d970196e37b8080898ebb5461f13aebef2f9d552692e",
+    "sponsor.implementation": "0x0000000000000000000000000000000000000000",
+    "vault.maxGasPrice": "20000000000",
+    "view.allowedSelector()": "0xa444f5e900000000000000000000000000000000000000000000000000000000",
+    "view.allowedTarget()": "0x0000000000000000000000008c8bd92385a2945b1c9dc3e6e33b4b24e09c0983",
+    "view.maxGasLimitPerTx()": "0x00000000000000000000000000000000000000000000000000000000000493e0",
+    "view.operator()": "0x000000000000000000000000281bb93bcc7d529d792ac557f4fe3f36813f2dd7",
+    "view.owner()": "0x000000000000000000000000281bb93bcc7d529d792ac557f4fe3f36813f2dd7",
+    "view.paused()": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "view.registry()": "0x0000000000000000000000006971878d08a820dcd2ac83a879752788ade4f6c5"
+  },
+  "quotaView": {
+    "view": "remainingBudgetWei(address) returns (uint256 remaining)"
+  },
+  "schemaVersion": 1,
+  "sponsor": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+  "views": [
+    "paused()",
+    "owner()",
+    "operator()",
+    "registry()",
+    "maxGasLimitPerTx()",
+    "allowedTarget()",
+    "allowedSelector()",
+    "vaultStatus()"
+  ]
+}

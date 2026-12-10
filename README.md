@@ -151,6 +151,7 @@ What the Pharos node answers about a request, at a block, in a read-only call. N
 | The [field order](docs/FIELD-ORDER.md) and [identity](docs/IDENTITY.md) demos, and the [reference policy](contracts/README.md)'s scenarios | the overlay |
 | The [contract checks](contracts/README.md#run-the-contract-checks) | one `eth_call` that deploys and exercises the policy |
 | `explain --why`: the cause of a refusal or failure, from a hash alone ([docs/EXPLAIN.md](docs/EXPLAIN.md)) | the request rebuilt from the mined transaction and judged at the block before it, compared with the receipt and the balances; it named the declared cause for all eleven transactions of our run ([why.json](evidence/challenge/why.json)), and says "possibly affected" when an earlier transaction of the block touches the same accounts |
+| `monitor`: a sponsor and its vault, read without a key ([docs/MONITOR.md](docs/MONITOR.md)) | registry and sponsor getters and storage at one block; the node's own answer to one sponsored `eth_call` at the head (what it admitted, at which block); the vault's fall over a past span by window, with the registry's and the sponsor's own events. It states no distance to the water level, which the chain does not let anyone read |
 | A sponsor's **own preview** (`checkPayment`) and quota getter, where it has them | one read-only `eth_call` each, printed next to the node's answer, never in its place |
 
 **How far the overlay can be trusted** was checked once against a real deployment of the reference
@@ -195,6 +196,7 @@ it was refused, and the sender paid 0.000031 PROS.
 ```
 node dist/cli/main.js explain 0xdd2aea0a44432a63107145f0564b77591e64a7a71dd486b53ffee969a76055ea
 node dist/cli/main.js explain 0x4729761c30193b80c30d20891d739fa78bf557e592e003e329d6feb65baab384 --why   # and why: the cause, from the hash alone
+node dist/cli/main.js monitor 0xfa219F1493D5ee63cEbC266327E40F0A299D431B --account a=0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37 --gas 36866 --max-fee "2 gwei" --probe-from a --floor "400 PROS"   # watch a sponsor: settings, what the node admits, the vault, quota (10 requests)
 node dist/cli/main.js check scenarios/faucet-sponsor.yaml       # would the node accept this?
 node dist/cli/main.js snapshot scenarios/faucet-sponsor.yaml    # starting state of accounts and sponsor
 node dist/cli/main.js verify evidence/rehearsal/faucet-sponsor  # re-derive a real run from the chain

@@ -9,13 +9,22 @@
  *   node scripts/record-fixtures.ts contract-<name>=<file.sol>:<Contract>   one check contract
  *   node scripts/record-fixtures.ts demo-field-order=demo           a demonstration (or demo-identity)
  *   node scripts/record-fixtures.ts probe-<name>=<scenario.yaml>[#step]  one `probe`
+ *   node scripts/record-fixtures.ts monitor-<name>='["monitor", ...]'  one `monitor` run (argv as JSON)
  *   node scripts/record-fixtures.ts --extend <name> [...]           add requests a newer version makes
  *
  * It runs the command against the endpoint and stores every request and response, with provenance.
  * Extending keeps what was recorded and asks the endpoint only for what is missing. Probes recorded
  * in one invocation also share answers, so they see one block and ask for common things once.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { numberToHex } from 'viem';
@@ -54,6 +63,8 @@ interface Subject {
   contract?: string;
   /** `explain --why` and not `explain`. */
   why?: boolean;
+  /** `monitor`: the whole command line; {root} and {tmp} are replaced. */
+  argv?: string[];
 }
 
 const root = join(import.meta.dirname, '..');
@@ -85,6 +96,29 @@ async function perform(subject: Subject, transport: Transport): Promise<string> 
     if (demo) {
       const ok = await demo.demonstrate(rpc, (line) => process.stdout.write(`${line}\n`));
       return ok ? 'reproduced' : 'NOT reproduced';
+    }
+    if (subject.argv) {
+      // The tests run the same command line; {root} is the repository, {tmp} a folder for output.
+      const dir = mkdtempSync(join(tmpdir(), 'wontpay-monitor-'));
+      try {
+        const argv = subject.argv.map((a) => a.replaceAll('{root}', root).replaceAll('{tmp}', dir));
+        const code = await run([...argv, '--no-color'], {
+          out: (text) => process.stdout.write(text),
+          err: (text) => process.stderr.write(text),
+          env: {},
+          color: false,
+          rpc,
+        });
+        // A baseline written here is the one the run fixtures read.
+        const written = join(dir, 'baseline.json');
+        if (existsSync(written)) {
+          mkdirSync(join(root, 'test', 'baselines'), { recursive: true });
+          copyFileSync(written, join(root, 'test', 'baselines', `${subject.name.slice(8)}.json`));
+        }
+        return `monitor exit ${code}`;
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
     if (subject.pack) {
       const code = await run(['verify', join(root, subject.pack), '--no-color'], {
@@ -169,8 +203,10 @@ async function provenance(exchanges: Exchange[]) {
 }
 
 function subjectOf(argument: string): Subject {
-  const [name, target] = argument.split('=');
+  const split = argument.indexOf('=');
+  const [name, target] = [argument.slice(0, split), argument.slice(split + 1)];
   if (!name || !target) throw new Error(`expected <name>=<txHash or scenario>, got ${argument}`);
+  if (name.startsWith('monitor-')) return { name, argv: JSON.parse(target) as string[] };
   if (target.startsWith('0x'))
     return { name, txHash: target, ...(name.startsWith('why-') ? { why: true } : {}) };
   if (name.startsWith('contract-')) return { name, contract: target };

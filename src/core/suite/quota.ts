@@ -60,7 +60,7 @@ export async function readQuota(
  * organizers' ChallengeSponsor and the starter kit's Track 1 template (`remainingBudgetWei`), then
  * FaucetSponsor (`allowanceOf`).
  */
-const KNOWN_VIEWS: readonly { view: string; field?: string }[] = [
+export const KNOWN_VIEWS: readonly { view: string; field?: string }[] = [
   { view: 'remainingBudgetWei(address) returns (uint256 remaining)' },
   { view: 'allowanceOf(address) returns (uint256 remaining, uint256 period)', field: 'remaining' },
 ];

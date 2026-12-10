@@ -125,8 +125,9 @@ Each of these is printed with the result.
 - **A different input** has its own boundary: `run(0)` and `run(1)` differ by 33 gas, and the data and
   payer data move it by 16 gas a non-zero byte.
 - **A sponsor or app that changes** after the pinned block is not seen.
-- **Simulation only.** Nothing was sent. The node's reading of the stretch between approval and success
-  ("out of gas", included and failed, quota reserved) was not seen on chain.
+- **Simulation only.** `size` sends nothing. The node's reading of the stretch between approval and
+  success ("out of gas", included and failed, quota reserved) was seen on chain once, on the
+  ChallengeSponsor ([below](#on-chain-pack-08)); for another sponsor it is still the node's reading.
 - **Other transactions** that land first, and the order at inclusion, are not modelled.
 - **Where `willPay` starts to approve** is inferred from the answers, not read from the sponsor.
 
@@ -138,7 +139,7 @@ For `run(1)`, at 1 gwei charged and 2 gwei max fee:
   from its own balance; the call does not run; the quota is unchanged.
 - **Just low, 33,957 to 34,265:** the sponsor approves and the call runs out of gas. By the node's
   reading the request is included and failed, the quota reserved is up to 0.00006853 PROS, and the
-  sponsor pays up to 0.000034265 PROS for nothing done. Inferred, not seen on chain.
+  sponsor pays up to 0.000034265 PROS for nothing done. Seen on chain at 34,265 gas ([below](#on-chain-pack-08)).
 - **Too high:** nothing fails. Each 1,000 gas above the need sets aside 0.000002 PROS more of the quota
   at 2 gwei, and it is not returned.
 
@@ -168,22 +169,46 @@ Also exported: `feeRule`, `marginRule`, `MARGIN_FLOOR`, `readGain`. The modules 
 back: at the advice and at the boundary `success`, one gas below it `call-out-of-gas` (the sponsor
 approves, the call runs out of gas, status 0, the sponsor pays, the quota is used), and below where
 `willPay` approves `refused`. The `call-out-of-gas` prediction comes from the node's "out of gas"
-answer and the specification. It was not seen on chain when it was written: the first send of such a
-row is the test, and a chain that disagrees (status 1, a different payer, no quota reserved, less than
-the whole limit used) is recorded as a mismatch, never edited away.
+answer and the specification. It was a prediction until pack 08c was sent, and the chain agreed
+([below](#on-chain-pack-08)); a chain that disagreed (status 1, a different payer, no quota reserved,
+less than the whole limit used) would have been recorded as a mismatch, never edited away.
 
 At the exact success boundary the ordered simulation spends a few gas of its own and sees the call run
 out of gas where the node does not. For a step on its own (`order: independent`, or a single step) the
 quota of that step is then read from what `willPay` wrote, and the report says so in a note; in a
 `sequential` file with several steps the step stays undetermined.
 
-**Why the rows of a sizing are not one sequential file.** `prove` sends only `order: sequential`
-files, and the ordered simulation runs every step inside one `eth_call`. That is one transaction for
-the node, so a storage slot or account an earlier step touched is already warm for the next, and a
-call at its exact limit can come out cheaper than as a separate transaction. Observed on
-`ChallengeSponsor.run(1)`: asked after the rows at 36,866 and 34,266 gas, the ordered simulation saw
-34,265 gas succeed, where the same request on its own runs out of gas (the verdict then reads
-"depends on earlier steps" and does not match). The cause (warm access) is inferred, not isolated.
-Measuring the driver's own shortfall at 34,266 and making it up (85 gas there) fixed that one row but
-not this one, so it was not kept. A sizing pack is therefore four packs of one step each, every
-one judged from its own state and re-checked by `prove` before it is signed.
+**Why the rows of a sizing are four packs and not one sequential file.** See
+[the limits of ordered simulation](ARCHITECTURE.md#what-the-ordered-simulation-cannot-judge): rows one
+gas apart cannot be judged in one file, so each row is a pack of one step, judged from its own state and
+asked again by `prove` before it signs.
+
+## On chain: pack 08
+
+Four packs of one step each, all from A on the ChallengeSponsor, every figure below from the pack
+files ([`evidence/challenge/08a-sizing-advice`](../evidence/challenge/08a-sizing-advice/attribution.md),
+[08b](../evidence/challenge/08b-sizing-boundary/attribution.md),
+[08c](../evidence/challenge/08c-sizing-out-of-gas/attribution.md),
+[08d](../evidence/challenge/08d-sizing-refused/attribution.md)), the `size` report they were made from
+([`size-before-08.json`](../evidence/challenge/size-before-08.json)) and
+[SUBMISSION_PROOF.md](../SUBMISSION_PROOF.md#sizing-the-reservation), which has the transactions.
+
+| Pack | Limit | Max fee | Predicted | On chain | Gas used | A's quota | Who paid |
+|---|---|---|---|---|---|---|---|
+| 05 step 2 (the kit) | 53,477 | 10 gwei | success | success, status 1 | 34,266 | -0.00053477 | sponsor |
+| 08a, the advice | 36,866 | 2 gwei | success | success, status 1 | 34,266 | -0.000073732 | sponsor |
+| 08b, the boundary | 34,266 | 2 gwei | success | success, status 1 | 34,266 | -0.000068532 | sponsor |
+| 08c, one gas below it | 34,265 | 2 gwei | call-out-of-gas | included, status 0 | 34,265 | -0.00006853 | sponsor |
+| 08d, below where `willPay` approves | 33,956 | 2 gwei | refused | included, status 0 | 33,956 | unchanged | sender, 0.000033956 |
+
+- **7.25 times less quota for the same call** (08a against 05 step 2): 53,477 / 36,866 = 1.45 for the
+  limit, 10 / 2 = 5 for the fee. The gas used, 34,266, and the price charged, 1 gwei, are the same.
+- **The boundary was the chain's too:** the lowest limit at which the node said the call succeeds,
+  34,266, succeeded on chain.
+- **Out of gas, on chain (08c):** included with status 0, all 34,265 gas used, the sponsor paid, the
+  sender's balance did not move, the quota fell by the whole reservation. This is why the advice keeps
+  a margin: one gas short, the sponsor pays and the quota is used for a call that does nothing. The
+  prediction made before sending held, and `verify` reads the row as `call-out-of-gas`.
+- **One run each, one sponsor.** It shows that the node's reading of the stretch between approval and
+  success was right for this call on this sponsor at this time, not that every sponsor treats an
+  out-of-gas call alike.

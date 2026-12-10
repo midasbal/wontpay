@@ -1,0 +1,130 @@
+{
+ "schemaVersion": 1,
+ "command": "size",
+ "endpointHost": "atlantic.dplabs-internal.com",
+ "report": {
+  "status": "sized",
+  "withheld": null,
+  "block": {
+   "number": "34330837",
+   "baseFee": "1000000000"
+  },
+  "sponsor": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+  "sender": "0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37",
+  "boundary": {
+   "intrinsic": "21510",
+   "lowestApproved": "33957",
+   "lowestSuccess": "34266",
+   "callKind": "success",
+   "searchedUpTo": "89128",
+   "estimate": "44564"
+  },
+  "margin": {
+   "observed": "0",
+   "floor": "2600",
+   "applied": "2600",
+   "source": "floor",
+   "conditions": [
+    {
+     "name": "a warm access list",
+     "boundary": "34266",
+     "spread": "0",
+     "note": "the same boundary"
+    },
+    {
+     "name": "block 34,330,863",
+     "boundary": "34266",
+     "spread": "0",
+     "note": "the same boundary"
+    }
+   ]
+  },
+  "advice": {
+   "gasLimit": "36866",
+   "maxFeePerGas": "2000000000",
+   "maxPriorityFeePerGas": "0",
+   "reservation": "73732000000000",
+   "priceCharged": "1000000000"
+  },
+  "fee": {
+   "maxFeePerGas": "2000000000",
+   "rule": "twice-base-fee",
+   "baseFee": "1000000000",
+   "vaultCap": "20000000000",
+   "headroom": 2,
+   "warnings": [],
+   "withheld": null
+  },
+  "reference": {
+   "gasLimit": "53477",
+   "maxFeePerGas": "10000000000",
+   "reservation": "534770000000000",
+   "ratio": 7.25,
+   "limitFactor": 1.45,
+   "feeFactor": 5
+  },
+  "gain": {
+   "kind": "yes",
+   "rate": "2000000000",
+   "basis": "max-fee",
+   "why": "the quota that goes is the limit times the max fee: 73,732,000,000,000 wei at 36,866 gas and 147,464,000,000,000 wei at 73,732 gas",
+   "readings": [
+    {
+     "gas": "36866",
+     "change": "73732000000000"
+    },
+    {
+     "gas": "73732",
+     "change": "147464000000000"
+    }
+   ]
+  },
+  "spot": [
+   {
+    "gas": "36866",
+    "answer": "success"
+   },
+   {
+    "gas": "55299",
+    "answer": "success"
+   },
+   {
+    "gas": "73732",
+    "answer": "success"
+   },
+   {
+    "gas": "300000",
+    "answer": "success"
+   }
+  ],
+  "sponsorGasCap": "300000",
+  "quota": {
+   "remaining": "16895690000000000",
+   "largestLimit": "8447845"
+  },
+  "costOfError": {
+   "tooLow": {
+    "upTo": "33956",
+    "senderPays": "33956000000000",
+    "priceCharged": "1000000000"
+   },
+   "inWindow": {
+    "from": "33957",
+    "to": "34265",
+    "reservedUpTo": "68530000000000",
+    "sponsorPaysUpTo": "34265000000000"
+   },
+   "tooHigh": {
+    "perThousandGas": "2000000000000",
+    "gasUsedAbout": "34266",
+    "sponsorPays": "34266000000000"
+   }
+  },
+  "notes": [
+   "The boundary was measured under 2 conditions (a warm access list, block 34,330,863); the largest spread was 0 gas. The margin 2,600 gas is the fixed floor of 2,600 gas, which is above the measured spread: a floor is a precaution (one cold account access), not a measurement.",
+   "It does not cover a first write to an empty storage slot (20,000 gas under the usual schedule) that another transaction could cause before this one is included, a different input (another request has its own boundary), a sponsor or app that changed after this block, or any other transaction that lands first.",
+   "Simulation only: nothing was sent, the order of the node and the chain at inclusion may differ, and the outcome inside the stretch between approval and success is the node's reading (\"out of gas\"), not seen on chain."
+  ],
+  "requests": 59
+ }
+}

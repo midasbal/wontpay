@@ -627,7 +627,7 @@ export async function sizeGas(
     }
     lines.push(
       'It does not cover a first write to an empty storage slot (20,000 gas under the usual schedule) that another transaction could cause before this one is included, a different input (another request has its own boundary), a sponsor or app that changed after this block, or any other transaction that lands first.',
-      'Simulation only: nothing was sent, the order of the node and the chain at inclusion may differ, and the outcome inside the stretch between approval and success is the node\'s reading ("out of gas"), not seen on chain.',
+      'Simulation only: nothing was sent, the order of the node and the chain at inclusion may differ, and the outcome inside the stretch between approval and success is the node\'s reading ("out of gas"); it was seen on chain once, on the ChallengeSponsor (evidence/challenge/08c-sizing-out-of-gas), and is not assumed for another sponsor.',
     );
     if (r.boundary.lowestApproved === null && lookedForWindow) {
       lines.push(

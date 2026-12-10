@@ -38,7 +38,7 @@ function boundary(r: SizingReport): string[] {
       ),
       row(
         `${count(lowestApproved)} to ${count(lowestSuccess - 1n)}`,
-        `willPay approves, the call runs out of gas. Included and failed; the sponsor pays and the quota is reserved (the node's reading, not seen on chain).`,
+        `willPay approves, the call runs out of gas. Included and failed; the sponsor pays and the quota is reserved (the node's reading; seen on chain once, on the ChallengeSponsor, in evidence pack 08c).`,
       ),
     );
   }

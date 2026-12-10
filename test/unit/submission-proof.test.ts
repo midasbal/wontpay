@@ -18,9 +18,9 @@ test('SUBMISSION_PROOF.md is what the evidence packs produce', () => {
   assert.equal(render(root), document);
 });
 
-test('every transaction in the six packs is in the document, and nothing else looks like one', () => {
-  // Six commitments and twelve steps.
-  assert.equal(challenge.length, 18);
+test('every transaction in the ten packs is in the document, and nothing else looks like one', () => {
+  // Ten commitments and sixteen steps.
+  assert.equal(challenge.length, 26);
   for (const [hash] of challenge) assert.ok(document.includes(hash), hash);
   const known = new Set(challenge.map(([hash]) => hash));
   // The only other 32-byte values in the document are the plan hashes the commitments carry.
@@ -29,7 +29,7 @@ test('every transaction in the six packs is in the document, and nothing else lo
     known.add(hash as `0x${string}`);
   }
   const found = document.match(/0x[0-9a-fA-F]{64}(?![0-9a-fA-F])/g) ?? [];
-  assert.ok(found.length >= 18);
+  assert.ok(found.length >= 26);
   for (const hash of found) assert.ok(known.has(hash as `0x${string}`), `${hash} is in no pack`);
 });
 
@@ -38,7 +38,7 @@ test('every explorer link is for a transaction in a pack', () => {
   const links = [
     ...document.matchAll(/https:\/\/atlantic\.pharosscan\.xyz\/tx\/(0x[0-9a-f]{64})/g),
   ];
-  assert.ok(links.length > 18);
+  assert.ok(links.length > 26);
   for (const [, hash] of links) assert.ok(known.has(hash as string), hash);
 });
 

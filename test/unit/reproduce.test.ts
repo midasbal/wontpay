@@ -5,11 +5,19 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { bundledPacks, bundledScenarios, reproduce } from '../../scripts/reproduce.ts';
+import {
+  bundledPacks,
+  bundledScenarios,
+  type Context,
+  reproduce,
+  savedSizing,
+  sizeItem,
+} from '../../scripts/reproduce.ts';
 import { FAUCETS, PROOFS, sentBy } from '../../scripts/reproduce-send.ts';
+import { run } from '../../src/cli/run.ts';
 import type { Rpc, Transport } from '../../src/core/index.ts';
 import { constructedChain, SPONSOR } from '../helpers/chain.ts';
-import { loadFixture, replayTransport } from '../helpers/fixtures.ts';
+import { loadFixture, replayRpc, replayTransport } from '../helpers/fixtures.ts';
 import { FUNDED, KEYS, USER } from '../helpers/run.ts';
 
 const temp = (t: TestContext) => {
@@ -38,6 +46,10 @@ const RECORDED: Record<string, string> = {
   'verify evidence/challenge/05-gas': 'verify-challenge-gas',
   'verify evidence/challenge/06-accounting': 'verify-challenge-accounting',
   'verify evidence/challenge/07-free-rejection': 'verify-challenge-free-rejection',
+  'verify evidence/challenge/08a-sizing-advice': 'verify-challenge-sizing-advice',
+  'verify evidence/challenge/08b-sizing-boundary': 'verify-challenge-sizing-boundary',
+  'verify evidence/challenge/08c-sizing-out-of-gas': 'verify-challenge-sizing-out-of-gas',
+  'verify evidence/challenge/08d-sizing-refused': 'verify-challenge-sizing-refused',
   'verify evidence/rehearsal/faucet-direct-calls': 'verify-direct',
   'verify evidence/rehearsal/faucet-direct-calls-watch': 'verify-watch',
   'verify evidence/rehearsal/faucet-quota-order': 'verify-order',
@@ -75,6 +87,10 @@ const SKIPPED_BY_QUICK = [
   'verify evidence/challenge/04-isolation',
   'verify evidence/challenge/06-accounting',
   'verify evidence/challenge/07-free-rejection',
+  'verify evidence/challenge/08a-sizing-advice',
+  'verify evidence/challenge/08b-sizing-boundary',
+  'verify evidence/challenge/08c-sizing-out-of-gas',
+  'verify evidence/challenge/08d-sizing-refused',
 ];
 
 test('stage 1, quick: the rehearsal packs, the challenge control and gas packs, both demos', async (t) => {
@@ -114,8 +130,9 @@ test('every bundled pack and scenario is an item', () => {
       .filter((item) => item.startsWith('verify '))
       .map((item) => item.slice(7)),
   );
-  // 25: the two sizing scenarios (size) are bundled, and are not items of reproduce until pack 08.
-  assert.equal(bundledScenarios().length, 25);
+  // 29: the two sizing scenarios (size), and the four files pack 08 was run from, which are not
+  // checked (each ran once; its pack is the evidence).
+  assert.equal(bundledScenarios().length, 29);
   for (const proof of PROOFS) {
     assert.ok(bundledScenarios().includes(proof.file));
     // The likely cost shown before sending is read from our recorded run.
@@ -257,4 +274,58 @@ test('flags that only apply to sending are refused without it', async (t) => {
   const { code, out } = await ran(['--yes'], { dir: temp(t) });
   assert.equal(code, 2);
   assert.match(out, /--yes only applies with --send/);
+});
+
+test('the live size reproduces the boundaries pack 08 was made from, and fails with the block and the numbers if they moved', async () => {
+  // size-challenge-run1 is recorded chain data: the same call, at an earlier block, same boundaries.
+  const rpc = replayRpc(loadFixture('size-challenge-run1'));
+  const cli = (argv: string[], out: (text: string) => void) =>
+    run(argv, { out, err: out, env: {}, color: false, rpc });
+  const context = { io: { out: () => {}, env: {} }, rpc, cli } as unknown as Context;
+  const item = sizeItem(context, undefined, '34327190');
+  assert.equal(item.item, 'size scenarios/challenge-sponsor-size.yaml');
+  let out = '';
+  assert.equal(
+    await item.run((text) => {
+      out += text;
+    }),
+    0,
+    out,
+  );
+  assert.match(out, /willPay approves from 33957, the call succeeds from 34266, advice 36866/);
+  assert.deepEqual(savedSizing(), {
+    lowestApproved: '33957',
+    lowestSuccess: '34266',
+    advice: '36866',
+  });
+
+  // The chain "moved": the saved boundaries are not what the node says.
+  const moved = sizeItem(
+    context,
+    () => ({ lowestApproved: '33957', lowestSuccess: '34300', advice: '36866' }),
+    '34327190',
+  );
+  out = '';
+  assert.equal(
+    await moved.run((text) => {
+      out += text;
+    }),
+    1,
+  );
+  assert.match(out, /The chain has moved or the answer changed: at block \d+, status sized/);
+  assert.match(out, /the call succeeds from 34266 \(saved 34300\)/);
+});
+
+test('the full run asks for the live size, and the quick run does not', async (t) => {
+  const { code, out } = await ran(['--quick'], { dir: temp(t), ...recordings() });
+  assert.equal(code, 0, out);
+  assert.doesNotMatch(out, /size scenarios\/challenge-sponsor-size\.yaml/);
+  for (const pack of [
+    '08a-sizing-advice',
+    '08b-sizing-boundary',
+    '08c-sizing-out-of-gas',
+    '08d-sizing-refused',
+  ]) {
+    assert.doesNotMatch(out, new RegExp(`verify evidence/challenge/${pack}`));
+  }
 });

@@ -24,6 +24,13 @@ const PACKS = [
   '06-accounting',
   '07-free-rejection',
 ] as const;
+/** Pack 08: the sizing, one step per pack, all from A (docs/SIZING.md says why one step each). */
+const SIZING = [
+  '08a-sizing-advice',
+  '08b-sizing-boundary',
+  '08c-sizing-out-of-gas',
+  '08d-sizing-refused',
+] as const;
 
 interface Pack {
   name: string;
@@ -32,6 +39,13 @@ interface Pack {
   commitment: CommitmentRecord;
   runId: string;
   check: string | null;
+}
+
+interface SizingRow {
+  pack: Pack;
+  planned: PlanStep;
+  step: PackStep;
+  receipt: NonNullable<PackStep['observed']['receipt']>;
 }
 
 interface SnapshotFile {
@@ -75,7 +89,9 @@ const gwei = (value: bigint) => `${formatUnits(value, 9)} gwei`;
 const count = (value: bigint | number | string) => BigInt(value).toLocaleString('en-US');
 const short = (hex: string) => `${hex.slice(0, 6)}…${hex.slice(-4)}`;
 const link = (hash: string) => `[${short(hash)}](${EXPLORER}${hash})`;
-const anchor = (pack: string, index: number) => `pack-${pack.slice(0, 2)}-step-${index}`;
+/** `05` for pack 05-gas, `08c` for pack 08c-sizing-out-of-gas. */
+const idOf = (name: string) => (/^\d\d[a-z]-/.test(name) ? name.slice(0, 3) : name.slice(0, 2));
+const anchor = (pack: string, index: number) => `pack-${idOf(pack)}-step-${index}`;
 const letter = (name: string) => name.toUpperCase();
 
 /** The first byte of the signed transaction says what kind it is; a bid never signed has no bytes. */
@@ -152,7 +168,7 @@ function commitmentTable(pack: Pack): string {
     ([, address]) => address.toLowerCase() === sender.toLowerCase(),
   )?.[0] as string;
   const type = c.raw.startsWith('0x02')
-    ? 'ordinary (0x02): a transfer of 0 from C to itself carrying the hash'
+    ? `ordinary (0x02): a transfer of 0 from ${letter(name)} to itself carrying the hash`
     : 'unknown';
   return [
     '| Commitment | Type | Status | Sender | Fee | Who paid | Transaction | Hash it carries |',
@@ -162,11 +178,11 @@ function commitmentTable(pack: Pack): string {
 }
 
 function packSection(pack: Pack): string {
-  const n = pack.name.slice(0, 2);
+  const n = idOf(pack.name);
   const lines = [
     `<a id="pack-${n}"></a>`,
     '',
-    `### Pack ${n}: ${pack.plan.name.replace(/^M4 \d+: /, '')}`,
+    `### Pack ${n}: ${pack.plan.name.replace(/^M4 \d+[a-z]?: /, '')}`,
     '',
     `Run \`${pack.runId}\`, in [\`${FOLDER}/${pack.name}\`](${FOLDER}/${pack.name}/attribution.md), from [\`scenarios/challenge/${pack.name}.yaml\`](scenarios/challenge/${pack.name}.yaml). Check it with \`node dist/cli/main.js verify ${FOLDER}/${pack.name}\`.`,
     '',
@@ -197,9 +213,13 @@ export function render(root: string): string {
     Pack,
     Pack,
   ];
+  const sizing = SIZING.map((name) => load(root, name));
+  const all = [...packs, ...sizing];
   const initial = JSON.parse(read(root, `${FOLDER}/initial.json`)) as SnapshotFile;
   const final = JSON.parse(read(root, `${FOLDER}/final.json`)) as SnapshotFile;
-  const [i, f] = [initial.snapshots[0], final.snapshots[0]] as [
+  const afterSizing = JSON.parse(read(root, `${FOLDER}/after-08.json`)) as SnapshotFile;
+  const [i, f, g] = [initial.snapshots[0], final.snapshots[0], afterSizing.snapshots[0]] as [
+    SnapshotFile['snapshots'][0],
     SnapshotFile['snapshots'][0],
     SnapshotFile['snapshots'][0],
   ];
@@ -207,39 +227,69 @@ export function render(root: string): string {
   const sponsor = control.plan.sponsor;
   const check = gas.check as string;
 
-  // --- Totals, from the receipts, checked against the balances the two snapshots read.
-  const paidBy: Record<string, bigint> = { a: 0n, b: 0n, c: 0n };
-  let sent = 0;
-  let included = 0;
-  let sponsored = 0n;
-  const paidSteps: Record<string, number> = { a: 0, b: 0, c: 0 };
-  for (const pack of packs) {
-    paidBy.c =
-      (paidBy.c as bigint) + wei(pack.commitment.gasUsed) * wei(pack.commitment.effectiveGasPrice);
-    for (const [index, planned] of pack.plan.steps.entries()) {
-      const step = pack.steps[index] as PackStep;
-      sent += 1;
-      if (!step.observed.receipt) continue;
-      included += 1;
-      const cost = fee(step.observed.receipt);
-      if (step.observed.paidBy === 'sender') {
-        paidBy[planned.from] = (paidBy[planned.from] as bigint) + cost;
-        paidSteps[planned.from] = (paidSteps[planned.from] as number) + 1;
-      } else if (step.observed.paidBy === 'sponsor') {
-        sponsored += cost;
+  // --- Totals, from the receipts, checked against the balances the snapshots read: packs 02 to 07
+  // between the initial and the final snapshot, pack 08 between the final one and the one after it.
+  const nameOf = (pack: Pack, address: string) =>
+    Object.entries(pack.plan.accounts).find(
+      ([, a]) => a.toLowerCase() === address.toLowerCase(),
+    )?.[0] as string;
+  const tally = (list: Pack[]) => {
+    const paidBy: Record<string, bigint> = { a: 0n, b: 0n, c: 0n };
+    const paidSteps: Record<string, number> = { a: 0, b: 0, c: 0 };
+    const commitments: Record<string, number> = { a: 0, b: 0, c: 0 };
+    let sent = 0;
+    let included = 0;
+    let sponsored = 0n;
+    for (const pack of list) {
+      const committer = nameOf(pack, pack.plan.committer);
+      paidBy[committer] =
+        (paidBy[committer] as bigint) +
+        wei(pack.commitment.gasUsed) * wei(pack.commitment.effectiveGasPrice);
+      commitments[committer] = (commitments[committer] as number) + 1;
+      for (const [index, planned] of pack.plan.steps.entries()) {
+        const step = pack.steps[index] as PackStep;
+        sent += 1;
+        if (!step.observed.receipt) continue;
+        included += 1;
+        const cost = fee(step.observed.receipt);
+        if (step.observed.paidBy === 'sender') {
+          paidBy[planned.from] = (paidBy[planned.from] as bigint) + cost;
+          paidSteps[planned.from] = (paidSteps[planned.from] as number) + 1;
+        } else if (step.observed.paidBy === 'sponsor') {
+          sponsored += cost;
+        }
       }
     }
-  }
-  const spent = (name: string) =>
-    wei((i.accounts[name] as { balance: string }).balance) -
-    wei((f.accounts[name] as { balance: string }).balance);
+    return { paidBy, paidSteps, commitments, sent, included, sponsored };
+  };
+  const six = tally(packs);
+  const eight = tally(sizing);
+  const spentBetween = (
+    from: SnapshotFile['snapshots'][0],
+    to: SnapshotFile['snapshots'][0],
+    name: string,
+  ) =>
+    wei((from.accounts[name] as { balance: string }).balance) -
+    wei((to.accounts[name] as { balance: string }).balance);
   for (const name of ['a', 'b', 'c']) {
-    if (spent(name) !== paidBy[name]) {
+    if (spentBetween(i, f, name) !== six.paidBy[name]) {
       throw new Error(
-        `the receipts say ${name} paid ${paidBy[name]} wei, the snapshots say ${spent(name)}`,
+        `the receipts say ${name} paid ${six.paidBy[name]} wei in packs 02 to 07, the snapshots say ${spentBetween(i, f, name)}`,
+      );
+    }
+    if (spentBetween(f, g, name) !== eight.paidBy[name]) {
+      throw new Error(
+        `the receipts say ${name} paid ${eight.paidBy[name]} wei in pack 08, the snapshots say ${spentBetween(f, g, name)}`,
       );
     }
   }
+  const sent = six.sent + eight.sent;
+  const included = six.included + eight.included;
+  const paidBy: Record<string, bigint> = {
+    a: (six.paidBy.a as bigint) + (eight.paidBy.a as bigint),
+    b: (six.paidBy.b as bigint) + (eight.paidBy.b as bigint),
+    c: (six.paidBy.c as bigint) + (eight.paidBy.c as bigint),
+  };
   const totalPaid = (paidBy.a as bigint) + (paidBy.b as bigint) + (paidBy.c as bigint);
 
   // --- The two rows of the 30,000-gas case.
@@ -269,8 +319,12 @@ export function render(root: string): string {
   const claim = (holds: boolean, text: string) => {
     if (!holds) throw new Error(`the packs no longer show: ${text}`);
   };
-  const bSteps = packs.flatMap((p) => p.plan.steps.filter((planned) => planned.from === 'b'));
+  const bSteps = all.flatMap((p) => p.plan.steps.filter((planned) => planned.from === 'b'));
   claim(bSteps.length === 1 && bSteps[0]?.index === 1, 'B sends one transaction, its control');
+  claim(
+    all.every((p) => nameOf(p, p.plan.committer) === (sizing.includes(p) ? 'a' : 'c')),
+    'the commitments of packs 02 to 07 come from C and those of pack 08 from A, none from B',
+  );
   claim(
     packs.every((p) => p.plan.steps.every((planned) => planned.maxPriorityFeePerGas === '0')),
     'every tip is 0',
@@ -322,13 +376,123 @@ export function render(root: string): string {
   const bidPlan = rejection.plan.steps[0] as PlanStep;
   const bidWatched = (bid.observed.watched ?? []).map((w) => letter(w.name)).join(' and ');
 
+  // --- Pack 08, the sizing: what `wontpay size` said before sending, and what the chain did.
+  const sizeReport = (
+    JSON.parse(read(root, `${FOLDER}/size-before-08.json`)) as {
+      report: {
+        status: string;
+        block: { number: string; baseFee: string };
+        boundary: { intrinsic: string; lowestApproved: string; lowestSuccess: string };
+        margin: { observed: number; floor: number; applied: number; source: string };
+        advice: { gasLimit: number; maxFeePerGas: number; reservation: number };
+        reference: {
+          gasLimit: number;
+          maxFeePerGas: number;
+          reservation: number;
+          ratio: number;
+          limitFactor: number;
+          feeFactor: number;
+        };
+      };
+    }
+  ).report;
+  const [rowA, rowB, rowC, rowD] = sizing.map((pack) => ({
+    pack,
+    planned: pack.plan.steps[0] as PlanStep,
+    step: pack.steps[0] as PackStep,
+    receipt: (pack.steps[0] as PackStep).observed.receipt as NonNullable<
+      PackStep['observed']['receipt']
+    >,
+  })) as [SizingRow, SizingRow, SizingRow, SizingRow];
+  const fall = (row: { before: string; after: string } | null | undefined) =>
+    row ? wei(row.before) - wei(row.after) : 0n;
+  const quotaFall = (row: SizingRow) =>
+    fall(row.step.observed.quota === 'unreadable' ? null : row.step.observed.quota);
+  const vaultFall = (row: SizingRow) => fall(row.step.observed.vault);
+  const balanceFall = (row: SizingRow) => fall(row.step.observed.senderBalance);
+  const kitReserved =
+    wei((kit.observed.quota as { before: string }).before) -
+    wei((kit.observed.quota as { after: string }).after);
+  const kitVaultPaid = fall(kit.observed.vault);
+  const adviceReserved = quotaFall(rowA);
+  const boundary = BigInt(sizeReport.boundary.lowestSuccess);
+  claim(
+    sizeReport.status === 'sized' &&
+      rowA.planned.gas === `${sizeReport.advice.gasLimit}` &&
+      rowB.planned.gas === `${boundary}` &&
+      rowC.planned.gas === `${boundary - 1n}` &&
+      rowD.planned.gas === `${BigInt(sizeReport.boundary.lowestApproved) - 1n}` &&
+      sizing.every((p) => p.plan.steps[0]?.maxFeePerGas === `${sizeReport.advice.maxFeePerGas}`),
+    'the four limits and the fee are the size report: its advice, the boundary, one gas below it, and one below where willPay approves',
+  );
+  claim(
+    sizing.every((p) => p.steps[0]?.observed.outcome === p.plan.steps[0]?.prediction.outcome),
+    'the chain agreed with the check on all four sizing rows',
+  );
+  claim(
+    [rowA, rowB].every(
+      (r) =>
+        r.step.observed.outcome === 'success' &&
+        r.step.observed.paidBy === 'sponsor' &&
+        r.receipt.status === 1 &&
+        r.receipt.gasUsed === kitReceipt.gasUsed &&
+        balanceFall(r) === 0n,
+    ),
+    'the advice and the boundary succeeded, the sponsor paid, and the gas used is the kit size row',
+  );
+  claim(
+    [rowA, rowB, rowC].every(
+      (r) => quotaFall(r) === wei(r.planned.gas) * wei(r.planned.maxFeePerGas),
+    ) &&
+      adviceReserved === wei(`${sizeReport.advice.reservation}`) &&
+      kitReserved === wei(`${sizeReport.reference.reservation}`) &&
+      wei(kitPlan.gas) * wei(kitPlan.maxFeePerGas) === kitReserved,
+    'each sponsored sizing row reserved its limit times its max fee, as the size report said',
+  );
+  claim(
+    (Number(kitReserved) / Number(adviceReserved)).toFixed(2) ===
+      sizeReport.reference.ratio.toFixed(2) &&
+      (Number(kitPlan.gas) / Number(rowA.planned.gas)).toFixed(2) ===
+        sizeReport.reference.limitFactor.toFixed(2) &&
+      Number(kitPlan.maxFeePerGas) / Number(rowA.planned.maxFeePerGas) ===
+        sizeReport.reference.feeFactor,
+    'the 7.25 times is the limit factor times the fee factor, as the size report said before sending',
+  );
+  claim(
+    rowC.step.observed.outcome === 'call-out-of-gas' &&
+      rowC.step.observed.paidBy === 'sponsor' &&
+      rowC.receipt.status === 0 &&
+      rowC.receipt.gasUsed === rowC.planned.gas &&
+      balanceFall(rowC) === 0n &&
+      vaultFall(rowC) === wei(rowC.receipt.gasUsed) * wei(rowC.receipt.effectiveGasPrice),
+    'one gas below the boundary the call ran out of gas: status 0, the whole limit used, the sponsor paid',
+  );
+  claim(
+    rowD.step.observed.outcome === 'refused' &&
+      rowD.step.observed.paidBy === 'sender' &&
+      rowD.receipt.status === 0 &&
+      rowD.receipt.gasUsed === rowD.planned.gas &&
+      quotaFall(rowD) === 0n &&
+      balanceFall(rowD) === fee(rowD.receipt),
+    'below where willPay approves the request was refused and A paid the whole limit, quota unchanged',
+  );
+  claim(
+    sizing.every((p) =>
+      (p.steps[0]?.observed.watched ?? []).every(
+        (w) => !w.mustHold || (w.quota !== 'unreadable' && w.quota.before === w.quota.after),
+      ),
+    ),
+    "B's quota did not move in any sizing row",
+  );
+
+  const ratioText = (Number(kitReserved) / Number(adviceReserved)).toFixed(2);
   const reserved = (step: PackStep) => {
     const q = step.observed.quota;
     return q === null || q === 'unreadable' ? 0n : wei(q.before) - wei(q.after);
   };
 
   // --- Fee attribution: every included transaction.
-  const attribution = packs.flatMap((pack) =>
+  const attribution = all.flatMap((pack) =>
     pack.plan.steps.flatMap((planned, index) => {
       const step = pack.steps[index] as PackStep;
       const { receipt, vault, senderBalance } = step.observed;
@@ -339,7 +503,7 @@ export function render(root: string): string {
         : 0n;
       const vaultDelta = vault ? wei(vault.after) - wei(vault.before) : null;
       return [
-        `| ${pack.name.slice(0, 2)}.${planned.index} | ${step.observed.outcome}, **${step.observed.paidBy}** | ${count(receipt.gasUsed)} x ${gwei(wei(receipt.effectiveGasPrice))} = ${pros(fee(receipt))} | ${change(balanceDelta)} | ${vaultDelta === null ? 'not read (nothing sponsored)' : change(vaultDelta)} | ${change(-reserved(step))} | ${count(planned.gas)} x ${gwei(wei(planned.maxFeePerGas))} = ${pros(limitTimesFee)} | ${link(step.txHash)} |`,
+        `| ${idOf(pack.name)}.${planned.index} | ${step.observed.outcome}, **${step.observed.paidBy}** | ${count(receipt.gasUsed)} x ${gwei(wei(receipt.effectiveGasPrice))} = ${pros(fee(receipt))} | ${change(balanceDelta)} | ${vaultDelta === null ? 'not read (nothing sponsored)' : change(vaultDelta)} | ${change(-reserved(step))} | ${count(planned.gas)} x ${gwei(wei(planned.maxFeePerGas))} = ${pros(limitTimesFee)} | ${link(step.txHash)} |`,
       ];
     }),
   );
@@ -349,25 +513,30 @@ export function render(root: string): string {
       .map((n) => {
         const step = pack.steps[n - 1] as PackStep;
         const planned = pack.plan.steps[n - 1] as PlanStep;
-        return `| [Pack ${pack.name.slice(0, 2)}, step ${n}](#${anchor(pack.name, n)}) | ${planned.name} | ${step.observed.outcome}, ${step.observed.paidBy === 'nobody' ? 'nobody paid' : `${step.observed.paidBy} paid`} | ${link(step.txHash)} |`;
+        return `| [Pack ${idOf(pack.name)}, step ${n}](#${anchor(pack.name, n)}) | ${planned.name} | ${step.observed.outcome}, ${step.observed.paidBy === 'nobody' ? 'nobody paid' : `${step.observed.paidBy} paid`} | ${link(step.txHash)} |`;
       })
       .join('\n');
 
-  const accountRows = (['a', 'b', 'c'] as const).map((name) => {
-    const [x, y] = [
-      i.accounts[name] as { balance: string; quota: string },
-      f.accounts[name] as { balance: string; quota: string },
-    ];
-    return `| ${letter(name)} | \`${accounts[name]}\` | ${pros(wei(x.quota))} | ${pros(wei(y.quota))} | ${change(wei(y.quota) - wei(x.quota))} | ${pros(wei(x.balance))} | ${pros(wei(y.balance))} | ${change(wei(y.balance) - wei(x.balance))} |`;
-  });
+  const quotaOf = (snapshot: SnapshotFile['snapshots'][0], name: string) =>
+    wei((snapshot.accounts[name] as { quota: string }).quota);
+  const balanceOf = (snapshot: SnapshotFile['snapshots'][0], name: string) =>
+    wei((snapshot.accounts[name] as { balance: string }).balance);
+  const quotaRows = (['a', 'b', 'c'] as const).map(
+    (name) =>
+      `| ${letter(name)} | \`${accounts[name]}\` | ${pros(quotaOf(i, name))} | ${pros(quotaOf(f, name))} | ${pros(quotaOf(g, name))} | ${change(quotaOf(g, name) - quotaOf(i, name))} |`,
+  );
+  const balanceRows = (['a', 'b', 'c'] as const).map(
+    (name) =>
+      `| ${letter(name)} | ${pros(balanceOf(i, name))} | ${pros(balanceOf(f, name))} | ${pros(balanceOf(g, name))} | ${change(balanceOf(g, name) - balanceOf(i, name))} |`,
+  );
   const ascending = (values: bigint[]) => values.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
-  const firstBlock = ascending(packs.map((p) => BigInt(p.commitment.blockNumber)))[0];
+  const firstBlock = ascending(all.map((p) => BigInt(p.commitment.blockNumber)))[0];
   const lastBlock = ascending(
-    packs.flatMap((p) => p.steps.map((step) => BigInt(step.observed.blocks.after))),
+    all.flatMap((p) => p.steps.map((step) => BigInt(step.observed.blocks.after))),
   ).at(-1);
 
   // --- The receipts' payer field, on every sponsored-type step that was included.
-  const receipts = packs.flatMap((pack) =>
+  const receipts = all.flatMap((pack) =>
     pack.plan.steps.flatMap((planned, index) => {
       const step = pack.steps[index] as PackStep;
       return step.observed.receipt?.payer === undefined
@@ -377,10 +546,10 @@ export function render(root: string): string {
   );
   const refusedReceipts = receipts.filter((r) => r.step.observed.outcome === 'refused');
   claim(
-    refusedReceipts.length === 6 &&
+    refusedReceipts.length === 7 &&
       receipts.every((r) => r.payer.toLowerCase() === sponsor.toLowerCase()) &&
       refusedReceipts.every((r) => r.step.observed.paidBy === 'sender'),
-    'every sponsored receipt names the sponsor as payer, the six refused ones too, although their sender paid',
+    'every sponsored receipt names the sponsor as payer, the seven refused ones too, although their sender paid',
   );
   claim(
     refusedReceipts.every(
@@ -406,7 +575,7 @@ export function render(root: string): string {
 
   const lines = `# Submission proof: wontpay on the ChallengeSponsor
 
-**Track 2, Preflight Guard.** On the organizers' ChallengeSponsor, our accounts A, B and C sent ${sent} transactions in ${packs.length} runs, each after publishing a hash of its plan on chain; ${included} are on chain, ${sent - included} was turned away by the node, and \`verify\` re-derives every result from the chain without a key. The headline: at ${count(lowPlan.gas)} gas the sponsor's own preview said Approved, wontpay said before sending that \`willPay\` runs out of gas and the sender pays, and the chain agreed (status ${lowReceipt.status}, all ${count(lowReceipt.gasUsed)} gas used, A's balance down ${pros(fee(lowReceipt))}, A's quota unchanged). B's control was sponsored cleanly, and the refusals, the app revert, the reservation and the bid above the vault cap behaved as described below; nothing here is claimed as a vulnerability.
+**Track 2, Preflight Guard.** On the organizers' ChallengeSponsor, our accounts A, B and C sent ${sent} transactions in ${all.length} runs, each after publishing a hash of its plan on chain; ${included} are on chain, ${sent - included} was turned away by the node, and \`verify\` re-derives every result from the chain without a key. The headline: at ${count(lowPlan.gas)} gas the sponsor's own preview said Approved, wontpay said before sending that \`willPay\` runs out of gas and the sender pays, and the chain agreed (status ${lowReceipt.status}, all ${count(lowReceipt.gasUsed)} gas used, A's balance down ${pros(fee(lowReceipt))}, A's quota unchanged). B's control was sponsored cleanly; the refusals, the app revert, the reservation and the bid above the vault cap behaved as described below; and the same call sized by \`wontpay size\` (${count(rowA.planned.gas)} gas at ${gwei(wei(rowA.planned.maxFeePerGas))}) reserved ${ratioText} times less quota than the kit's size (${pros(adviceReserved)} against ${pros(kitReserved)}) and was sponsored just the same; nothing here is claimed as a vulnerability.
 
 Nothing in this file is typed in by hand: \`scripts/submission-proof.ts\` in the repository writes it from the evidence packs in [\`evidence/challenge\`](evidence/challenge/), and a test fails if the file and the packs disagree. Network: Pharos Atlantic testnet, chain 688689; blocks ${firstBlock} to ${lastBlock}.
 
@@ -415,8 +584,8 @@ Nothing in this file is typed in by hand: \`scripts/submission-proof.ts\` in the
 | **Account B**, the control (it sends one transaction in all) | \`${accounts.b}\` |
 | ChallengeSponsor, the organizers' sponsor | \`${sponsor}\` |
 | ReferenceApp, the call target | \`${accounts.app}\` |
-| Account A, the account that is tried | \`${accounts.a}\` |
-| Account C, no budget; it also sends every commitment | \`${accounts.c}\` |
+| Account A, the account that is tried; it also sent the sizing packs 08a to 08d | \`${accounts.a}\` |
+| Account C, no budget; it sent the commitments of packs 02 to 07 (A sent those of pack 08) | \`${accounts.c}\` |
 
 ## The three required items
 
@@ -442,7 +611,8 @@ node dist/cli/main.js verify ${FOLDER}/05-gas
 
 **Expected protocol behaviour.** Each of these is how the protocol and this sponsor are meant to work, and the packs show it:
 
-- A refused request is included and its sender pays, the quota untouched: ${refusedCount} of them, 03.1, 04.1 to 04.4 and 05.1.
+- A refused request is included and its sender pays, the quota untouched: ${refusedCount} of them, 03.1, 04.1 to 04.4, 05.1 and [08d.1](#${anchor(rowD.pack.name, 1)}).
+- An approved call that runs out of gas at its limit is included with status 0, charged to the sponsor, and uses the quota: [08c.1](#${anchor(rowC.pack.name, 1)}), at ${count(rowC.planned.gas)} gas, one below the lowest limit at which the call succeeds. This was predicted before sending, from the node's "out of gas" answer, and is now seen on chain ([sizing the reservation](#sizing-the-reservation)).
 - An approved call that reverts is charged to the sponsor and still uses the quota: [06.1](#${anchor(accounting.name, 1)}).
 - The reservation, gas limit times max fee, is not returned: [02.1](#${anchor(control.name, 1)}), and [fee attribution](#fee-attribution).
 - A direct \`willPay\` call is an ordinary transaction that its sender pays, and it still uses the caller's own quota: [06.2](#${anchor(accounting.name, 2)}).
@@ -459,7 +629,7 @@ node dist/cli/main.js verify ${FOLDER}/05-gas
 
 Type is the first byte of the signed transaction in the pack: \`0x53\` is the Pharos sponsored transaction, \`0x02\` an ordinary one. "Who paid" is what wontpay decided from the receipt and the balances (\`decidedBy\`); the quota is \`remainingBudgetWei(address)\` of the sender, read at the block before and the block of the transaction. The explorer links are \`${EXPLORER}<hash>\`.
 
-${packs.map(packSection).join('\n\n')}
+${all.map(packSection).join('\n\n')}
 
 ## The 30,000-gas case
 
@@ -516,6 +686,36 @@ What the packs add: at ${count(lowPlan.gas)} gas, with an intrinsic cost of ${co
 
 wontpay therefore prints the preview next to the node's answer and never in place of it, and says where they differ. The chain decides, and it sided with the node: status ${lowReceipt.status}, all ${count(lowReceipt.gasUsed)} gas used, A's balance down by ${pros(fee(lowReceipt))}, A's quota unchanged.
 
+
+## Sizing the reservation
+
+A request reserves its gas limit times its max fee of the sender's quota, and the reservation is not returned ([fee attribution](#fee-attribution)), so a limit and a fee that are too large spend quota for nothing. Pack 08 tests what \`wontpay size\` (see [\`docs/SIZING.md\`](docs/SIZING.md)) advises for the same call as pack 05, \`run(1)\` by A: four packs of one step each (08a to 08d), all from A, sent after the six above, from [\`scenarios/challenge/08a-sizing-advice.yaml\`](scenarios/challenge/08a-sizing-advice.yaml) and the three after it. A sent the commitments of these four packs, not C. Each pack is one step because the rows are one gas apart (see [the limits of ordered simulation](docs/ARCHITECTURE.md#what-the-ordered-simulation-cannot-judge)).
+
+**What the node answered before anything was sent.** Saved from the \`size\` run the four files were made from, [\`size-before-08.json\`](${FOLDER}/size-before-08.json), at block ${sizeReport.block.number}, base fee ${gwei(wei(sizeReport.block.baseFee))}: the intrinsic cost is ${count(sizeReport.boundary.intrinsic)} gas; \`willPay\` approves from ${count(sizeReport.boundary.lowestApproved)} gas (below that the node answers a revert with no reason: \`willPay\` itself runs out of gas); the call succeeds from ${count(sizeReport.boundary.lowestSuccess)} gas (between the two the node answers "out of gas"); the boundary did not move across the two conditions the run tried (spread ${sizeReport.margin.observed} gas), so the margin is the floor, ${count(sizeReport.margin.applied)} gas; the advice is ${count(sizeReport.advice.gasLimit)} gas at ${gwei(wei(`${sizeReport.advice.maxFeePerGas}`))} (twice the base fee, the sponsor's vault caps the price at ${gwei(wei(f.sponsor.vault.maxGasPrice))}), reserving ${pros(wei(`${sizeReport.advice.reservation}`))}. The limits in the four files are those numbers, not typed in. The go/no-go probe the owner ran just before sending, [\`probe-before-08.txt\`](${FOLDER}/probe-before-08.txt), asked the node again at the head: ${count(rowD.planned.gas)} gas reverts, ${count(BigInt(sizeReport.boundary.lowestApproved))} runs out of gas, ${count(rowC.planned.gas)} runs out of gas, ${count(rowB.planned.gas)} succeeds.
+
+The four rows, with the kit-size row of pack 05 beside them:
+
+| | [05, step 2](#pack-05-step-2): the kit's size | [08a](#${anchor(rowA.pack.name, 1)}): the advice | [08b](#${anchor(rowB.pack.name, 1)}): the boundary | [08c](#${anchor(rowC.pack.name, 1)}): one gas below it | [08d](#${anchor(rowD.pack.name, 1)}): below where \`willPay\` approves |
+|---|---|---|---|---|---|
+| Gas limit | ${count(kitPlan.gas)} | ${count(rowA.planned.gas)} | ${count(rowB.planned.gas)} | ${count(rowC.planned.gas)} | ${count(rowD.planned.gas)} |
+| Max fee | ${gwei(wei(kitPlan.maxFeePerGas))} | ${gwei(wei(rowA.planned.maxFeePerGas))} | ${gwei(wei(rowB.planned.maxFeePerGas))} | ${gwei(wei(rowC.planned.maxFeePerGas))} | ${gwei(wei(rowD.planned.maxFeePerGas))} |
+| Reservation: limit x max fee | ${pros(wei(kitPlan.gas) * wei(kitPlan.maxFeePerGas))} | ${pros(wei(rowA.planned.gas) * wei(rowA.planned.maxFeePerGas))} | ${pros(wei(rowB.planned.gas) * wei(rowB.planned.maxFeePerGas))} | ${pros(wei(rowC.planned.gas) * wei(rowC.planned.maxFeePerGas))} | ${pros(wei(rowD.planned.gas) * wei(rowD.planned.maxFeePerGas))} (not reserved) |
+| Predicted before sending | ${kitPlan.prediction.outcome}, ${kitPlan.prediction.payer} pays | ${rowA.planned.prediction.outcome}, ${rowA.planned.prediction.payer} pays | ${rowB.planned.prediction.outcome}, ${rowB.planned.prediction.payer} pays | ${rowC.planned.prediction.outcome}, ${rowC.planned.prediction.payer} pays | ${rowD.planned.prediction.outcome}, ${rowD.planned.prediction.payer} pays |
+| On chain | ${kit.observed.outcome}: status ${kitReceipt.status} | ${rowA.step.observed.outcome}: status ${rowA.receipt.status} | ${rowB.step.observed.outcome}: status ${rowB.receipt.status} | ${rowC.step.observed.outcome}: status ${rowC.receipt.status} | ${rowD.step.observed.outcome}: status ${rowD.receipt.status} |
+| Who paid | **${kit.observed.paidBy}** | **${rowA.step.observed.paidBy}** | **${rowB.step.observed.paidBy}** | **${rowC.step.observed.paidBy}** | **${rowD.step.observed.paidBy}** |
+| Gas used | ${count(kitReceipt.gasUsed)} | ${count(rowA.receipt.gasUsed)} | ${count(rowB.receipt.gasUsed)} | ${count(rowC.receipt.gasUsed)} | ${count(rowD.receipt.gasUsed)} |
+| A's quota | ${change(-kitReserved)} | ${change(-quotaFall(rowA))} | ${change(-quotaFall(rowB))} | ${change(-quotaFall(rowC))} | ${change(-quotaFall(rowD))} |
+| A's balance | ${change(-fall(kit.observed.senderBalance))} | ${change(-balanceFall(rowA))} | ${change(-balanceFall(rowB))} | ${change(-balanceFall(rowC))} | ${change(-balanceFall(rowD))} |
+| The vault paid | ${pros(kitVaultPaid)} | ${pros(vaultFall(rowA))} | ${pros(vaultFall(rowB))} | ${pros(vaultFall(rowC))} | ${pros(vaultFall(rowD))} |
+| Transaction | ${link(kit.txHash)} | ${link(rowA.step.txHash)} | ${link(rowB.step.txHash)} | ${link(rowC.step.txHash)} | ${link(rowD.step.txHash)} |
+
+**${ratioText} times less quota for the same call.** Pack 05 step 2 and 08a are the same call by the same account, sponsored, with the same gas used (${count(kitReceipt.gasUsed)}) and the same cost to the vault (${pros(kitVaultPaid)}). The kit's size reserved ${pros(kitReserved)} (${count(kitPlan.gas)} x ${gwei(wei(kitPlan.maxFeePerGas))}), the advice ${pros(adviceReserved)} (${count(rowA.planned.gas)} x ${gwei(wei(rowA.planned.maxFeePerGas))}). The factor splits into the limit, ${count(kitPlan.gas)} / ${count(rowA.planned.gas)} = ${(Number(kitPlan.gas) / Number(rowA.planned.gas)).toFixed(2)}, and the fee, ${gwei(wei(kitPlan.maxFeePerGas))} / ${gwei(wei(rowA.planned.maxFeePerGas))} = ${Number(kitPlan.maxFeePerGas) / Number(rowA.planned.maxFeePerGas)}: ${(Number(kitPlan.gas) / Number(rowA.planned.gas)).toFixed(2)} x ${Number(kitPlan.maxFeePerGas) / Number(rowA.planned.maxFeePerGas)} = ${ratioText} (the figures are the \`reference\` block of the size report, which \`wontpay size\` printed before anything was sent). Most of it is the fee: the price charged was ${gwei(wei(rowA.receipt.effectiveGasPrice))} in both, so a max fee of ${gwei(wei(rowA.planned.maxFeePerGas))} buys the same transaction as ${gwei(wei(kitPlan.maxFeePerGas))}. Row 08b shows that the boundary the node reported is the boundary the chain has: ${count(rowB.planned.gas)} gas, the lowest limit at which the call succeeds, succeeded and used ${count(rowB.receipt.gasUsed)}.
+
+**One gas below the boundary: the sponsor pays and the quota is used, for a call that fails.** At ${count(rowC.planned.gas)} gas \`willPay\` approved and the call ran out of gas. The transaction was included with status ${rowC.receipt.status}, used all ${count(rowC.receipt.gasUsed)} gas, the sponsor paid ${pros(vaultFall(rowC))} (A's balance did not move), and A's quota fell by ${pros(quotaFall(rowC))}, the whole reservation, ${count(rowC.planned.gas)} x ${gwei(wei(rowC.planned.maxFeePerGas))}. The receipt has ${rowC.receipt.logs} log; the only thing that emits before the call is \`willPay\` (INFERRED: the pack records the count of logs, not their addresses). The node had said so before sending: it answered "out of gas" at that limit while \`willPay\` approved, and wontpay's check read that as a new outcome, \`call-out-of-gas\`, with the sponsor paying and the quota used; the pack recorded no difference from that prediction. So a limit that is a little too low is not a harmless refusal: it costs the sponsor's gas and the sender's quota, and the call does nothing. That is why the advice is the boundary plus a margin (${count(sizeReport.margin.applied)} gas here, the floor, since the boundary did not move between the conditions measured) and not the boundary itself. Below where \`willPay\` approves, the request is refused as in pack 05: at ${count(rowD.planned.gas)} gas A paid ${pros(balanceFall(rowD))} (${count(rowD.receipt.gasUsed)} x ${gwei(wei(rowD.receipt.effectiveGasPrice))}) and the quota was unchanged.
+
+What this does not show: the boundary was measured for this one call on this sponsor at one time, with a spread of ${sizeReport.margin.observed} gas over two conditions; another call or another state can have another boundary, which is why \`size\` is run for the request and why \`prove\` asks the node again before it signs. The four rows are one run each.
+
+
 ## Fee attribution
 
 Every included transaction, from the pack's receipts and readings. The reservation is the request's gas limit times its max fee per gas.
@@ -542,32 +742,36 @@ Not in the pack: when the bid was sent, \`prove\` reported in the terminal that 
 
 ## Snapshots, and what the senders paid
 
-Initial snapshot at block ${i.block.number} (${initial.createdAt}), final at block ${f.block.number} (${final.createdAt}), from [\`initial.json\`](${FOLDER}/initial.json) and [\`final.json\`](${FOLDER}/final.json):
+Three snapshots of the accounts and the sponsor: at block ${i.block.number} (${initial.createdAt}), before the first run, from [\`initial.json\`](${FOLDER}/initial.json); at block ${f.block.number} (${final.createdAt}), after packs 02 to 07, from [\`final.json\`](${FOLDER}/final.json); and at block ${g.block.number} (${afterSizing.createdAt}), after pack 08, from [\`after-08.json\`](${FOLDER}/after-08.json).
 
-| Account | Address | Quota at the start | Quota at the end | Change | Balance at the start | Balance at the end | Change |
-|---|---|---|---|---|---|---|---|
-${accountRows.join('\n')}
+| Account | Address | Quota at the start | After packs 02 to 07 | After pack 08 | Change in all |
+|---|---|---|---|---|---|
+${quotaRows.join('\n')}
 
-The sponsor's vault held ${pros(wei(i.sponsor.vault.locked))} at the start and ${pros(wei(f.sponsor.vault.locked))} at the end: it fell by ${pros(wei(i.sponsor.vault.locked) - wei(f.sponsor.vault.locked))}, of which ${pros(sponsored)} is the fees of the sponsor-paid transactions above. The vault is shared with everyone who uses the sponsor, so the rest is most likely other users (our reading), and the fall attributes nothing by itself.
+| Account | Balance at the start | After packs 02 to 07 | After pack 08 | Change in all |
+|---|---|---|---|---|
+${balanceRows.join('\n')}
 
-**Total paid by the senders: ${pros(totalPaid)}.** A paid ${pros(paidBy.a as bigint)} in ${paidSteps.a} steps (the refusals and the direct call), B paid ${paidBy.b === 0n ? 'nothing' : pros(paidBy.b as bigint)} (it sent no commitment), and C paid ${pros(paidBy.c as bigint)}: ${packs.length} commitments and ${paidSteps.c} refused step. These are summed from the receipts and equal the balance differences of the two snapshots, to the wei. The quota used by sponsored transactions was ${pros(wei(i.accounts.a?.quota as string) - wei(f.accounts.a?.quota as string))} of A's and ${pros(wei(i.accounts.b?.quota as string) - wei(f.accounts.b?.quota as string))} of B's; quota is not money the senders held.
+The sponsor's vault held ${pros(wei(i.sponsor.vault.locked))} at the start, ${pros(wei(f.sponsor.vault.locked))} after packs 02 to 07 and ${pros(wei(g.sponsor.vault.locked))} after pack 08. It fell by ${pros(wei(i.sponsor.vault.locked) - wei(f.sponsor.vault.locked))} in the first interval, of which ${pros(six.sponsored)} is the fees of the sponsor-paid transactions above, and by ${pros(wei(f.sponsor.vault.locked) - wei(g.sponsor.vault.locked))} in the second, of which ${pros(eight.sponsored)} is the fees of the three sponsor-paid transactions of pack 08. The vault is shared with everyone who uses the sponsor, so the rest is most likely other users (our reading), and a fall attributes nothing by itself.
+
+**Total paid by the senders: ${pros(totalPaid)}.** In packs 02 to 07, A paid ${pros(six.paidBy.a as bigint)} in ${six.paidSteps.a} steps (the refusals and the direct call), B paid ${six.paidBy.b === 0n ? 'nothing' : pros(six.paidBy.b as bigint)} (it sent no commitment), and C paid ${pros(six.paidBy.c as bigint)}: ${six.commitments.c} commitments and ${six.paidSteps.c} refused step. In pack 08, A paid ${pros(eight.paidBy.a as bigint)}: ${eight.commitments.a} commitments (A sent them, not C) and the refused step 08d.1; B and C paid ${eight.paidBy.b === 0n && eight.paidBy.c === 0n ? 'nothing' : 'something'}. These are summed from the receipts and equal the balance differences of the snapshots, to the wei. B sent one transaction in all, its control, and no commitment. The quota used by sponsored transactions was ${pros(wei(i.accounts.a?.quota as string) - wei(f.accounts.a?.quota as string))} of A's and ${pros(wei(i.accounts.b?.quota as string) - wei(f.accounts.b?.quota as string))} of B's in packs 02 to 07, and ${pros(wei(f.accounts.a?.quota as string) - wei(g.accounts.a?.quota as string))} of A's in pack 08 (the three sponsored rows' reservations); quota is not money the senders held.
 
 ## The fee decision
 
-Every sponsored request is signed with an explicit max fee per gas of ${gwei(wei(bPlan.maxFeePerGas))}, the kit's figure, and a tip of 0; the scenario files write it out, so the node's gas price when sending cannot change it. The gas limits are the kit's: ${count(bPlan.gas)} for \`run(1)\` (the node's estimate ${estimate} times 1.2, rounded up) and ${count((accounting.plan.steps[0] as PlanStep).gas)} for the reverting \`run(0)\`. The kit's fee rule (the larger of 1 gwei and the node's gas price, which was 10 gwei) is from its source, read and not run, and not in the packs. The one exception is the bid of [pack ${seven}](#${anchor(rejection.name, 1)}) at ${gwei(wei(bidPlan.maxFeePerGas))}, meant to be refused.
+Every sponsored request is signed with an explicit max fee per gas of ${gwei(wei(bPlan.maxFeePerGas))}, the kit's figure, and a tip of 0; the scenario files write it out, so the node's gas price when sending cannot change it. The gas limits are the kit's: ${count(bPlan.gas)} for \`run(1)\` (the node's estimate ${estimate} times 1.2, rounded up) and ${count((accounting.plan.steps[0] as PlanStep).gas)} for the reverting \`run(0)\`. The kit's fee rule (the larger of 1 gwei and the node's gas price, which was 10 gwei) is from its source, read and not run, and not in the packs. The one exception among packs 02 to 07 is the bid of [pack ${seven}](#${anchor(rejection.name, 1)}) at ${gwei(wei(bidPlan.maxFeePerGas))}, meant to be refused. The four sizing packs of pack 08 are the other exception, on purpose: their limits are what \`wontpay size\` advised and its boundaries (${count(rowA.planned.gas)}, ${count(rowB.planned.gas)}, ${count(rowC.planned.gas)} and ${count(rowD.planned.gas)} gas), and their max fee is ${gwei(wei(rowA.planned.maxFeePerGas))}, the rule \`size\` applies (twice the base fee, in whole gwei), with a tip of 0.
 
 ## Reproduce without a key
 
 Nothing below needs a key or funds, and nothing is sent. From a fresh clone: \`npm ci\`, \`npm run build\`, then
 
 \`\`\`
-${packs.map((p) => `node dist/cli/main.js verify ${FOLDER}/${p.name}`).join('\n')}
+${all.map((p) => `node dist/cli/main.js verify ${FOLDER}/${p.name}`).join('\n')}
 node dist/cli/main.js check scenarios/challenge-sponsor.yaml
 node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 npm run reproduce
 \`\`\`
 
-\`npm run reproduce\` does all of this for every pack and bundled file in one run; \`npm run reproduce -- --quick\` runs the rehearsal packs, the demos, and packs 02 and 05.
+\`npm run reproduce\` does all of this for every pack and bundled file in one run, and asks the node for the boundaries of [\`scenarios/challenge-sponsor-size.yaml\`](scenarios/challenge-sponsor-size.yaml) again, failing with the block and the numbers if the chain has moved; \`npm run reproduce -- --quick\` runs the rehearsal packs, the demos, and packs 02 and 05.
 
 ## What is and is not in this repository
 

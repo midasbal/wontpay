@@ -215,6 +215,21 @@ With `watch` (`core/suite/watch.ts`) the quota view the ordering driver reads is
 without `watch` asks exactly what it did before. The plan, the observations and the pack gain their
 `watch` fields only when the file has one.
 
+### What the ordered simulation cannot judge
+
+The ordering driver runs every step of a `sequential` file inside one `eth_call`, which is one
+transaction for the node. Storage that an earlier step touched is therefore likely already warm for the
+next (INFERRED from EVM semantics; not isolated by an experiment), and a call can cost a little less
+there than as a transaction of its own, where everything starts cold. For steps whose gas limits sit
+within about a hundred gas of a boundary that is enough to flip the answer. Observed on
+`ChallengeSponsor.run(1)` (pack 08, prepared 2026-12-10): after rows at 36,866 and 34,266 gas, the
+ordered simulation saw 34,265 gas succeed, where the same request alone runs out of gas, and `check`
+failed the row ("depends on earlier steps"). The driver also spends a few gas of its own, so at the
+exact limit where a call just succeeds it can see it fail (85 gas short at 34,266). Such steps cannot be
+judged in one sequential file. The workaround is one step per pack: each is judged from its own state,
+`prove` asks the node again before signing it, and `prove --dry-run` shows the plan without a key. Pack
+08 does this. Steps whose limits are far from a boundary, as in packs 02 to 07, are not affected.
+
 **An undeployed policy** (`core/setup`). Between steps 2 and 3:
 
 1. Refuse shapes that cannot be reproduced (proxy, initializer, unlinked libraries, no `willPay`).

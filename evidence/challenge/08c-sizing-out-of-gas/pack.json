@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "kind": "wontpay-evidence",
+  "runId": "2026-12-10T16-10-21-815Z-eb46",
+  "endpointHost": "atlantic.dplabs-internal.com",
+  "status": "complete",
+  "stoppedBecause": null,
+  "steps": [
+    {
+      "index": 1,
+      "file": "steps/01.json",
+      "result": "confirmed"
+    }
+  ]
+}

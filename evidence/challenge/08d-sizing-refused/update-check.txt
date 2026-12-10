@@ -1,0 +1,18 @@
+ChallengeSponsor 0xfa219F1493D5ee63cEbC266327E40F0A299D431B, block 34333181, atlantic.dplabs-internal.com
+  same    sponsor code hash
+  same    app code hash
+  same    not a proxy (implementation slot empty)
+  same    paused
+  same    allowedTarget
+  same    allowedSelector
+  same    maxGasLimitPerTx
+  same    owner
+  same    operator
+  same    registry
+  same    vault max gas price
+  same    vault pending exit
+  info    vault locked 409997225544000000000 wei (baseline 409998116129000000000; it falls with every sponsored fee, and is a no-go only under 400000000000000000000 wei)
+  info    A remainingBudgetWei 16684896000000000, -3315104000000000 wei since the baseline, -68530000000000 wei since the last run; granted true
+  info    B remainingBudgetWei 9465230000000000, -534770000000000 wei since the baseline, +0 wei since the last run; granted true
+  info    C remainingBudgetWei 0, +0 wei since the baseline, +0 wei since the last run; granted false
+UNCHANGED since the baseline (block 34309146). Budgets and the vault balance are information, not a stop.

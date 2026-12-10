@@ -1,0 +1,7 @@
+pack 08 probes at block 34331589 (base fee 1000000000 wei)
+  ok     base fee 1 gwei, at most 1.5 gwei so that a max fee of 2 gwei keeps its headroom
+  ok     33956 gas (one below where willPay approves): revert
+  ok     33957 gas (where willPay approves): out of gas
+  ok     34265 gas (one below the success boundary): out of gas
+  ok     34266 gas (the success boundary): success
+GO: the fee precondition holds and the four boundaries hold at the head.

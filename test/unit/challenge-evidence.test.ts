@@ -1,4 +1,4 @@
-// The six packs of our run on the organizers' ChallengeSponsor (evidence/challenge), verified
+// The ten packs of our run on the organizers' ChallengeSponsor (evidence/challenge), verified
 // offline against what the chain answered when they were recorded, and read for the claims the
 // submission makes about them. The chain data is real; edited copies are made here.
 import assert from 'node:assert/strict';
@@ -17,7 +17,15 @@ const PACKS = [
   ['05-gas', 'verify-challenge-gas', 2],
   ['06-accounting', 'verify-challenge-accounting', 3],
   ['07-free-rejection', 'verify-challenge-free-rejection', 1],
+  ['08a-sizing-advice', 'verify-challenge-sizing-advice', 1],
+  ['08b-sizing-boundary', 'verify-challenge-sizing-boundary', 1],
+  ['08c-sizing-out-of-gas', 'verify-challenge-sizing-out-of-gas', 1],
+  ['08d-sizing-refused', 'verify-challenge-sizing-refused', 1],
 ] as const;
+
+/** Packs 02 to 07 and pack 08, which is A's own: its commitments and its steps are A's. */
+const SIZING = PACKS.filter(([pack]) => pack.startsWith('08'));
+const EARLIER = PACKS.filter(([pack]) => !pack.startsWith('08'));
 
 const GWEI = 1_000_000_000n;
 const B = '0xB04977D980649AF3Ee1C53171980Bbfa281b3900';
@@ -60,11 +68,24 @@ for (const [pack, fixture, count] of PACKS) {
 }
 
 test('the fee is explicit: 10 gwei on every step, and 21 gwei only on the bid the node must turn away', () => {
-  for (const [pack, , count] of PACKS) {
+  for (const [pack, , count] of EARLIER) {
     const plan = json(load(pack), 'plan.json');
     for (const step of plan.steps.slice(0, count)) {
       const want = pack === '07-free-rejection' ? 21n * GWEI : 10n * GWEI;
       assert.equal(BigInt(step.maxFeePerGas), want, `${pack} step ${step.index}`);
+      assert.equal(step.maxPriorityFeePerGas, '0');
+    }
+  }
+});
+
+test("the sizing packs are A's: 2 gwei, a tip of 0, and A sends each commitment", () => {
+  const A = '0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37';
+  for (const [pack] of SIZING) {
+    const plan = json(load(pack), 'plan.json');
+    assert.equal(plan.committer, A, pack);
+    for (const step of plan.steps) {
+      assert.equal(step.sender, A);
+      assert.equal(step.maxFeePerGas, `${2n * GWEI}`);
       assert.equal(step.maxPriorityFeePerGas, '0');
     }
   }
@@ -196,4 +217,91 @@ test('an edited challenge pack fails', async () => {
     await edited('plan.json', '"gas": "30000"', '"gas": "53477"'),
     /commitment transaction\.data/,
   );
+});
+
+test("08: the limits are the size report's, and the chain did what the check predicted on all four rows", () => {
+  const report = JSON.parse(
+    readFileSync(join(root, 'evidence', 'challenge', 'size-before-08.json'), 'utf8'),
+  ).report;
+  const gases = SIZING.map(([pack]) => json(load(pack), 'plan.json').steps[0].gas);
+  const success = BigInt(report.boundary.lowestSuccess);
+  assert.deepEqual(gases, [
+    `${report.advice.gasLimit}`,
+    `${success}`,
+    `${success - 1n}`,
+    `${BigInt(report.boundary.lowestApproved) - 1n}`,
+  ]);
+  for (const [pack] of SIZING) {
+    const plan = json(load(pack), 'plan.json');
+    const [step] = stepsOf(load(pack), 1);
+    assert.equal(step.observed.outcome, plan.steps[0].prediction.outcome, pack);
+    assert.deepEqual(step.differences, [], pack);
+    // B's quota is watched, and held.
+    const watched = step.observed.watched.find((w: { name: string }) => w.name === 'b');
+    assert.equal(watched.mustHold, true);
+    assert.equal(watched.quota.before, watched.quota.after);
+  }
+});
+
+test('08a: the advice reserves limit x fee, 7.25 times less than the kit size for the same gas used', () => {
+  const [advice] = stepsOf(load('08a-sizing-advice'), 1);
+  const [, kit] = stepsOf(load('05-gas'), 2);
+  const reserved = (step: typeof advice) =>
+    BigInt(step.observed.quota.before) - BigInt(step.observed.quota.after);
+  assert.equal(reserved(advice), 36_866n * 2n * GWEI);
+  assert.equal(reserved(kit), 53_477n * 10n * GWEI);
+  assert.equal((Number(reserved(kit)) / Number(reserved(advice))).toFixed(2), '7.25');
+  assert.equal(advice.observed.receipt.gasUsed, kit.observed.receipt.gasUsed);
+  assert.deepEqual([advice.observed.paidBy, advice.observed.receipt.status], ['sponsor', 1]);
+});
+
+test('08b: the lowest limit at which the node said the call succeeds succeeded on chain', () => {
+  const [step] = stepsOf(load('08b-sizing-boundary'), 1);
+  assert.equal(json(load('08b-sizing-boundary'), 'plan.json').steps[0].gas, '34266');
+  assert.deepEqual(
+    [step.observed.outcome, step.observed.paidBy, step.observed.receipt.status],
+    ['success', 'sponsor', 1],
+  );
+});
+
+test('08c: approved, the call ran out of gas, included with status 0, the sponsor paid, the quota used', () => {
+  const [step] = stepsOf(load('08c-sizing-out-of-gas'), 1);
+  const { observed } = step;
+  assert.equal(json(load('08c-sizing-out-of-gas'), 'plan.json').steps[0].gas, '34265');
+  assert.deepEqual(
+    [observed.outcome, observed.paidBy, observed.decidedBy, observed.receipt.status],
+    ['call-out-of-gas', 'sponsor', 'receipt', 0],
+  );
+  // All of the limit was used, the sender's balance did not move, and the whole reservation went.
+  assert.equal(observed.receipt.gasUsed, '34265');
+  assert.equal(observed.senderBalance.before, observed.senderBalance.after);
+  assert.equal(BigInt(observed.quota.before) - BigInt(observed.quota.after), 34_265n * 2n * GWEI);
+  assert.equal(
+    BigInt(observed.vault.before) - BigInt(observed.vault.after),
+    BigInt(observed.receipt.gasUsed) * BigInt(observed.receipt.effectiveGasPrice),
+  );
+});
+
+test('08d: below where willPay approves the request is refused, A pays the whole limit, the quota is unchanged', () => {
+  const [step] = stepsOf(load('08d-sizing-refused'), 1);
+  const { observed } = step;
+  assert.deepEqual(
+    [observed.outcome, observed.paidBy, observed.receipt.status],
+    ['refused', 'sender', 0],
+  );
+  assert.equal(observed.receipt.gasUsed, '33956');
+  assert.equal(observed.quota.before, observed.quota.after);
+  assert.equal(
+    BigInt(observed.senderBalance.before) - BigInt(observed.senderBalance.after),
+    BigInt(observed.receipt.gasUsed) * BigInt(observed.receipt.effectiveGasPrice),
+  );
+});
+
+test('the snapshot after pack 08 reads the balances and quota the packs end with', () => {
+  const after = JSON.parse(
+    readFileSync(join(root, 'evidence', 'challenge', 'after-08.json'), 'utf8'),
+  ).snapshots[0];
+  const [step] = stepsOf(load('08d-sizing-refused'), 1);
+  assert.equal(after.accounts.a.balance, step.observed.senderBalance.after);
+  assert.equal(after.accounts.a.quota, step.observed.quota.after);
 });

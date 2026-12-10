@@ -1,0 +1,37 @@
+# Run from a live `wontpay size --json` run (evidence/challenge/size-before-08.json, block 34330837, base fee 1 gwei): the limits and the fee were not typed in.
+# The pack made from this file is evidence/challenge/08d-sizing-refused; the file is also the plan the pack committed to.
+# Row 4 of 4 of the sizing of A's run(1): one gas below where willPay approves: 33956 gas, where willPay itself runs out of gas.
+# willPay approves from 33957 gas; the call succeeds from 34266; the advice is 36866 at 2 gwei.
+# One step per pack, because the ordered simulation runs every step in one call, where what an earlier row
+# touched is already warm, and the rows differ by one gas (docs/SIZING.md). Each pack is judged from its own
+# state, and prove asks the node again before it signs. A commits, and A sends the step (A's key alone).
+version: 1
+name: "M4 8d: sizing, row 4 of 4, one gas below where willPay approves"
+order: sequential
+
+sponsor:
+  address: 0xfa219F1493D5ee63cEbC266327E40F0A299D431B
+
+quota:
+  view: remainingBudgetWei(address) returns (uint256)
+
+# No step may move the quota of an account that is not its own: A and B are both watched.
+watch: [a, b]
+
+# Written out on purpose: with `prove --pin` these are the only addresses. The step is A's, and A
+# sends the commitment too (committer: A); B and C send nothing.
+accounts:
+  app: 0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983
+  a: 0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37
+  b: 0xB04977D980649AF3Ee1C53171980Bbfa281b3900
+  c: 0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a
+
+steps:
+  - name: "A: one gas below where willPay approves"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 33956
+    maxFeePerGas: "2 gwei"
+    maxPriorityFeePerGas: 0
+    expect: { outcome: refused, payer: sender, quota: unchanged }

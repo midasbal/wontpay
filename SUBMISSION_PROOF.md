@@ -1,16 +1,16 @@
 # Submission proof: wontpay on the ChallengeSponsor
 
-**Track 2, Preflight Guard.** On the organizers' ChallengeSponsor, our accounts A, B and C sent 12 transactions in 6 runs, each after publishing a hash of its plan on chain; 11 are on chain, 1 was turned away by the node, and `verify` re-derives every result from the chain without a key. The headline: at 30,000 gas the sponsor's own preview said Approved, wontpay said before sending that `willPay` runs out of gas and the sender pays, and the chain agreed (status 0, all 30,000 gas used, A's balance down 0.00003 PROS, A's quota unchanged). B's control was sponsored cleanly, and the refusals, the app revert, the reservation and the bid above the vault cap behaved as described below; nothing here is claimed as a vulnerability.
+**Track 2, Preflight Guard.** On the organizers' ChallengeSponsor, our accounts A, B and C sent 16 transactions in 10 runs, each after publishing a hash of its plan on chain; 15 are on chain, 1 was turned away by the node, and `verify` re-derives every result from the chain without a key. The headline: at 30,000 gas the sponsor's own preview said Approved, wontpay said before sending that `willPay` runs out of gas and the sender pays, and the chain agreed (status 0, all 30,000 gas used, A's balance down 0.00003 PROS, A's quota unchanged). B's control was sponsored cleanly; the refusals, the app revert, the reservation and the bid above the vault cap behaved as described below; and the same call sized by `wontpay size` (36,866 gas at 2 gwei) reserved 7.25 times less quota than the kit's size (0.000073732 PROS against 0.00053477 PROS) and was sponsored just the same; nothing here is claimed as a vulnerability.
 
-Nothing in this file is typed in by hand: `scripts/submission-proof.ts` in the repository writes it from the evidence packs in [`evidence/challenge`](evidence/challenge/), and a test fails if the file and the packs disagree. Network: Pharos Atlantic testnet, chain 688689; blocks 34313232 to 34315259.
+Nothing in this file is typed in by hand: `scripts/submission-proof.ts` in the repository writes it from the evidence packs in [`evidence/challenge`](evidence/challenge/), and a test fails if the file and the packs disagree. Network: Pharos Atlantic testnet, chain 688689; blocks 34313232 to 34333239.
 
 | | Address |
 |---|---|
 | **Account B**, the control (it sends one transaction in all) | `0xB04977D980649AF3Ee1C53171980Bbfa281b3900` |
 | ChallengeSponsor, the organizers' sponsor | `0xfa219F1493D5ee63cEbC266327E40F0A299D431B` |
 | ReferenceApp, the call target | `0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983` |
-| Account A, the account that is tried | `0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37` |
-| Account C, no budget; it also sends every commitment | `0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a` |
+| Account A, the account that is tried; it also sent the sizing packs 08a to 08d | `0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37` |
+| Account C, no budget; it sent the commitments of packs 02 to 07 (A sent those of pack 08) | `0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a` |
 
 ## The three required items
 
@@ -39,7 +39,8 @@ node dist/cli/main.js verify evidence/challenge/05-gas
 
 **Expected protocol behaviour.** Each of these is how the protocol and this sponsor are meant to work, and the packs show it:
 
-- A refused request is included and its sender pays, the quota untouched: 6 of them, 03.1, 04.1 to 04.4 and 05.1.
+- A refused request is included and its sender pays, the quota untouched: 7 of them, 03.1, 04.1 to 04.4, 05.1 and [08d.1](#pack-08d-step-1).
+- An approved call that runs out of gas at its limit is included with status 0, charged to the sponsor, and uses the quota: [08c.1](#pack-08c-step-1), at 34,265 gas, one below the lowest limit at which the call succeeds. This was predicted before sending, from the node's "out of gas" answer, and is now seen on chain ([sizing the reservation](#sizing-the-reservation)).
 - An approved call that reverts is charged to the sponsor and still uses the quota: [06.1](#pack-06-step-1).
 - The reservation, gas limit times max fee, is not returned: [02.1](#pack-02-step-1), and [fee attribution](#fee-attribution).
 - A direct `willPay` call is an ordinary transaction that its sender pays, and it still uses the caller's own quota: [06.2](#pack-06-step-2).
@@ -146,6 +147,62 @@ Run `2026-12-10T11-44-13-021Z-9a57`, in [`evidence/challenge/07-free-rejection`]
 |---|---|---|---|---|---|---|---|
 | sent first, before any step | ordinary (0x02): a transfer of 0 from C to itself carrying the hash | included in block 34315241<br>gas used 22,280 | C<br>`0xc4A8…A56a` | charged 1 gwei<br>fee 0.00002228 PROS | **sender** (an ordinary transaction) | [0xbc60…69f7](https://atlantic.pharosscan.xyz/tx/0xbc603c030dc00eff586668bea3dd6e8781a4660eb57607184061b867cc6669f7) | `0x04d1f9d6772625ede7d152124ee1aae3fc62d3f6d2317ea9b949ed3149d10744` |
 
+<a id="pack-08a"></a>
+
+### Pack 08a: sizing, row 1 of 4, at the advice
+
+Run `2026-12-10T15-57-14-379Z-0112`, in [`evidence/challenge/08a-sizing-advice`](evidence/challenge/08a-sizing-advice/attribution.md), from [`scenarios/challenge/08a-sizing-advice.yaml`](scenarios/challenge/08a-sizing-advice.yaml). Check it with `node dist/cli/main.js verify evidence/challenge/08a-sizing-advice`.
+
+| Step | Type | Status | Sender | Fee limit and price | Who paid | Transaction | Quota of the sender, with the blocks it was read at |
+|---|---|---|---|---|---|---|---|
+| <a id="pack-08a-step-1"></a>1. A: at the advice of wontpay size | sponsored (0x53) | success<br>status 1, gas used 34,266<br>block 34332048 | A<br>`0xbC90…Fe37` | limit 36,866 gas<br>max fee 2 gwei, tip 0 gwei<br>charged 1 gwei | **sponsor** (decided by receipt)<br>fee 0.000034266 PROS<br>sender balance unchanged | [0x0c62…09b9](https://atlantic.pharosscan.xyz/tx/0x0c6216241547c0bbff15f5ff882a7635d23ff864b859ee75190a6d544c2109b9) | 0.01689569 PROS to 0.016821958 PROS (-0.000073732 PROS)<br>read at blocks 34332047 and 34332048<br>B held: unchanged |
+
+| Commitment | Type | Status | Sender | Fee | Who paid | Transaction | Hash it carries |
+|---|---|---|---|---|---|---|---|
+| sent first, before any step | ordinary (0x02): a transfer of 0 from A to itself carrying the hash | included in block 34332038<br>gas used 22,250 | A<br>`0xbC90…Fe37` | charged 1 gwei<br>fee 0.00002225 PROS | **sender** (an ordinary transaction) | [0x9ab8…0de1](https://atlantic.pharosscan.xyz/tx/0x9ab8427baab55ea0c8ca9284a3722cd154f85d1d3d1f4286622fd2d00bc60de1) | `0x001de6cc0c047e4ca01d1712fc87b7c103796d3283b6e6699ab2bee58a810783` |
+
+<a id="pack-08b"></a>
+
+### Pack 08b: sizing, row 2 of 4, at the success boundary
+
+Run `2026-12-10T16-04-21-045Z-213e`, in [`evidence/challenge/08b-sizing-boundary`](evidence/challenge/08b-sizing-boundary/attribution.md), from [`scenarios/challenge/08b-sizing-boundary.yaml`](scenarios/challenge/08b-sizing-boundary.yaml). Check it with `node dist/cli/main.js verify evidence/challenge/08b-sizing-boundary`.
+
+| Step | Type | Status | Sender | Fee limit and price | Who paid | Transaction | Quota of the sender, with the blocks it was read at |
+|---|---|---|---|---|---|---|---|
+| <a id="pack-08b-step-1"></a>1. A: exactly at the success boundary | sponsored (0x53) | success<br>status 1, gas used 34,266<br>block 34332419 | A<br>`0xbC90…Fe37` | limit 34,266 gas<br>max fee 2 gwei, tip 0 gwei<br>charged 1 gwei | **sponsor** (decided by receipt)<br>fee 0.000034266 PROS<br>sender balance unchanged | [0x9c3a…ea49](https://atlantic.pharosscan.xyz/tx/0x9c3a2ca2ae3095527130e2c004d6660be610d63372101f9252bad980f35dea49) | 0.016821958 PROS to 0.016753426 PROS (-0.000068532 PROS)<br>read at blocks 34332418 and 34332419<br>B held: unchanged |
+
+| Commitment | Type | Status | Sender | Fee | Who paid | Transaction | Hash it carries |
+|---|---|---|---|---|---|---|---|
+| sent first, before any step | ordinary (0x02): a transfer of 0 from A to itself carrying the hash | included in block 34332409<br>gas used 22,280 | A<br>`0xbC90…Fe37` | charged 1 gwei<br>fee 0.00002228 PROS | **sender** (an ordinary transaction) | [0x872a…25d8](https://atlantic.pharosscan.xyz/tx/0x872a66f8f79fcc12822d75b4d0421f4e9d0dae0113e7248fbda801a6518525d8) | `0x534b4fd3e3dfd5c5c2a42df6d5c12799bf40fb54eaf8280df40be562a5c26c69` |
+
+<a id="pack-08c"></a>
+
+### Pack 08c: sizing, row 3 of 4, one gas below the success boundary
+
+Run `2026-12-10T16-10-21-815Z-eb46`, in [`evidence/challenge/08c-sizing-out-of-gas`](evidence/challenge/08c-sizing-out-of-gas/attribution.md), from [`scenarios/challenge/08c-sizing-out-of-gas.yaml`](scenarios/challenge/08c-sizing-out-of-gas.yaml). Check it with `node dist/cli/main.js verify evidence/challenge/08c-sizing-out-of-gas`.
+
+| Step | Type | Status | Sender | Fee limit and price | Who paid | Transaction | Quota of the sender, with the blocks it was read at |
+|---|---|---|---|---|---|---|---|
+| <a id="pack-08c-step-1"></a>1. A: one gas below it, where willPay approves and the call runs out of gas | sponsored (0x53) | call-out-of-gas<br>status 0, gas used 34,265<br>block 34332890 | A<br>`0xbC90…Fe37` | limit 34,265 gas<br>max fee 2 gwei, tip 0 gwei<br>charged 1 gwei | **sponsor** (decided by receipt)<br>fee 0.000034265 PROS<br>sender balance unchanged | [0x0ee4…9e8a](https://atlantic.pharosscan.xyz/tx/0x0ee46b6fd7f3316c5bcc6124797bff8adf559a60d9c8a2d62aff17bbdc1a9e8a) | 0.016753426 PROS to 0.016684896 PROS (-0.00006853 PROS)<br>read at blocks 34332889 and 34332890<br>B held: unchanged |
+
+| Commitment | Type | Status | Sender | Fee | Who paid | Transaction | Hash it carries |
+|---|---|---|---|---|---|---|---|
+| sent first, before any step | ordinary (0x02): a transfer of 0 from A to itself carrying the hash | included in block 34332880<br>gas used 22,280 | A<br>`0xbC90…Fe37` | charged 1 gwei<br>fee 0.00002228 PROS | **sender** (an ordinary transaction) | [0x8766…fdbb](https://atlantic.pharosscan.xyz/tx/0x87669551ecf20a17f8622fc7537547654b0944e1a68a9ee0573a8c285a45fdbb) | `0xc26166cd46d6772d66a3ea45ac26588ec8ce666fc188bd10be21116041a210fb` |
+
+<a id="pack-08d"></a>
+
+### Pack 08d: sizing, row 4 of 4, one gas below where willPay approves
+
+Run `2026-12-10T16-16-16-979Z-2ec3`, in [`evidence/challenge/08d-sizing-refused`](evidence/challenge/08d-sizing-refused/attribution.md), from [`scenarios/challenge/08d-sizing-refused.yaml`](scenarios/challenge/08d-sizing-refused.yaml). Check it with `node dist/cli/main.js verify evidence/challenge/08d-sizing-refused`.
+
+| Step | Type | Status | Sender | Fee limit and price | Who paid | Transaction | Quota of the sender, with the blocks it was read at |
+|---|---|---|---|---|---|---|---|
+| <a id="pack-08d-step-1"></a>1. A: one gas below where willPay approves | sponsored (0x53) | refused<br>status 0, gas used 33,956<br>block 34333239 | A<br>`0xbC90…Fe37` | limit 33,956 gas<br>max fee 2 gwei, tip 0 gwei<br>charged 1 gwei | **sender** (decided by balances)<br>fee 0.000033956 PROS<br>sender balance -0.000033956 PROS | [0x4729…b384](https://atlantic.pharosscan.xyz/tx/0x4729761c30193b80c30d20891d739fa78bf557e592e003e329d6feb65baab384) | 0.016684896 PROS, unchanged<br>read at blocks 34333238 and 34333239<br>B held: unchanged |
+
+| Commitment | Type | Status | Sender | Fee | Who paid | Transaction | Hash it carries |
+|---|---|---|---|---|---|---|---|
+| sent first, before any step | ordinary (0x02): a transfer of 0 from A to itself carrying the hash | included in block 34333229<br>gas used 22,250 | A<br>`0xbC90…Fe37` | charged 1 gwei<br>fee 0.00002225 PROS | **sender** (an ordinary transaction) | [0x9ea6…7796](https://atlantic.pharosscan.xyz/tx/0x9ea6d88022ee50ac95dea358578bf9bb880a32b89b011a120f99e2d8c5d37796) | `0xddd438fba9007340e63a8e33ac197675a93c294d2b747b811abb0b0da3644bca` |
+
 ## The 30,000-gas case
 
 Both rows are from [pack 05](#pack-05): the same call, `run(1)` by A, at two gas limits.
@@ -201,6 +258,36 @@ What the packs add: at 30,000 gas, with an intrinsic cost of 21,510 (from the sa
 
 wontpay therefore prints the preview next to the node's answer and never in place of it, and says where they differ. The chain decides, and it sided with the node: status 0, all 30,000 gas used, A's balance down by 0.00003 PROS, A's quota unchanged.
 
+
+## Sizing the reservation
+
+A request reserves its gas limit times its max fee of the sender's quota, and the reservation is not returned ([fee attribution](#fee-attribution)), so a limit and a fee that are too large spend quota for nothing. Pack 08 tests what `wontpay size` (see [`docs/SIZING.md`](docs/SIZING.md)) advises for the same call as pack 05, `run(1)` by A: four packs of one step each (08a to 08d), all from A, sent after the six above, from [`scenarios/challenge/08a-sizing-advice.yaml`](scenarios/challenge/08a-sizing-advice.yaml) and the three after it. A sent the commitments of these four packs, not C. Each pack is one step because the rows are one gas apart (see [the limits of ordered simulation](docs/ARCHITECTURE.md#what-the-ordered-simulation-cannot-judge)).
+
+**What the node answered before anything was sent.** Saved from the `size` run the four files were made from, [`size-before-08.json`](evidence/challenge/size-before-08.json), at block 34330837, base fee 1 gwei: the intrinsic cost is 21,510 gas; `willPay` approves from 33,957 gas (below that the node answers a revert with no reason: `willPay` itself runs out of gas); the call succeeds from 34,266 gas (between the two the node answers "out of gas"); the boundary did not move across the two conditions the run tried (spread 0 gas), so the margin is the floor, 2,600 gas; the advice is 36,866 gas at 2 gwei (twice the base fee, the sponsor's vault caps the price at 20 gwei), reserving 0.000073732 PROS. The limits in the four files are those numbers, not typed in. The go/no-go probe the owner ran just before sending, [`probe-before-08.txt`](evidence/challenge/probe-before-08.txt), asked the node again at the head: 33,956 gas reverts, 33,957 runs out of gas, 34,265 runs out of gas, 34,266 succeeds.
+
+The four rows, with the kit-size row of pack 05 beside them:
+
+| | [05, step 2](#pack-05-step-2): the kit's size | [08a](#pack-08a-step-1): the advice | [08b](#pack-08b-step-1): the boundary | [08c](#pack-08c-step-1): one gas below it | [08d](#pack-08d-step-1): below where `willPay` approves |
+|---|---|---|---|---|---|
+| Gas limit | 53,477 | 36,866 | 34,266 | 34,265 | 33,956 |
+| Max fee | 10 gwei | 2 gwei | 2 gwei | 2 gwei | 2 gwei |
+| Reservation: limit x max fee | 0.00053477 PROS | 0.000073732 PROS | 0.000068532 PROS | 0.00006853 PROS | 0.000067912 PROS (not reserved) |
+| Predicted before sending | success, sponsor pays | success, sponsor pays | success, sponsor pays | call-out-of-gas, sponsor pays | refused, sender pays |
+| On chain | success: status 1 | success: status 1 | success: status 1 | call-out-of-gas: status 0 | refused: status 0 |
+| Who paid | **sponsor** | **sponsor** | **sponsor** | **sponsor** | **sender** |
+| Gas used | 34,266 | 34,266 | 34,266 | 34,265 | 33,956 |
+| A's quota | -0.00053477 PROS | -0.000073732 PROS | -0.000068532 PROS | -0.00006853 PROS | unchanged |
+| A's balance | unchanged | unchanged | unchanged | unchanged | -0.000033956 PROS |
+| The vault paid | 0.000034266 PROS | 0.000034266 PROS | 0.000034266 PROS | 0.000034265 PROS | 0 PROS |
+| Transaction | [0x2ac7…3f99](https://atlantic.pharosscan.xyz/tx/0x2ac7960e1aa3b775008e074a90d06348e751c979daccd4b2f4a6ed82c5ba3f99) | [0x0c62…09b9](https://atlantic.pharosscan.xyz/tx/0x0c6216241547c0bbff15f5ff882a7635d23ff864b859ee75190a6d544c2109b9) | [0x9c3a…ea49](https://atlantic.pharosscan.xyz/tx/0x9c3a2ca2ae3095527130e2c004d6660be610d63372101f9252bad980f35dea49) | [0x0ee4…9e8a](https://atlantic.pharosscan.xyz/tx/0x0ee46b6fd7f3316c5bcc6124797bff8adf559a60d9c8a2d62aff17bbdc1a9e8a) | [0x4729…b384](https://atlantic.pharosscan.xyz/tx/0x4729761c30193b80c30d20891d739fa78bf557e592e003e329d6feb65baab384) |
+
+**7.25 times less quota for the same call.** Pack 05 step 2 and 08a are the same call by the same account, sponsored, with the same gas used (34,266) and the same cost to the vault (0.000034266 PROS). The kit's size reserved 0.00053477 PROS (53,477 x 10 gwei), the advice 0.000073732 PROS (36,866 x 2 gwei). The factor splits into the limit, 53,477 / 36,866 = 1.45, and the fee, 10 gwei / 2 gwei = 5: 1.45 x 5 = 7.25 (the figures are the `reference` block of the size report, which `wontpay size` printed before anything was sent). Most of it is the fee: the price charged was 1 gwei in both, so a max fee of 2 gwei buys the same transaction as 10 gwei. Row 08b shows that the boundary the node reported is the boundary the chain has: 34,266 gas, the lowest limit at which the call succeeds, succeeded and used 34,266.
+
+**One gas below the boundary: the sponsor pays and the quota is used, for a call that fails.** At 34,265 gas `willPay` approved and the call ran out of gas. The transaction was included with status 0, used all 34,265 gas, the sponsor paid 0.000034265 PROS (A's balance did not move), and A's quota fell by 0.00006853 PROS, the whole reservation, 34,265 x 2 gwei. The receipt has 1 log; the only thing that emits before the call is `willPay` (INFERRED: the pack records the count of logs, not their addresses). The node had said so before sending: it answered "out of gas" at that limit while `willPay` approved, and wontpay's check read that as a new outcome, `call-out-of-gas`, with the sponsor paying and the quota used; the pack recorded no difference from that prediction. So a limit that is a little too low is not a harmless refusal: it costs the sponsor's gas and the sender's quota, and the call does nothing. That is why the advice is the boundary plus a margin (2,600 gas here, the floor, since the boundary did not move between the conditions measured) and not the boundary itself. Below where `willPay` approves, the request is refused as in pack 05: at 33,956 gas A paid 0.000033956 PROS (33,956 x 1 gwei) and the quota was unchanged.
+
+What this does not show: the boundary was measured for this one call on this sponsor at one time, with a spread of 0 gas over two conditions; another call or another state can have another boundary, which is why `size` is run for the request and why `prove` asks the node again before it signs. The four rows are one run each.
+
+
 ## Fee attribution
 
 Every included transaction, from the pack's receipts and readings. The reservation is the request's gas limit times its max fee per gas.
@@ -218,10 +305,14 @@ Every included transaction, from the pack's receipts and readings. The reservati
 | 06.1 | app-revert, **sponsor** | 34,233 x 1 gwei = 0.000034233 PROS | unchanged | -0.000034233 PROS | -0.0015 PROS | 150,000 x 10 gwei = 0.0015 PROS | [0x4942…8f55](https://atlantic.pharosscan.xyz/tx/0x4942e1d9270fc267d7e4e51cbbd5bbda806e1a70c0f403afb792442d487e8f55) |
 | 06.2 | success, **sender** | 36,865 x 1 gwei = 0.000036865 PROS | -0.000036865 PROS | not read (nothing sponsored) | -0.00053477 PROS | 150,000 x 10 gwei = 0.0015 PROS | [0x5d25…3b3b](https://atlantic.pharosscan.xyz/tx/0x5d25772d38a6ee48fc81ea5672fe65d482bfd0676aaeab038a0149efdc4d3b3b) |
 | 06.3 | success, **sponsor** | 34,266 x 1 gwei = 0.000034266 PROS | unchanged | -0.000034266 PROS | -0.00053477 PROS | 53,477 x 10 gwei = 0.00053477 PROS | [0x8db3…d355](https://atlantic.pharosscan.xyz/tx/0x8db355a3c05427ce7af45eaa7d87dacaa7a6a182a51e117e3db757499bb9d355) |
+| 08a.1 | success, **sponsor** | 34,266 x 1 gwei = 0.000034266 PROS | unchanged | -0.000034266 PROS | -0.000073732 PROS | 36,866 x 2 gwei = 0.000073732 PROS | [0x0c62…09b9](https://atlantic.pharosscan.xyz/tx/0x0c6216241547c0bbff15f5ff882a7635d23ff864b859ee75190a6d544c2109b9) |
+| 08b.1 | success, **sponsor** | 34,266 x 1 gwei = 0.000034266 PROS | unchanged | -0.000034266 PROS | -0.000068532 PROS | 34,266 x 2 gwei = 0.000068532 PROS | [0x9c3a…ea49](https://atlantic.pharosscan.xyz/tx/0x9c3a2ca2ae3095527130e2c004d6660be610d63372101f9252bad980f35dea49) |
+| 08c.1 | call-out-of-gas, **sponsor** | 34,265 x 1 gwei = 0.000034265 PROS | unchanged | -0.000034265 PROS | -0.00006853 PROS | 34,265 x 2 gwei = 0.00006853 PROS | [0x0ee4…9e8a](https://atlantic.pharosscan.xyz/tx/0x0ee46b6fd7f3316c5bcc6124797bff8adf559a60d9c8a2d62aff17bbdc1a9e8a) |
+| 08d.1 | refused, **sender** | 33,956 x 1 gwei = 0.000033956 PROS | -0.000033956 PROS | unchanged | unchanged | 33,956 x 2 gwei = 0.000067912 PROS | [0x4729…b384](https://atlantic.pharosscan.xyz/tx/0x4729761c30193b80c30d20891d739fa78bf557e592e003e329d6feb65baab384) |
 
 1. **The explorer shows a fee on B's control but not who paid it.** This is what the explorer's page for the transaction showed when it was opened; the page is not recorded in the pack. The pack settles it: B's balance is 0.019979 PROS before and after, and the vault fell by 0.000034266 PROS, the gas used 34,266 x the price charged 1 gwei. The sponsor paid.
 2. **B's quota was charged 0.00053477 PROS, which is 53,477 x 10 gwei, while the vault paid 0.000034266 PROS, which is gas used x the price charged.** Read after the transaction, at block 34313241, the quota is still down by the whole reservation, 15.6 times what the sponsor paid. The app revert in [06.1](#pack-06-step-1) and the direct call in [06.2](#pack-06-step-2) show the same.
-3. **The receipt's `payer` field names the sponsor on all 10 receipts of sponsored-type transactions, including the 6 refused steps, where the sender paid.** Example: [05.1](#pack-05-step-1), [0x8717…ce82](https://atlantic.pharosscan.xyz/tx/0x8717bcd2dca63ac15398170d3090883af2971146aa8a2780917f5f69aa20ce82), receipt `payer` 0xfa219F1493D5ee63cEbC266327E40F0A299D431B, while A's balance went from 0.01986793 PROS to 0.01983793 PROS. So attribution rests on the sender's balance and the vault readings, and `decidedBy` says which ("balances" for a refusal, "receipt" where a receipt settles it); the field is recorded as the node gives it.
+3. **The receipt's `payer` field names the sponsor on all 14 receipts of sponsored-type transactions, including the 7 refused steps, where the sender paid.** Example: [05.1](#pack-05-step-1), [0x8717…ce82](https://atlantic.pharosscan.xyz/tx/0x8717bcd2dca63ac15398170d3090883af2971146aa8a2780917f5f69aa20ce82), receipt `payer` 0xfa219F1493D5ee63cEbC266327E40F0A299D431B, while A's balance went from 0.01986793 PROS to 0.01983793 PROS. So attribution rests on the sender's balance and the vault readings, and `decidedBy` says which ("balances" for a refusal, "receipt" where a receipt settles it); the field is recorded as the node gives it.
 
 <a id="pack-07-notes"></a>
 
@@ -237,21 +328,27 @@ Not in the pack: when the bid was sent, `prove` reported in the terminal that th
 
 ## Snapshots, and what the senders paid
 
-Initial snapshot at block 34312425 (2026-12-10T10:51:13.343Z), final at block 34315703 (2026-12-10T11:51:10.459Z), from [`initial.json`](evidence/challenge/initial.json) and [`final.json`](evidence/challenge/final.json):
+Three snapshots of the accounts and the sponsor: at block 34312425 (2026-12-10T10:51:13.343Z), before the first run, from [`initial.json`](evidence/challenge/initial.json); at block 34315703 (2026-12-10T11:51:10.459Z), after packs 02 to 07, from [`final.json`](evidence/challenge/final.json); and at block 34333687 (2026-12-10T16:23:19.992Z), after pack 08, from [`after-08.json`](evidence/challenge/after-08.json).
 
-| Account | Address | Quota at the start | Quota at the end | Change | Balance at the start | Balance at the end | Change |
-|---|---|---|---|---|---|---|---|
-| A | `0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37` | 0.02 PROS | 0.01689569 PROS | -0.00310431 PROS | 0.019979 PROS | 0.019801065 PROS | -0.000177935 PROS |
-| B | `0xB04977D980649AF3Ee1C53171980Bbfa281b3900` | 0.01 PROS | 0.00946523 PROS | -0.00053477 PROS | 0.019979 PROS | 0.019979 PROS | unchanged |
-| C | `0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a` | 0 PROS | 0 PROS | unchanged | 0.019979 PROS | 0.01981637 PROS | -0.00016263 PROS |
+| Account | Address | Quota at the start | After packs 02 to 07 | After pack 08 | Change in all |
+|---|---|---|---|---|---|
+| A | `0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37` | 0.02 PROS | 0.01689569 PROS | 0.016684896 PROS | -0.003315104 PROS |
+| B | `0xB04977D980649AF3Ee1C53171980Bbfa281b3900` | 0.01 PROS | 0.00946523 PROS | 0.00946523 PROS | -0.00053477 PROS |
+| C | `0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a` | 0 PROS | 0 PROS | 0 PROS | unchanged |
 
-The sponsor's vault held 409.997842133 PROS at the start and 409.997533838 PROS at the end: it fell by 0.000308295 PROS, of which 0.000137031 PROS is the fees of the sponsor-paid transactions above. The vault is shared with everyone who uses the sponsor, so the rest is most likely other users (our reading), and the fall attributes nothing by itself.
+| Account | Balance at the start | After packs 02 to 07 | After pack 08 | Change in all |
+|---|---|---|---|---|
+| A | 0.019979 PROS | 0.019801065 PROS | 0.019678049 PROS | -0.000300951 PROS |
+| B | 0.019979 PROS | 0.019979 PROS | 0.019979 PROS | unchanged |
+| C | 0.019979 PROS | 0.01981637 PROS | 0.01981637 PROS | -0.00016263 PROS |
 
-**Total paid by the senders: 0.000340565 PROS.** A paid 0.000177935 PROS in 6 steps (the refusals and the direct call), B paid nothing (it sent no commitment), and C paid 0.00016263 PROS: 6 commitments and 1 refused step. These are summed from the receipts and equal the balance differences of the two snapshots, to the wei. The quota used by sponsored transactions was 0.00310431 PROS of A's and 0.00053477 PROS of B's; quota is not money the senders held.
+The sponsor's vault held 409.997842133 PROS at the start, 409.997533838 PROS after packs 02 to 07 and 409.997225544 PROS after pack 08. It fell by 0.000308295 PROS in the first interval, of which 0.000137031 PROS is the fees of the sponsor-paid transactions above, and by 0.000308294 PROS in the second, of which 0.000102797 PROS is the fees of the three sponsor-paid transactions of pack 08. The vault is shared with everyone who uses the sponsor, so the rest is most likely other users (our reading), and a fall attributes nothing by itself.
+
+**Total paid by the senders: 0.000463581 PROS.** In packs 02 to 07, A paid 0.000177935 PROS in 6 steps (the refusals and the direct call), B paid nothing (it sent no commitment), and C paid 0.00016263 PROS: 6 commitments and 1 refused step. In pack 08, A paid 0.000123016 PROS: 4 commitments (A sent them, not C) and the refused step 08d.1; B and C paid nothing. These are summed from the receipts and equal the balance differences of the snapshots, to the wei. B sent one transaction in all, its control, and no commitment. The quota used by sponsored transactions was 0.00310431 PROS of A's and 0.00053477 PROS of B's in packs 02 to 07, and 0.000210794 PROS of A's in pack 08 (the three sponsored rows' reservations); quota is not money the senders held.
 
 ## The fee decision
 
-Every sponsored request is signed with an explicit max fee per gas of 10 gwei, the kit's figure, and a tip of 0; the scenario files write it out, so the node's gas price when sending cannot change it. The gas limits are the kit's: 53,477 for `run(1)` (the node's estimate 44,564 times 1.2, rounded up) and 150,000 for the reverting `run(0)`. The kit's fee rule (the larger of 1 gwei and the node's gas price, which was 10 gwei) is from its source, read and not run, and not in the packs. The one exception is the bid of [pack 07](#pack-07-step-1) at 21 gwei, meant to be refused.
+Every sponsored request is signed with an explicit max fee per gas of 10 gwei, the kit's figure, and a tip of 0; the scenario files write it out, so the node's gas price when sending cannot change it. The gas limits are the kit's: 53,477 for `run(1)` (the node's estimate 44,564 times 1.2, rounded up) and 150,000 for the reverting `run(0)`. The kit's fee rule (the larger of 1 gwei and the node's gas price, which was 10 gwei) is from its source, read and not run, and not in the packs. The one exception among packs 02 to 07 is the bid of [pack 07](#pack-07-step-1) at 21 gwei, meant to be refused. The four sizing packs of pack 08 are the other exception, on purpose: their limits are what `wontpay size` advised and its boundaries (36,866, 34,266, 34,265 and 33,956 gas), and their max fee is 2 gwei, the rule `size` applies (twice the base fee, in whole gwei), with a tip of 0.
 
 ## Reproduce without a key
 
@@ -264,12 +361,16 @@ node dist/cli/main.js verify evidence/challenge/04-isolation
 node dist/cli/main.js verify evidence/challenge/05-gas
 node dist/cli/main.js verify evidence/challenge/06-accounting
 node dist/cli/main.js verify evidence/challenge/07-free-rejection
+node dist/cli/main.js verify evidence/challenge/08a-sizing-advice
+node dist/cli/main.js verify evidence/challenge/08b-sizing-boundary
+node dist/cli/main.js verify evidence/challenge/08c-sizing-out-of-gas
+node dist/cli/main.js verify evidence/challenge/08d-sizing-refused
 node dist/cli/main.js check scenarios/challenge-sponsor.yaml
 node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 npm run reproduce
 ```
 
-`npm run reproduce` does all of this for every pack and bundled file in one run; `npm run reproduce -- --quick` runs the rehearsal packs, the demos, and packs 02 and 05.
+`npm run reproduce` does all of this for every pack and bundled file in one run, and asks the node for the boundaries of [`scenarios/challenge-sponsor-size.yaml`](scenarios/challenge-sponsor-size.yaml) again, failing with the block and the numbers if the chain has moved; `npm run reproduce -- --quick` runs the rehearsal packs, the demos, and packs 02 and 05.
 
 ## What is and is not in this repository
 

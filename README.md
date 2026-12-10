@@ -68,8 +68,11 @@ demos, checks the bundled scenarios and the contract checks, and ends with one t
 and what each item shows. The exit code is non-zero if anything did not hold. One row reads
 `PASS (fails as designed)`: a deliberately flawed policy has to fail there.
 
-A full run takes about 12 minutes and 1,200 requests, with two announced pauses of about 2 minutes
-each for the public endpoint's limit. For the rehearsal packs, packs 02 and 05 of the
+A full run takes about 16 minutes and 1,500 requests (we measured 1,475 requests in 968 s), with
+three announced pauses of about 2 minutes each for the public endpoint's limit. It also asks the node
+for the boundaries of [`scenarios/challenge-sponsor-size.yaml`](scenarios/challenge-sponsor-size.yaml)
+again, and fails with the block and the numbers if the chain has moved from the ones pack 08 was made
+from. For the rehearsal packs, packs 02 and 05 of the
 [challenge evidence](evidence/challenge/) and the demos only, about 3 minutes and 400 requests
 (we measured 409 requests in 162 s), without a pause:
 
@@ -123,6 +126,9 @@ its transactions were sent.
 | At 30,000 gas the sponsor's own preview says `Approved`, the node says `willPay` runs out of gas, and the chain refuses and charges the sender; the same call at 53,477 gas is sponsored | [pack 05](evidence/challenge/05-gas/attribution.md), and [the case in detail](SUBMISSION_PROOF.md#the-30000-gas-case) |
 | An app revert is paid by the sponsor and still uses the quota; a direct `willPay` call costs the caller gas and uses the quota | [pack 06](evidence/challenge/06-accounting/attribution.md) |
 | A request above the sponsor's maximum gas price is turned away by the node (error 165) and costs nobody anything | [pack 07](evidence/challenge/07-free-rejection/attribution.md) |
+| The same call at the gas limit and max fee `wontpay size` advises (36,866 gas, 2 gwei) is sponsored like the kit's size (53,477 gas, 10 gwei) and reserves 7.25 times less quota (0.000073732 against 0.00053477 PROS) | [pack 08a](evidence/challenge/08a-sizing-advice/attribution.md), [SUBMISSION_PROOF.md](SUBMISSION_PROOF.md#sizing-the-reservation) |
+| At the lowest limit at which the node says the call succeeds (34,266 gas) it does succeed; one gas below (34,265) `willPay` approves, the call runs out of gas, the transaction is included with status 0, the sponsor pays and the quota is used (`call-out-of-gas`) | [08b](evidence/challenge/08b-sizing-boundary/attribution.md), [08c](evidence/challenge/08c-sizing-out-of-gas/attribution.md) |
+| Below where `willPay` approves (33,956 gas) the request is refused, the sender pays and the quota is unchanged | [08d](evidence/challenge/08d-sizing-refused/attribution.md) |
 | Our reference policy deploys and is configured, and its funds can be locked and withdrawn | transactions listed in [overlay-validation](evidence/overlay-validation/README.md#the-funds-path-on-the-deployment) |
 
 The rehearsal runs used a public sponsor and our own test accounts: [evidence/rehearsal](evidence/rehearsal/).

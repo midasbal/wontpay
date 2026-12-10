@@ -9,7 +9,7 @@
  * One process, so one request window covers everything and a passed endpoint test is not repeated.
  * Run it from the repository folder.
  */
-import { mkdirSync, readdirSync, rmdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -72,15 +72,111 @@ const IN_DEMOS = new Set(['scenarios/field-order/mutant.yaml', 'scenarios/identi
  * 115 more. Each other challenge pack costs 50 to 90, so any one of them would push it over.
  */
 const NOT_IN_QUICK = new Set(
-  ['03-identity', '04-isolation', '06-accounting', '07-free-rejection'].map(
-    (name) => `evidence/challenge/${name}`,
-  ),
+  [
+    '03-identity',
+    '04-isolation',
+    '06-accounting',
+    '07-free-rejection',
+    '08a-sizing-advice',
+    '08b-sizing-boundary',
+    '08c-sizing-out-of-gas',
+    '08d-sizing-refused',
+  ].map((name) => `evidence/challenge/${name}`),
 );
 /**
  * The files the challenge packs were run from. Each ran once and its pack is the evidence: a check
  * now would test today's chain, not that run, and `challenge-sponsor.yaml` and `challenge-sponsor-gas.yaml` already do that.
  */
 const RUN_ONCE = 'scenarios/challenge/';
+
+/** The sizing of run(1) that pack 08 was made from, saved before anything was sent. */
+export const SIZING_EVIDENCE = 'evidence/challenge/size-before-08.json';
+export const SIZING_SCENARIO = 'scenarios/challenge-sponsor-size.yaml';
+
+export interface Sizing {
+  lowestApproved: string;
+  lowestSuccess: string;
+  advice: string;
+}
+
+interface SizeDocument {
+  report: {
+    status: string;
+    block: { number: string };
+    boundary: { lowestApproved: string | null; lowestSuccess: string | null };
+    advice: { gasLimit: number | string } | null;
+  };
+}
+
+/** What the saved size report said, to be reproduced. */
+export function savedSizing(file = SIZING_EVIDENCE): Sizing {
+  const { report } = JSON.parse(readFileSync(file, 'utf8')) as {
+    report: {
+      boundary: { lowestApproved: string; lowestSuccess: string };
+      advice: { gasLimit: number | string };
+    };
+  };
+  return {
+    lowestApproved: `${report.boundary.lowestApproved}`,
+    lowestSuccess: `${report.boundary.lowestSuccess}`,
+    advice: `${report.advice.gasLimit}`,
+  };
+}
+
+/** Null when the node's answer is the saved one; otherwise what it says now, with the block. */
+export function compareSizing(document: SizeDocument, expected: Sizing): string | null {
+  const { report } = document;
+  const now = {
+    lowestApproved: `${report.boundary.lowestApproved}`,
+    lowestSuccess: `${report.boundary.lowestSuccess}`,
+    advice: report.advice === null ? 'none' : `${report.advice.gasLimit}`,
+  };
+  const names: [keyof Sizing, string][] = [
+    ['lowestApproved', 'willPay approves from'],
+    ['lowestSuccess', 'the call succeeds from'],
+    ['advice', 'the advice'],
+  ];
+  const moved = names.filter(([key]) => now[key] !== expected[key]);
+  if (moved.length === 0 && report.status === 'sized') return null;
+  const said = (key: keyof Sizing) => `${now[key]} (saved ${expected[key]})`;
+  return `The chain has moved or the answer changed: at block ${report.block.number}, status ${report.status}: ${names.map(([key, text]) => `${text} ${said(key)}`).join('; ')}. The sizing packs were made from ${SIZING_EVIDENCE}.`;
+}
+
+/** The live size of the bundled scenario: it must give the boundaries pack 08 was made from. */
+/** `at` pins the question (a test replaying a recording); a live run asks at the head. */
+export function sizeItem(
+  context: Context,
+  expected: () => Sizing = savedSizing,
+  at?: string,
+): Item {
+  return {
+    item: `size ${SIZING_SCENARIO}`,
+    shows: 'the boundaries pack 08 was sized from are still what the node answers',
+    want: 0,
+    run: async (out) => {
+      let text = '';
+      const code = await context.cli(
+        ['size', SIZING_SCENARIO, '--json', ...(at ? ['--block', at] : [])],
+        (t) => {
+          text += t;
+        },
+      );
+      if (code !== 0) {
+        out(text);
+        return code;
+      }
+      const document = JSON.parse(text) as SizeDocument;
+      const wrong = compareSizing(document, expected());
+      const { boundary, advice, block } = document.report;
+      out(
+        `block ${block.number}: willPay approves from ${boundary.lowestApproved}, the call succeeds from ${boundary.lowestSuccess}, advice ${advice?.gasLimit ?? 'none'}\n`,
+      );
+      if (wrong === null) return 0;
+      out(`${wrong}\n`);
+      return 1;
+    },
+  };
+}
 
 const SHOWS: Record<string, string> = {
   'evidence/challenge/02-control-b':
@@ -94,6 +190,14 @@ const SHOWS: Record<string, string> = {
     "our run: an app revert and a direct willPay call use A's quota; who paid each",
   'evidence/challenge/07-free-rejection':
     'our run: a 21 gwei bid is turned away by the node and costs nobody anything',
+  'evidence/challenge/08a-sizing-advice':
+    'our run: the gas limit and max fee wontpay size advises are sponsored, 7.25 times less quota than the kit size',
+  'evidence/challenge/08b-sizing-boundary':
+    'our run: the lowest limit at which the node says the call succeeds does succeed',
+  'evidence/challenge/08c-sizing-out-of-gas':
+    'our run: one gas below it the call runs out of gas, the sponsor pays and the quota is used',
+  'evidence/challenge/08d-sizing-refused':
+    'our run: below where willPay approves the request is refused and the sender pays',
   'evidence/rehearsal/faucet-sponsor': 'our run: approval, paid refusals, no account',
   'evidence/rehearsal/faucet-quota-order': 'our run: the second equal request is refused',
   'evidence/rehearsal/faucet-direct-calls': 'our run: calling willPay spends your quota',
@@ -181,7 +285,9 @@ function items(context: Context, quick: boolean): Item[] {
       run: (out) => cli(['check', file], out),
     }));
   const contracts = demo(CHECKS, 'caller, owner only, rule removal, ERC-165', contractChecks);
-  return quick ? [...packs, ...demos] : [...packs, ...demos, ...checks, contracts];
+  return quick
+    ? [...packs, ...demos]
+    : [...packs, ...demos, ...checks, sizeItem(context), contracts];
 }
 
 const NOT_AS_CLAIMED: Record<number, string> = {
@@ -291,7 +397,7 @@ const HELP = `Reproduce what this repository claims. Run it from the repository 
   npm run reproduce:send [-- options]   your own testnet account sends the bundled proofs
 
   --quick                 evidence packs and demos only, and of the challenge packs only the
-                          control and the gas pack
+                          control and the gas pack (not the four sizing packs, nor the live size)
   --rpc <url>             endpoint; or set WONTPAY_RPC_URL, which keeps a URL holding an API key
                           out of your shell history. Default: the public Pharos Atlantic RPC
   --help

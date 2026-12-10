@@ -1,0 +1,69 @@
+{
+  "index": 1,
+  "txHash": "0x0ee46b6fd7f3316c5bcc6124797bff8adf559a60d9c8a2d62aff17bbdc1a9e8a",
+  "raw": "0x53f8a3830a82310f8084773594008285d9948c8bd92385a2945b1c9dc3e6e33b4b24e09c098380a4a444f5e90000000000000000000000000000000000000000000000000000000000000001c094fa219f1493d5ee63cebc266327e40f0a299d431b8001a0527cac52372f753dbe8f332f8762faa0ca6d15c8739f88dc9e021879046ffe30a07650fa8e2dfb662e51f78b559fab659a9afd0b28287097e4ef9154bbacaa4944",
+  "beforeSigning": {
+    "block": "34332881",
+    "outcome": "call-out-of-gas",
+    "method": "direct-will-pay",
+    "detail": "willPay approves, and the node answers that the call runs out of gas at this limit: the transaction would be included with status 0, the sponsor charged and the quota used (predicted from the node's answer)"
+  },
+  "send": {
+    "accepted": true,
+    "error": null
+  },
+  "observed": {
+    "included": true,
+    "outcome": "call-out-of-gas",
+    "paidBy": "sponsor",
+    "decidedBy": "receipt",
+    "blocks": {
+      "before": "34332889",
+      "after": "34332890"
+    },
+    "receipt": {
+      "blockNumber": "34332890",
+      "blockHash": "0x2646a0341409e6e3a00595b3560898049cc8338b8c109efa57bd2cc6fbb44622",
+      "transactionIndex": 0,
+      "status": 0,
+      "gasUsed": "34265",
+      "effectiveGasPrice": "1000000000",
+      "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+      "logs": 1
+    },
+    "senderBalance": {
+      "before": "19734255000000000",
+      "after": "19734255000000000"
+    },
+    "vault": {
+      "before": "409997259809000000000",
+      "after": "409997225544000000000",
+      "reconciliation": "matches"
+    },
+    "quota": {
+      "before": "16753426000000000",
+      "after": "16684896000000000"
+    },
+    "watched": [
+      {
+        "name": "a",
+        "account": "0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37",
+        "mustHold": false,
+        "quota": {
+          "before": "16753426000000000",
+          "after": "16684896000000000"
+        }
+      },
+      {
+        "name": "b",
+        "account": "0xB04977D980649AF3Ee1C53171980Bbfa281b3900",
+        "mustHold": true,
+        "quota": {
+          "before": "9465230000000000",
+          "after": "9465230000000000"
+        }
+      }
+    ]
+  },
+  "differences": []
+}

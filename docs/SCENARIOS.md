@@ -74,6 +74,11 @@ steps:                         # in the order you would send them
   state, like separate tests. `prove` does not accept such a file as a whole; `prove --step <n>`
   (repeatable) sends chosen steps of any file, in the file's order, each predicted after the one
   before it.
+- **Steps whose limits sit within about a hundred gas of a boundary cannot be judged in one
+  `sequential` file.** The order is simulated inside one call, where what an earlier step touched is
+  already warm for the next (inferred, not isolated), so such a step can read differently after the
+  others than on its own. Put each in a file of its own, as pack 08 does
+  ([why](ARCHITECTURE.md#what-the-ordered-simulation-cannot-judge)).
 - [`probe`](PROBE.md) writes such a file from one approved request.
 
 ### A quota nobody declared, and the sponsor's own preview

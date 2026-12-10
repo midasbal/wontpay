@@ -29,8 +29,9 @@ export interface Judgement {
 /**
  * The node answers "out of gas" for a request whose willPay it let through, where a willPay that
  * fails comes back as a revert (observed on ChallengeSponsor and FaucetSponsor, 2026-12-10). By the
- * specification the transaction is then included with status 0 and the sponsor is charged. That part
- * was not seen on chain when this was written: it is the prediction pack 08 row 3 tests.
+ * specification the transaction is then included with status 0 and the sponsor is charged. That
+ * part was seen on chain once, on the ChallengeSponsor: evidence pack 08c (34,265 gas, status 0, the
+ * sponsor paid, the quota used). For another sponsor it stays the node's reading.
  */
 const CALL_OUT_OF_GAS =
   "willPay approves, and the node answers that the call runs out of gas at this limit: the transaction would be included with status 0, the sponsor charged and the quota used (predicted from the node's answer)";

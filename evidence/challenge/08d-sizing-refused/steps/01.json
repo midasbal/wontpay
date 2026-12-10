@@ -1,0 +1,69 @@
+{
+  "index": 1,
+  "txHash": "0x4729761c30193b80c30d20891d739fa78bf557e592e003e329d6feb65baab384",
+  "raw": "0x53f8a3830a8231118084773594008284a4948c8bd92385a2945b1c9dc3e6e33b4b24e09c098380a4a444f5e90000000000000000000000000000000000000000000000000000000000000001c094fa219f1493d5ee63cebc266327e40f0a299d431b8001a0e85dce5ce358b2cbbf7b037d0934abb3461ac3c93cf682203eeaf218c5d5a4a4a050244095db1420b913abc39b841de77eeb92334b3a4b9d7e4f26a0c7474ba428",
+  "beforeSigning": {
+    "block": "34333230",
+    "outcome": "refused",
+    "method": "gas-finding",
+    "detail": "willPay runs out of gas at 33,956 gas: the sponsor's check fails, so the request is refused, the sender pays, and willPay's writes are rolled back (no quota changes)"
+  },
+  "send": {
+    "accepted": true,
+    "error": null
+  },
+  "observed": {
+    "included": true,
+    "outcome": "refused",
+    "paidBy": "sender",
+    "decidedBy": "balances",
+    "blocks": {
+      "before": "34333238",
+      "after": "34333239"
+    },
+    "receipt": {
+      "blockNumber": "34333239",
+      "blockHash": "0x6bc9578db9dd256b69e337559309bd92cdf88dedb1afe29e135ab45d1322a9dc",
+      "transactionIndex": 0,
+      "status": 0,
+      "gasUsed": "33956",
+      "effectiveGasPrice": "1000000000",
+      "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+      "logs": 0
+    },
+    "senderBalance": {
+      "before": "19712005000000000",
+      "after": "19678049000000000"
+    },
+    "vault": {
+      "before": "409997225544000000000",
+      "after": "409997225544000000000",
+      "reconciliation": "matches"
+    },
+    "quota": {
+      "before": "16684896000000000",
+      "after": "16684896000000000"
+    },
+    "watched": [
+      {
+        "name": "a",
+        "account": "0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37",
+        "mustHold": false,
+        "quota": {
+          "before": "16684896000000000",
+          "after": "16684896000000000"
+        }
+      },
+      {
+        "name": "b",
+        "account": "0xB04977D980649AF3Ee1C53171980Bbfa281b3900",
+        "mustHold": true,
+        "quota": {
+          "before": "9465230000000000",
+          "after": "9465230000000000"
+        }
+      }
+    ]
+  },
+  "differences": []
+}

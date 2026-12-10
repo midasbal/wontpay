@@ -281,4 +281,4 @@ The runs in `test/unit/monitor.test.ts` are replayed from recordings made on the
 holds); cases a live sponsor cannot be in (164, 166, a pending withdrawal, a changed owner, a wrong
 chain) are constructed and marked so in the test. The window result for our packs,
 `evidence/challenge/monitor-window.json`, is generated from the recording and the packs' receipts by
-`scripts/monitor-window.ts`, which checks that the fall equals our fees plus the rest, to the wei.
+`scripts/monitor-window.ts`, which checks that the fall equals our fees plus the rest, to the wei. The full `npm run reproduce` asks the node for the same 69 reads again and fails, naming the first window that differs, if the file is not what the chain says.

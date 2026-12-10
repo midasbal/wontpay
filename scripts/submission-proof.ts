@@ -774,7 +774,7 @@ node dist/cli/main.js verify ${FOLDER}/05-gas
 - A request naming another account in \`payerData\` is refused and the named account's quota does not move: [03.1](#${anchor(identity.name, 1)}).
 - A request above the vault's maximum gas price is turned away by the node and costs nobody anything: [${seven}.1](#${anchor(rejection.name, 1)}).
 
-**Not as expected, or not as one would expect.** None of these is a protocol or security issue, and none is claimed as one:
+**Discrepancies and surprises.** None of these is a protocol or security issue, and none is claimed as one:
 
 1. **The preview disagrees with the node at ${count(lowPlan.gas)} gas.** The sponsor's read-only \`checkPayment\` says Approved where \`willPay\` runs out of gas. This is a limitation of the preview, explained from the sponsor's source in [the 30,000-gas case](#the-30000-gas-case); the protocol itself behaved consistently, and the chain sided with the node.
 2. **At pack ${seven}, the node answered the send with error 165 while the transaction was reported pending.** The pack records the error and that the transaction was never included; the report that the node still listed it as pending was seen in the terminal and is not recorded in the pack (see [pack ${seven}](#pack-${seven}-notes)).
@@ -875,7 +875,7 @@ What this does not show: the boundary was measured for this one call on this spo
 
 \`explain --why\` ([\`docs/EXPLAIN.md\`](docs/EXPLAIN.md)) is given only a transaction hash. It rebuilds the request from the mined transaction, reads the state at the block before it, and asks what the sponsor would have said: willPay asked directly, the node's sponsored simulation with the transaction's own fee fields, the sponsor's own preview where it has one (ChallengeSponsor's \`checkPayment\` names the decision), the gas diagnosis, the sender's quota, and the app's revert reason. It then compares that with the receipt and with who paid by the balances, and names one cause, or says undetermined with what disagreed. Run on the ${whyFile.entries.length} transactions of this run, it named each cause below, and the cause the scenario was written to provoke is the one it named. The table is [\`why.json\`](${FOLDER}/why.json), written by \`scripts/why.ts\` from recorded node answers (\`test/fixtures/why-*.json\`); this file's generator stops if any row disagrees. Every row was replayed at the block before the transaction's, and no other transaction shared a block with these except one ordinary transfer by another account before 04.2, which touches none of our accounts.
 
-| Step | Transaction | What the scenario provokes | \`explain --why\` named | Declared | Agree |
+| Step | Transaction | What the scenario provokes | \`explain --why\` named | Expected (written before the run) | Agree |
 |---|---|---|---|---|---|
 ${whyRows}
 

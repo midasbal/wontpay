@@ -96,3 +96,8 @@ eleven transactions of our run, from the hash alone, next to the cause each scen
 written to provoke. They agree on all eleven. The file is written by `scripts/why.ts` from recorded
 node answers (`test/fixtures/why-*.json`), and the table is repeated in
 [SUBMISSION_PROOF.md](../SUBMISSION_PROOF.md#why-each-refusal-happened-from-the-hash-alone).
+The full `npm run reproduce` asks the node again for five of the eleven (one of each kind of cause: the
+sponsor's own refusal, a `willPay` that runs out of gas while the preview says Approved, an app revert, a
+call that runs out of gas, and a block that holds another transaction first) and fails if the cause named,
+its certainty, the block replayed at or the receipt differs from the file. The other six are replayed
+from the recordings in the tests; all eleven would have taken the full run past 2,000 requests.

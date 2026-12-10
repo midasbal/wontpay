@@ -13,7 +13,7 @@
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { monitorWindow, type PackStep, type Plan } from '../src/core/index.ts';
+import { monitorWindow, type PackStep, type Plan, type Rpc } from '../src/core/index.ts';
 import { readPack } from '../src/node/index.ts';
 import { loadFixture, replayRpc } from '../test/helpers/fixtures.ts';
 
@@ -65,18 +65,26 @@ export function packTransactions(): Ours[] {
   return found;
 }
 
-export async function build() {
-  const fixture = loadFixture(FIXTURE);
+/** The sponsor, the span and the packs' own transactions: what any run of the window needs. */
+export function packsSpan() {
   const [from, to] = [
     BigInt(snapshot('initial.json').block.number),
     BigInt(snapshot('after-08.json').block.number),
   ];
   const sponsor = (
     JSON.parse(readFileSync(join(root, FOLDER, '02-control-b', 'plan.json'), 'utf8')) as Plan
-  ).sponsor;
-  const ours = packTransactions();
-  const report = await monitorWindow(replayRpc(fixture), {
-    sponsor: sponsor as `0x${string}`,
+  ).sponsor as `0x${string}`;
+  return { from, to, sponsor, ours: packTransactions() };
+}
+
+/**
+ * The window over our packs from any node: the recording (to write the file) or the live one (to
+ * reproduce it). What it returns is everything the file says that the chain says.
+ */
+export async function measure(rpc: Rpc) {
+  const { from, to, sponsor, ours } = packsSpan();
+  const report = await monitorWindow(rpc, {
+    sponsor,
     from,
     to,
     separate: ours.map((o) => o.hash),
@@ -128,11 +136,6 @@ export async function build() {
     otherSenders: report.otherSenders,
   };
   return {
-    schemaVersion: 1,
-    generatedBy: `scripts/monitor-window.ts, from the recording test/fixtures/${FIXTURE}.json and the receipts of the packs`,
-    chainId: String(fixture.chainId),
-    endpointHost: fixture.endpointHost,
-    retrievedAt: fixture.retrievedAt,
     sponsor,
     from: from.toString(),
     to: to.toString(),
@@ -149,6 +152,52 @@ export async function build() {
     windows,
     totals,
   };
+}
+
+export async function build() {
+  const fixture = loadFixture(FIXTURE);
+  const measured = await measure(replayRpc(fixture));
+  return {
+    schemaVersion: 1,
+    generatedBy: `scripts/monitor-window.ts, from the recording test/fixtures/${FIXTURE}.json and the receipts of the packs`,
+    chainId: String(fixture.chainId),
+    endpointHost: fixture.endpointHost,
+    retrievedAt: fixture.retrievedAt,
+    ...measured,
+  };
+}
+
+/**
+ * Null when the chain says what the saved file says; otherwise the first difference. The saved
+ * file's own `requests`, host and date are about the recording and are not compared.
+ */
+export function compareWindow(
+  live: Awaited<ReturnType<typeof measure>>,
+  saved: object,
+): string | null {
+  const file = saved as Partial<Awaited<ReturnType<typeof measure>>>;
+  for (const key of [
+    'sponsor',
+    'from',
+    'to',
+    'windowBlocks',
+    'times',
+    'ourTransactions',
+  ] as const) {
+    if (JSON.stringify(live[key]) !== JSON.stringify(file[key]))
+      return `${key}: the chain gives ${JSON.stringify(live[key])}, the file has ${JSON.stringify(file[key])}`;
+  }
+  const savedWindows = file.windows ?? [];
+  for (const [i, w] of live.windows.entries()) {
+    if (JSON.stringify(w) !== JSON.stringify(savedWindows[i])) {
+      return `blocks ${w.start} to ${w.end}: the chain gives ${JSON.stringify(w)}, the file has ${JSON.stringify(savedWindows[i])}`;
+    }
+  }
+  if (live.windows.length !== savedWindows.length)
+    return `${live.windows.length} windows, the file has ${savedWindows.length}`;
+  if (JSON.stringify(live.totals) !== JSON.stringify(file.totals))
+    return `totals: the chain gives ${JSON.stringify(live.totals)}, the file has ${JSON.stringify(file.totals)}`;
+  return null;
 }
 
 export type WindowFile = Awaited<ReturnType<typeof build>>;

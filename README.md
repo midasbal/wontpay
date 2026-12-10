@@ -56,29 +56,38 @@ server we reviewed on did not have (`node -v` then says so). On Ubuntu or Debian
 
 ## Reproduce our claims
 
-In a clone of this repository:
+In a clone of this repository. **Start with the quick run**, which a reviewer can do in one sitting:
 
 ```
 npm ci
+npm run reproduce -- --quick
+```
+
+It checks the rehearsal packs, packs 02 and 05 of the [challenge evidence](evidence/challenge/) and
+the demos against the chain: 407 requests in 331 s, about 5 and a half minutes, without a pause (our
+measurement, 2026-12-10).
+
+Then, as the complete check:
+
+```
 npm run reproduce
 ```
 
-**No key, no funds, nothing is sent.** It verifies every evidence pack against the chain, runs both
-demos, checks the bundled scenarios and the contract checks, and ends with one table of what passed
-and what each item shows. The exit code is non-zero if anything did not hold. One row reads
-`PASS (fails as designed)`: a deliberately flawed policy has to fail there.
+It verifies every evidence pack, runs both demos, checks the bundled scenarios and the contract
+checks, and asks the node again for three things we saved: the boundaries of
+[`scenarios/challenge-sponsor-size.yaml`](scenarios/challenge-sponsor-size.yaml), the vault's fall over
+the span of our packs ([`monitor-window.json`](evidence/challenge/monitor-window.json)) and the cause
+`explain --why` names for five of our eleven transactions (one of each kind). A moved number fails
+with the block and what the node says now. It ends with one table of what passed and what each item
+shows. The exit code is non-zero if anything did not hold. One row reads `PASS (fails as designed)`: a
+deliberately flawed policy has to fail there.
 
-A full run takes about 16 minutes and 1,500 requests (we measured 1,475 requests in 968 s), with
-three announced pauses of about 2 minutes each for the public endpoint's limit. It also asks the node
-for the boundaries of [`scenarios/challenge-sponsor-size.yaml`](scenarios/challenge-sponsor-size.yaml)
-again, and fails with the block and the numbers if the chain has moved from the ones pack 08 was made
-from. For the rehearsal packs, packs 02 and 05 of the
-[challenge evidence](evidence/challenge/) and the demos only, about 3 minutes and 400 requests
-(we measured 409 requests in 162 s), without a pause:
+The full run is 41 items, 1,741 requests in 1,405 s, about 23 and a half minutes (our measurement,
+2026-12-10; no pause was needed). Both times were measured through a request logger of ours that waits
+0.8 s between requests; we did not time a run without it. The public endpoint allows 500 requests per
+5 minutes, and if a run reaches that it says so, waits a couple of minutes and goes on.
 
-```
-npm run reproduce -- --quick
-```
+**No key, no funds, nothing is sent**, in either run.
 
 ### Send the proofs yourself
 
@@ -129,6 +138,7 @@ its transactions were sent.
 | The same call at the gas limit and max fee `wontpay size` advises (36,866 gas, 2 gwei) is sponsored like the kit's size (53,477 gas, 10 gwei) and reserves 7.25 times less quota (0.000073732 against 0.00053477 PROS) | [pack 08a](evidence/challenge/08a-sizing-advice/attribution.md), [SUBMISSION_PROOF.md](SUBMISSION_PROOF.md#sizing-the-reservation) |
 | At the lowest limit at which the node says the call succeeds (34,266 gas) it does succeed; one gas below (34,265) `willPay` approves, the call runs out of gas, the transaction is included with status 0, the sponsor pays and the quota is used (`call-out-of-gas`) | [08b](evidence/challenge/08b-sizing-boundary/attribution.md), [08c](evidence/challenge/08c-sizing-out-of-gas/attribution.md) |
 | Below where `willPay` approves (33,956 gas) the request is refused, the sender pays and the quota is unchanged | [08d](evidence/challenge/08d-sizing-refused/attribution.md) |
+| Over the span of our packs ChallengeSponsor's vault fell 0.000616589 PROS: our seven sponsor-paid fees are 0.000239828 PROS of it, the rest fell in 4 of 22 windows of 1,000 blocks, where the sponsor's own events show 11 reservations by 10 other senders; the registry logged no event for the sponsor | [monitor-window.json](evidence/challenge/monitor-window.json), and [Watching the pool](SUBMISSION_PROOF.md#watching-the-pool); reproduced by the full run |
 | Our reference policy deploys and is configured, and its funds can be locked and withdrawn | transactions listed in [overlay-validation](evidence/overlay-validation/README.md#the-funds-path-on-the-deployment) |
 
 The rehearsal runs used a public sponsor and our own test accounts: [evidence/rehearsal](evidence/rehearsal/).
@@ -349,6 +359,21 @@ come. One `check` or `verify` of a bundled file takes some tens. `npm run reprod
 inside one window. **Separate commands each pace only themselves**, so many run back to back can pass
 the limit together. wontpay then shows what the endpoint said, waits, and gives up after about six
 minutes. A send is never repeated.
+
+**One battery on each endpoint.** Seven read-only commands, run with the endpoint in `WONTPAY_RPC_URL`
+(exit code and time; "not run" means nobody has run it there yet):
+
+| Command | `atlantic.dplabs-internal.com` (public, 2026-12-10) | Alchemy | ZAN |
+|---|---|---|---|
+| the endpoint self-test (run by every command below, here on its own) | exit 0, 6 s | not run | not run |
+| `node dist/cli/main.js verify evidence/challenge/02-control-b` | exit 0, 41 s | not run | not run |
+| `node dist/cli/main.js verify evidence/challenge/05-gas` | exit 0, 53 s | not run | not run |
+| `node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml` | exit 0, 52 s | not run | not run |
+| `node dist/cli/main.js explain 0x8717bcd2dca63ac15398170d3090883af2971146aa8a2780917f5f69aa20ce82 --why` (pack 05, step 1: the cause saved in `evidence/challenge/why.json`) | exit 0, 33 s | not run | not run |
+| `node dist/cli/main.js size scenarios/challenge-sponsor-size.yaml` (the boundaries pack 08 was made from) | exit 0, 47 s | not run | not run |
+| `node dist/cli/main.js monitor 0xfa219F1493D5ee63cEbC266327E40F0A299D431B --floor "400 PROS"` | exit 0, 6 s | not run | not run |
+
+Times include the endpoint's own pacing and are one run each, so they compare endpoints only roughly.
 
 To use another endpoint, set `WONTPAY_RPC_URL`. Prefer that to `--rpc` for a URL with an API key in
 it, which would end up in your shell history. Reports and evidence packs record the host only. Other

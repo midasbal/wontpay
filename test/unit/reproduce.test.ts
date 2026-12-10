@@ -12,8 +12,14 @@ import {
   reproduce,
   savedSizing,
   sizeItem,
+  WHY_FILE,
+  WHY_IN_FULL,
+  WINDOW_FILE,
+  whyItems,
+  windowItem,
 } from '../../scripts/reproduce.ts';
 import { FAUCETS, PROOFS, sentBy } from '../../scripts/reproduce-send.ts';
+import { DECLARED } from '../../scripts/why.ts';
 import { run } from '../../src/cli/run.ts';
 import type { Rpc, Transport } from '../../src/core/index.ts';
 import { constructedChain, SPONSOR } from '../helpers/chain.ts';
@@ -328,4 +334,84 @@ test('the full run asks for the live size, and the quick run does not', async (t
   ]) {
     assert.doesNotMatch(out, new RegExp(`verify evidence/challenge/${pack}`));
   }
+});
+
+// ---- the two items of the full run that ask the node again: the monitor window and explain --why
+
+const contextOn = (fixture: string) => {
+  const rpc = replayRpc(loadFixture(fixture));
+  return { io: { out: () => {}, env: {} }, rpc, cli: async () => 0 } as unknown as Context;
+};
+
+async function runItem(item: { run: (out: (text: string) => void) => Promise<number> }) {
+  let out = '';
+  const code = await item.run((text) => {
+    out += text;
+  });
+  return { code, out };
+}
+
+test('the full run asks the node for the monitor window again and compares it with the saved file', async () => {
+  // monitor-window-challenge is recorded chain data: the same 69 reads.
+  const item = windowItem(contextOn('monitor-window-challenge'));
+  assert.equal(item.item, `monitor window ${WINDOW_FILE}`);
+  const got = await runItem(item);
+  assert.equal(got.code, 0, got.out);
+  assert.match(
+    got.out,
+    /22 windows, the vault fell 616589000000000 wei \(ours 239828000000000, the rest 376761000000000\)/,
+  );
+
+  // Constructed: the saved file says one window fell by one wei more than the chain gives.
+  const saved = JSON.parse(readFileSync(WINDOW_FILE, 'utf8'));
+  saved.windows[0].fall = (BigInt(saved.windows[0].fall) + 1n).toString();
+  const moved = await runItem(windowItem(contextOn('monitor-window-challenge'), () => saved));
+  assert.equal(moved.code, 1);
+  assert.match(
+    moved.out,
+    /The chain does not give what evidence\/challenge\/monitor-window\.json says: blocks 34312425 to 34313425/,
+  );
+});
+
+test('the full run asks explain --why again for five of the eleven transactions, one per kind of answer', async () => {
+  assert.equal(WHY_IN_FULL.length, 5);
+  const saved = JSON.parse(readFileSync(WHY_FILE, 'utf8'));
+  const kinds = new Set(
+    WHY_IN_FULL.map(
+      ([pack, step]) =>
+        saved.entries.find(
+          (e: { pack: string; step: number }) => e.pack === pack && e.step === step,
+        ).named,
+    ),
+  );
+  assert.deepEqual([...kinds].sort(), [
+    'app-revert:ZeroInput',
+    'call-out-of-gas',
+    'sponsor-refused:InsufficientBudget',
+    'sponsor-refused:WrongSelector',
+    'will-pay-out-of-gas',
+  ]);
+  const fixtures = new Map(DECLARED.map((d) => [`${d.pack}:${d.step}`, d.fixture]));
+  for (const [i, [pack, step]] of WHY_IN_FULL.entries()) {
+    const fixture = fixtures.get(`${pack}:${step}`) as string;
+    const [item] = whyItems(contextOn(fixture)).slice(i, i + 1);
+    assert.equal(item?.item, `explain --why ${pack} step ${step}`);
+    const got = await runItem(item as never);
+    assert.equal(got.code, 0, got.out);
+  }
+  // Constructed: the saved entry names another cause than the node gives.
+  const wrong = structuredClone(saved);
+  wrong.entries.find((e: { pack: string }) => e.pack === '05-gas').named = 'call-out-of-gas';
+  const [, , gas] = whyItems(contextOn('why-challenge-gas-refused'), () => wrong);
+  const bad = await runItem(gas as never);
+  assert.equal(bad.code, 1);
+  assert.match(
+    bad.out,
+    /Saved .*"named":"call-out-of-gas"[\s\S]*Now .*"named":"will-pay-out-of-gas"/,
+  );
+});
+
+test('the quick run leaves the monitor window and explain --why out', async (t) => {
+  const { out } = await ran(['--quick'], { dir: temp(t), ...recordings() });
+  assert.doesNotMatch(out, /monitor window|explain --why/);
 });

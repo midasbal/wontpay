@@ -15,11 +15,19 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { type Io, run } from '../src/cli/run.ts';
-import { ATLANTIC, createRpc, httpTransport, type Rpc, WontpayError } from '../src/core/index.ts';
+import {
+  ATLANTIC,
+  createRpc,
+  httpTransport,
+  type Rpc,
+  WontpayError,
+  why,
+} from '../src/core/index.ts';
 import { keepSelfTests } from '../src/core/rpc/self-test.ts';
 import { CHECKS, contractChecks } from './contract-check.ts';
 import { demonstrate as fieldOrder } from './field-order.ts';
 import { demonstrate as identity } from './identity.ts';
+import { compareWindow, measure } from './monitor-window.ts';
 import { COMMAND, send } from './reproduce-send.ts';
 
 export interface ReproduceIo {
@@ -178,6 +186,117 @@ export function sizeItem(
   };
 }
 
+/**
+ * The vault's fall over the span of our packs, window by window, asked of the node again: it must
+ * be the file `evidence/challenge/monitor-window.json`. Pinned reads only, so it gives the same
+ * answer on any day; 69 requests. Full run only.
+ */
+export const WINDOW_FILE = 'evidence/challenge/monitor-window.json';
+export function windowItem(
+  context: Context,
+  saved: () => object = () => JSON.parse(readFileSync(WINDOW_FILE, 'utf8')),
+): Item {
+  return {
+    item: `monitor window ${WINDOW_FILE}`,
+    shows: "the vault's fall over our packs, and the events in it, are what the chain says",
+    want: 0,
+    run: async (out) => {
+      try {
+        const live = await measure(context.rpc);
+        const wrong = compareWindow(live, saved());
+        const t = live.totals;
+        out(
+          `blocks ${live.from} to ${live.to}: ${t.windows} windows, the vault fell ${t.fall} wei (ours ${t.ourFees}, the rest ${t.rest}), ${t.reservations} reservations, ${t.registryEvents} registry events\n`,
+        );
+        if (wrong === null) return 0;
+        out(`The chain does not give what ${WINDOW_FILE} says: ${wrong}\n`);
+        return 1;
+      } catch (error) {
+        if (!(error instanceof WontpayError)) throw error;
+        out(`${error.message}\n`);
+        return error.kind === 'rpc' ? 4 : 3;
+      }
+    },
+  };
+}
+
+/**
+ * `explain --why` on five of the eleven transactions of `evidence/challenge/why.json`, asked of the
+ * node again. One per kind of answer: the sponsor's own refusal, a willPay that runs out of gas
+ * (the preview says Approved), an app revert, a call that runs out of gas, and a block that holds
+ * another transaction first. About 35 requests each; the other six are replayed from recordings in
+ * the tests and would take the full run past 2,000 requests. Full run only.
+ */
+export const WHY_FILE = 'evidence/challenge/why.json';
+export const WHY_IN_FULL: [pack: string, step: number][] = [
+  ['03-identity', 1],
+  ['04-isolation', 2],
+  ['05-gas', 1],
+  ['06-accounting', 1],
+  ['08c-sizing-out-of-gas', 1],
+];
+
+interface WhySaved {
+  entries: {
+    pack: string;
+    step: number;
+    hash: string;
+    named: string;
+    certainty: string;
+    replayedAt: string;
+    receipt: { status: number; gasUsed: string; gasLimit: string; paidBy: string };
+    earlierInBlock: number;
+  }[];
+}
+
+export function whyItems(
+  context: Context,
+  saved: () => WhySaved = () => JSON.parse(readFileSync(WHY_FILE, 'utf8')),
+): Item[] {
+  return WHY_IN_FULL.map(([pack, step]) => ({
+    item: `explain --why ${pack} step ${step}`,
+    shows: 'the cause named from the hash alone is the one saved in evidence/challenge/why.json',
+    want: 0,
+    run: async (out) => {
+      const entry = saved().entries.find((e) => e.pack === pack && e.step === step);
+      if (!entry) {
+        out(`${WHY_FILE} has no entry for ${pack} step ${step}\n`);
+        return 1;
+      }
+      try {
+        const got = await why(context.rpc, entry.hash as `0x${string}`);
+        const now = {
+          named: got.code,
+          certainty: got.certainty,
+          replayedAt: got.replayedAt.toString(),
+          receipt: {
+            status: got.receipt.status,
+            gasUsed: got.receipt.gasUsed.toString(),
+            gasLimit: got.receipt.gasLimit.toString(),
+            paidBy: got.receipt.paidBy,
+          },
+          earlierInBlock: got.earlier.before,
+        };
+        out(`${entry.hash}: ${got.code} (${got.certainty}, replayed at block ${now.replayedAt})\n`);
+        const was = {
+          named: entry.named,
+          certainty: entry.certainty,
+          replayedAt: entry.replayedAt,
+          receipt: entry.receipt,
+          earlierInBlock: entry.earlierInBlock,
+        };
+        if (JSON.stringify(now) === JSON.stringify(was)) return 0;
+        out(`Saved ${JSON.stringify(was)}\nNow   ${JSON.stringify(now)}\n`);
+        return 1;
+      } catch (error) {
+        if (!(error instanceof WontpayError)) throw error;
+        out(`${error.message}\n`);
+        return error.kind === 'rpc' ? 4 : 3;
+      }
+    },
+  }));
+}
+
 const SHOWS: Record<string, string> = {
   'evidence/challenge/02-control-b':
     "our run on the organizers' sponsor: B, the control, is served",
@@ -287,7 +406,15 @@ function items(context: Context, quick: boolean): Item[] {
   const contracts = demo(CHECKS, 'caller, owner only, rule removal, ERC-165', contractChecks);
   return quick
     ? [...packs, ...demos]
-    : [...packs, ...demos, ...checks, sizeItem(context), contracts];
+    : [
+        ...packs,
+        ...demos,
+        ...checks,
+        sizeItem(context),
+        windowItem(context),
+        ...whyItems(context),
+        contracts,
+      ];
 }
 
 const NOT_AS_CLAIMED: Record<number, string> = {

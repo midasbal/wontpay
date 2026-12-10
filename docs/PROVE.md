@@ -100,7 +100,14 @@ chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
 ## Keys
 
 - `--key <account>=<VARIABLE>` says which variable holds the key of a scenario account. Scenario
-  files never name keys. The account's address becomes the key's address, whatever the file says.
+  files never name keys. The account's address becomes the key's address, whatever the file says:
+  the bundled files hold a placeholder for exactly that.
+- `--pin` turns that off, for a file whose addresses are the accounts you mean. Every address the
+  file writes is kept, `--account` and `WONTPAY_ACCOUNT_<NAME>` are refused, a key for an account
+  with no address in the file is refused, and `prove` stops before it asks the chain anything if
+  any key does not belong to its account. The message names the two public addresses, never a key.
+  Without `--pin` the same refusal applies to a key whose address was supplied by `--account` or the
+  environment and differs. Use it when one swapped variable would spend another account's quota.
 - `--key-file <path>` says where those variables are; repeat it for several files; default `.env`.
 - On Linux and macOS, `key new` writes the file with mode 600, and a file readable by group or
   others is refused.

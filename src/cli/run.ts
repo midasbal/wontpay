@@ -103,6 +103,9 @@ prove
   --max-spend <amount>    stop if what was paid plus the next estimate would pass this, such
                           as "0.001 PROS" (PHRS, the former name, is accepted); a guard, not a guarantee
   --committer <name>      account that sends the commitment; default: the first able sender
+  --pin                   every account with a key must have its address written in the file, and
+                          --account / WONTPAY_ACCOUNT_<NAME> are refused: a swapped key cannot
+                          take another account's place
   --pack <dir>            where to put the evidence pack; default inside the run folder
   --yes                   do not ask before sending
   --resume <runDir>       continue a stored run; never signs a step twice
@@ -166,6 +169,7 @@ function parse(argv: string[]) {
         step: { type: 'string', multiple: true },
         'max-spend': { type: 'string' },
         committer: { type: 'string' },
+        pin: { type: 'boolean' },
         pack: { type: 'string' },
         yes: { type: 'boolean' },
         resume: { type: 'string' },
@@ -201,6 +205,7 @@ const FLAGS_FOR = {
     'step',
     'max-spend',
     'committer',
+    'pin',
     'pack',
     'yes',
     'resume',
@@ -239,6 +244,8 @@ function loadSuites(
   signers: Record<string, Signer> = {},
   /** Names a command takes itself, whether or not a file declares them. */
   taken: readonly string[] = [],
+  /** `prove --pin`: the file's own addresses are the only ones, and each key must match one. */
+  pin = false,
 ): Suite[] {
   if (files.length === 0) throw new InputError('Name at least one scenario file.');
   const flags = pairs(values.account, '--account must look like name=0x...');
@@ -253,12 +260,38 @@ function loadSuites(
   const declared = new Set<string>();
   const accounts = (name: string) => {
     declared.add(name);
-    // An account with a key is that key's address, whatever the file suggests.
+    if (pin) {
+      const supplied = [
+        flags.has(name) ? `--account ${name}=` : null,
+        io.env[`WONTPAY_ACCOUNT_${name.toUpperCase()}`] === undefined
+          ? null
+          : `WONTPAY_ACCOUNT_${name.toUpperCase()}`,
+      ].filter((text) => text !== null);
+      if (supplied.length > 0) {
+        throw new InputError(
+          `--pin: the file fixes the address of ${name}, so ${supplied.join(' and ')} must not be given.`,
+        );
+      }
+      return undefined;
+    }
+    // An account with a key is that key's address, whatever the file suggests: the bundled files
+    // carry a placeholder. `prove --pin` turns this off, and then the file's address is the pin.
     return (
       flags.get(name) ?? io.env[`WONTPAY_ACCOUNT_${name.toUpperCase()}`] ?? signers[name]?.address
     );
   };
   const suites = files.map((file) => parseSuite(readText(file), { source: file, accounts }));
+  if (pin) {
+    for (const suite of suites) {
+      for (const name of Object.keys(signers)) {
+        if (suite.accounts[name] === undefined) {
+          throw new InputError(
+            `--pin: ${name} has a key, but the file does not write an address for it.`,
+          );
+        }
+      }
+    }
+  }
   const unused = [...flags.keys(), ...Object.keys(signers)].filter(
     (name) => !declared.has(name) && !taken.includes(name),
   );
@@ -567,7 +600,9 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
       throw new InputError('--step takes one scenario file.');
     }
     const signers = signersFrom(values, io);
-    const suites = loadSuites(files, values, io, signers).map((s) => chosenSteps(s, values.step));
+    const suites = loadSuites(files, values, io, signers, [], values.pin === true).map((s) =>
+      chosenSteps(s, values.step),
+    );
     const rpc = endpoint(values, io);
     for (const suite of suites) {
       const addresses = new Set<string>(Object.values(suite.accounts));

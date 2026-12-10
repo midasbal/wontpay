@@ -65,14 +65,20 @@ function requireAtlantic(chainId: bigint): void {
 /** Everything that stops a run before any request is made or after the check. */
 function requireSigners(suite: Suite, options: ProveOptions): void {
   for (const step of suite.steps) {
-    const signer = options.signers[step.from];
-    if (!signer) {
+    if (!options.signers[step.from]) {
       throw new RefusedError(
         `Step "${step.name}" is sent by ${step.from}, which has no key. Map one with --key ${step.from}=<VARIABLE>.`,
       );
     }
-    if (signer.address !== suite.accounts[step.from]) {
-      throw new InputError(`The key for ${step.from} does not belong to its address.`);
+  }
+  // Every key that was given, also one that sends nothing here (the committer, say): a key under the
+  // wrong name would otherwise sign for another account. Addresses are public; no key is shown.
+  for (const [name, signer] of Object.entries(options.signers)) {
+    const address = suite.accounts[name];
+    if (address !== undefined && signer.address !== address) {
+      throw new InputError(
+        `The key for ${name} belongs to ${signer.address}, but ${name} is ${address} in the file. Nothing was signed or sent.`,
+      );
     }
   }
 }

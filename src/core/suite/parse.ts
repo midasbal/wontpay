@@ -645,7 +645,7 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
   const { accounts, declared } = readAccounts(
     reader,
     need('accounts'),
-    typeof given === 'function' ? given : (name) => given[name],
+    typeof given === 'function' ? given : (name: string) => given[name],
   );
   reader.accounts = accounts;
   reader.declared = declared;

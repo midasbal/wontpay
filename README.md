@@ -232,7 +232,9 @@ node dist/cli/main.js prove scenarios/faucet-direct-calls.yaml --key user=WONTPA
 
 It shows the plan and the cost and asks for `yes`. If you have already run `reproduce:send` and have
 no `.env`, skip `key new`: `prove` reads `.env.reproduce` and says so. Interrupted runs are resumed,
-never signed twice. See [docs/PROVE.md](docs/PROVE.md).
+never signed twice. With several accounts of your own, `--pin` makes the addresses written in the file the
+only ones, so a swapped key is refused before anything is signed ([docs/PROVE.md](docs/PROVE.md#keys)). See
+[docs/PROVE.md](docs/PROVE.md).
 
 `node dist/cli/main.js --help` lists every option. Exit codes: 0 all as expected, 1 an expectation or
 verification failed, 2 usage or input, 3 cannot judge, 4 the endpoint failed, 5 refused to send.

@@ -229,8 +229,18 @@ steps:
 - Without these keys nothing changes: the plan, the pack and every committed pack are byte for byte
   what they were, and a test regenerates each of them.
 
-A guarded pack adds `guard.json` (the decisions with the inputs they were made from) and its
-`pack.json` says `held` for the step. `verify` reads the decision again: the allowance at the
+A guarded run is **one burst**. `prove` reads the head once, before the first send, and the guard
+judges every step at that block, with the steps already sent held in its ledger as in flight there,
+however soon the chain includes them (blocks are about 0.9 s apart, and a judgement takes tens of
+seconds: [timing](GUARD.md#timing-the-window-is-about-one-block)). A step is held for one of two
+reasons, and the pack says which: **the ledger** (the allowance read at the block covers the request
+alone, and what is in flight leaves too little), or **the allowance** (the allowance read at the block
+was already below what the request needs, so a preflight alone would refuse it; the step is still
+not sent). In the second case the output, `verify` and `attribution.md` say: "the hold came from the
+allowance read; the ledger's in-flight subtraction was not what decided it".
+
+A guarded pack adds `guard.json` (the decisions with the inputs they were made from, the block of the burst, the cause of each hold, and whether each earlier step was in flight at that block) and its
+`pack.json` says `held` for the step. `verify` reads the decision again, from the chain: that the block precedes the block that holds the request the guard sent, whether each earlier step was in flight or included at it, the allowance at the
 recorded block, that each request in flight is a step of the pack with no receipt by then and a nonce
 still unused, the bound, and then the decision itself, which must come out the same. For a held step
 it also checks that the sender's nonce did not move, that the allowance at the end of the run was

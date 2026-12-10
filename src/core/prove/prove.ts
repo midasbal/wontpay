@@ -13,6 +13,7 @@ import { commitmentHash, toPlain } from '../evidence/plain.ts';
 import type { PackStep, PlainSnapshot, Plan } from '../evidence/types.ts';
 import { formatAmount } from '../explain.ts';
 import { GUARD_DEFAULTS } from '../guard/guard.ts';
+import { isHeld } from '../guard/record.ts';
 import { attempt } from '../outcome/attribute.ts';
 import { memoRpc } from '../rpc/memo.ts';
 import { quantity } from '../rpc/parse.ts';
@@ -435,7 +436,7 @@ function guardContent(state: LedgerState): Pick<PackContent, 'held' | 'guard'> {
       (s) =>
         s.held &&
         !state.steps[s.index - 1] &&
-        decisions?.some((d) => d.step === s.index && d.action === 'hold'),
+        decisions?.some((d) => d.step === s.index && isHeld(d)),
     )
     .map((s) => s.index);
   return {

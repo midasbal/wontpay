@@ -8,12 +8,31 @@ import type { Decided, DecideInputs } from './types.ts';
 
 type Dec = string;
 
+/**
+ * What decided a request that was not sent. `ledger`: the allowance covered it alone and what is in
+ * flight did not leave enough (the guard's own subtraction). `allowance`: the allowance read at the
+ * block was already below what the request reserves, which any preflight says without a ledger.
+ * `node`: the node's answer alone refused it, for a reason other than the allowance.
+ */
+export type Cause = 'ledger' | 'allowance' | 'node';
+
+/** The sentence a pack and its write-up use when the allowance, not the ledger, decided. */
+export const ALLOWANCE_HOLD =
+  "the hold came from the allowance read; the ledger's in-flight subtraction was not what decided it";
+
 export interface GuardRecord {
   /** The pack step this decision was about; set by `prove`. */
   step?: number;
   block: Dec;
   action: 'send' | 'hold' | 'refuse';
   reason: string | null;
+  /** Why it was not sent; null for a send. */
+  cause?: Cause | null;
+  /**
+   * Set by `prove` for a request judged in a burst: the block read once before the group's first
+   * send, and for each earlier request of the group whether it was still in flight at that block.
+   */
+  burst?: { block: Dec; earlier: { step: number; hash: Hex; inFlight: boolean }[] };
   assumed: 'worst-order';
   inFlight: number;
   waitingFor: Hex[];
@@ -51,6 +70,28 @@ export interface GuardFile {
 
 const dec = (value: bigint | null): Dec | null => (value === null ? null : `${value}`);
 
+/** What decided a request that was not sent, from the numbers of its decision. */
+export function causeOf(
+  action: GuardRecord['action'],
+  quota: bigint | null,
+  thisReservation: bigint | null,
+  gasBound: bigint,
+): Cause | null {
+  if (action === 'send') return null;
+  if (action === 'hold') return 'ledger';
+  // A request the node refused alone has no simulated reservation: what it asks for is its limit.
+  const needs = thisReservation ?? gasBound;
+  return quota !== null && quota < needs ? 'allowance' : 'node';
+}
+
+export const causeOfRecord = (record: GuardRecord): Cause | null =>
+  causeOf(
+    record.action,
+    big(record.inputs.quota),
+    big(record.inputs.thisReservation),
+    BigInt(record.inputs.gasBound),
+  );
+
 export function recordOf(
   decided: Decided,
   inputs: DecideInputs,
@@ -62,6 +103,7 @@ export function recordOf(
     block: `${decided.block}`,
     action: decided.action,
     reason: decided.action === 'send' ? null : decided.reason,
+    cause: causeOf(decided.action, inputs.quota, inputs.thisReservation, inputs.gasBound),
     assumed: 'worst-order',
     inFlight: decided.inFlight,
     waitingFor: decided.action === 'hold' ? decided.waitingFor : [],
@@ -122,16 +164,23 @@ export function decidedFields(record: GuardRecord): unknown {
   return {
     action: record.action,
     reason: record.reason,
+    cause: causeOfRecord(record),
     inFlight: record.inFlight,
     numbers: record.numbers,
   };
 }
 
-export function decidedFieldsOf(decided: Decided): unknown {
+export function decidedFieldsOf(decided: Decided, gasBound: bigint): unknown {
   const { numbers } = decided;
   return {
     action: decided.action,
     reason: decided.action === 'send' ? null : decided.reason,
+    cause: causeOf(
+      decided.action,
+      decided.numbers.quota,
+      decided.numbers.thisReservation,
+      gasBound,
+    ),
     inFlight: decided.inFlight,
     numbers: {
       quota: dec(numbers.quota),
@@ -141,4 +190,30 @@ export function decidedFieldsOf(decided: Decided): unknown {
       after: dec(numbers.after),
     },
   };
+}
+
+/** A decision that leaves a request unsent as the plan's `held` step expects: a hold, or a refusal by the allowance alone. */
+export const isHeld = (record: GuardRecord): boolean =>
+  record.action === 'hold' || (record.action === 'refuse' && causeOfRecord(record) === 'allowance');
+
+const first = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+/**
+ * What decided a request the guard did not send, in a sentence, from its record. For a hold that
+ * the allowance decided alone it says so plainly: `ALLOWANCE_HOLD`.
+ */
+export function holdSentence(record: GuardRecord, amount: (wei: bigint) => string): string {
+  const { numbers } = record;
+  const read = (value: Dec | null) => (value === null ? null : amount(BigInt(value)));
+  const quota = read(numbers.quota);
+  const needs = read(numbers.thisReservation) ?? read(record.inputs.gasBound);
+  const earlier = record.burst?.earlier ?? [];
+  const flying = earlier.filter((e) => e.inFlight).map((e) => e.step);
+  const landed = earlier.filter((e) => !e.inFlight).map((e) => e.step);
+  const steps = (list: number[]) => `step${list.length === 1 ? '' : 's'} ${list.join(', ')}`;
+  if (causeOfRecord(record) === 'allowance') {
+    return `${first(ALLOWANCE_HOLD)}. At block ${record.block} the allowance read was ${quota}, below the ${needs} this request needs on its own, so a preflight says refused without any ledger.${landed.length > 0 ? ` ${first(steps(landed))} had already been included at or before that block.` : ''}`;
+  }
+  const inFlight = flying.length > 0 ? steps(flying) : `${record.inFlight} request(s) in flight`;
+  return `The hold came from the ledger: at block ${record.block} the allowance read was ${quota}, which covers this request alone (it needs ${needs}), but ${inFlight}, not yet included at that block, may reserve up to ${read(numbers.reservedInFlight)}, which leaves ${read(numbers.available)}.`;
 }

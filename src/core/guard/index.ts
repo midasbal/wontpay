@@ -20,11 +20,17 @@ export {
   nextNonce,
 } from './ledger.ts';
 export {
+  ALLOWANCE_HOLD,
+  type Cause,
+  causeOf,
+  causeOfRecord,
   decidedFields,
   decidedFieldsOf,
   type GuardFile,
   type GuardRecord,
+  holdSentence,
   inputsOf,
+  isHeld,
   recordOf,
 } from './record.ts';
 export { type ChainView, type Settled, type SettleParams, settleEntry } from './settle.ts';

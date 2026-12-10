@@ -1,6 +1,7 @@
 /** The attribution write-up, generated from the pack's data and nothing else. */
 import { formatUnits } from 'viem';
 import { ATLANTIC } from '../chain.ts';
+import { causeOfRecord, type GuardFile, holdSentence, isHeld } from '../guard/record.ts';
 import { type BlockGroup, blockGroups, groupSentences, indicesOf, stepsText } from './together.ts';
 import type { CommitmentRecord, PackStep, Plan, PlanStep } from './types.ts';
 
@@ -83,10 +84,11 @@ export function writeup(
   commitment: CommitmentRecord,
   steps: PackStep[],
   symbol: string = ATLANTIC.symbol,
+  guard: GuardFile | null = null,
 ): string {
   unit = symbol;
   try {
-    return compose(plan, commitment, steps);
+    return compose(plan, commitment, steps, guard);
   } finally {
     unit = ATLANTIC.symbol;
   }
@@ -116,7 +118,37 @@ function together(group: BlockGroup): string[] {
   return lines;
 }
 
-function compose(plan: Plan, commitment: CommitmentRecord, steps: PackStep[]): string {
+/** A step the guard held: what it judged, what decided it, and that nothing was signed. */
+function held(planned: PlanStep, guard: GuardFile | null): string[] {
+  const record = guard?.decisions.find((d) => d.step === planned.index && isHeld(d));
+  if (!planned.held || !record) return [];
+  const byAllowance = causeOfRecord(record) === 'allowance';
+  const earlier = record.burst?.earlier ?? [];
+  return [
+    '',
+    `## ${planned.index}. ${planned.name} (held by the guard)`,
+    '',
+    '- Nothing was signed or sent: no transaction exists for this step.',
+    `- Judged at block ${record.block}${record.burst ? ', read once before the first send of the run (a burst)' : ''}; the guard said ${record.action} (${record.reason ?? 'no reason'}), assuming the worst order.`,
+    ...earlier.map(
+      (e) =>
+        `- Step ${e.step} (\`${e.hash}\`) was ${e.inFlight ? 'in flight' : 'already included'} at that block.`,
+    ),
+    `- ${holdSentence(record, amount)}`,
+    ...(byAllowance
+      ? [
+          '- The ledger did not decide this: the allowance alone would have stopped it, so this step does not show the guard preventing a race.',
+        ]
+      : []),
+  ];
+}
+
+function compose(
+  plan: Plan,
+  commitment: CommitmentRecord,
+  steps: PackStep[],
+  guard: GuardFile | null,
+): string {
   const found = new Map(steps.map((step) => [step.index, step]));
   const groups = blockGroups(plan, new Map(steps.map((step) => [step.index, step.observed])));
   const groupOf = (index: number) => groups.find((g) => g.members.some((m) => m.index === index));
@@ -151,6 +183,7 @@ function compose(plan: Plan, commitment: CommitmentRecord, steps: PackStep[]): s
       lines.push(`- Recorded by \`prove\` during the run: ${note}`);
     for (const difference of step.differences) lines.push(`- **Mismatch:** ${difference}`);
   }
+  for (const planned of plan.steps) lines.push(...held(planned, guard));
   for (const group of groups) lines.push(...together(group));
   lines.push(
     '',

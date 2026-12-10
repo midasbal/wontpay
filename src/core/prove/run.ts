@@ -12,6 +12,7 @@ import { missed, observeAbsent, observeDirect, observeIncluded } from '../eviden
 import { blockGroups, groupSentences, sharedSteps } from '../evidence/together.ts';
 import type { Observation, PackStep, PlanStep, Send } from '../evidence/types.ts';
 import { createGuard, type Decision, type Guard } from '../guard/guard.ts';
+import { ALLOWANCE_HOLD, isHeld } from '../guard/record.ts';
 import type { GuardRequest } from '../guard/types.ts';
 import { type Json, object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
@@ -427,9 +428,43 @@ const requestOf = (step: PlanStep): GuardRequest => ({
   maxPriorityFeePerGas: BigInt(step.maxPriorityFeePerGas),
 });
 
-function decided(state: LedgerState, step: PlanStep, decision: Decision, options: RunOptions) {
-  state.decisions = [...(state.decisions ?? []), { ...decision.record, step: step.index }];
+/**
+ * Keeps the decision for the pack. `burst` is the block the whole group was judged at, and, for each
+ * earlier step of the group, whether it was still in flight there: a step sent a moment ago and
+ * included in the next block is.
+ */
+function decided(
+  state: LedgerState,
+  step: PlanStep,
+  decision: Decision,
+  options: RunOptions,
+  block: bigint | undefined,
+) {
+  const earlier = state.steps.flatMap((entry, i) =>
+    block !== undefined && i < step.index - 1 && entry
+      ? [
+          {
+            step: i + 1,
+            hash: entry.txHash,
+            inFlight: decision.record.inputs.inFlight.some(
+              (e) => e.hash?.toLowerCase() === entry.txHash.toLowerCase(),
+            ),
+          },
+        ]
+      : [],
+  );
+  const burst = block === undefined ? {} : { burst: { block: `${block}`, earlier } };
+  state.decisions = [
+    ...(state.decisions ?? []),
+    { ...decision.record, ...burst, step: step.index },
+  ];
   options.ledger.save(state);
+}
+
+/** The head, read once before the first send of a guarded group. */
+async function burstBlock(rpc: Rpc): Promise<bigint> {
+  const header = object(await rpc.result('eth_getBlockByNumber', ['latest', false]), 'block');
+  return quantity(header.number, 'block number');
 }
 
 /**
@@ -442,19 +477,28 @@ async function guardStep(
   step: PlanStep,
   notBefore: bigint,
   options: RunOptions,
+  block: bigint,
 ): Promise<LedgerStep | 'held' | Stop> {
   const guard = guardOf(rpc, state, options);
   const request = requestOf(step);
   if (step.held) {
-    const decision = await guard.judge(request);
-    decided(state, step, decision, options);
-    if (decision.action !== 'hold') {
+    const decision = await guard.judge(request, { block });
+    decided(state, step, decision, options, block);
+    // A request the chain would refuse is not sent either way. Whether the ledger or the allowance
+    // alone decided it is recorded, and the pack and its write-up say which.
+    const cause = decision.record.cause;
+    if (decision.action === 'send' || (decision.action === 'refuse' && cause !== 'allowance')) {
       return {
         kind: 'mismatch',
         reason: `step ${step.index}: the guard says ${decision.action}, not hold as the plan expects. ${decision.text.join(' ')} Nothing was signed.`,
       };
     }
-    options.report?.({ kind: 'held', index: step.index, name: step.name, text: decision.text });
+    options.report?.({
+      kind: 'held',
+      index: step.index,
+      name: step.name,
+      text: cause === 'allowance' ? [...decision.text, `Note: ${ALLOWANCE_HOLD}.`] : decision.text,
+    });
     return 'held';
   }
   const signer = options.signers[step.from];
@@ -463,6 +507,7 @@ async function guardStep(
   let entry: LedgerStep | null = null;
   try {
     const result = await guard.submit(request, {
+      block,
       async sign(transaction) {
         const checked = await checkBeforeSigning(rpc, state, step, notBefore, options, behind);
         if ('reason' in checked) throw new StopSend(checked);
@@ -487,7 +532,7 @@ async function guardStep(
         return { raw: signed.raw };
       },
     });
-    decided(state, step, result.decision, options);
+    decided(state, step, result.decision, options, block);
     if (result.entry === null || entry === null) {
       return refused(
         `step ${step.index}: the guard says ${result.decision.action}. ${result.decision.text.join(' ')} Nothing was signed.`,
@@ -530,16 +575,19 @@ export async function continueRun(
     // What stopped the sending of this group. What was already sent is still looked at below, so that
     // it is in the evidence: a stop here never leaves a signed step unobserved.
     let stopped: Stop | null = null;
+    // A guarded group is judged in a burst: at one block, read before its first send.
+    let burst: bigint | undefined;
     for (const step of group) {
       const entry = state.steps[step.index - 1] ?? null;
       if (entry) continue;
       if (state.plan.guard) {
         const before = state.decisions?.find((d) => d.step === step.index);
-        if (step.held && before?.action === 'hold') {
+        if (step.held && before && isHeld(before)) {
           held.add(step.index);
           continue;
         }
-        const sent = await guardStep(rpc, state, step, notBefore, options);
+        burst ??= await burstBlock(rpc);
+        const sent = await guardStep(rpc, state, step, notBefore, options, burst);
         if (sent === 'held') held.add(step.index);
         else if ('reason' in sent) {
           stopped = sent;

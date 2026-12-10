@@ -51,6 +51,12 @@ export function packFiles(content: PackContent): PackFiles {
     ...(content.guard ? { 'guard.json': toFile(content.guard) } : {}),
     ...Object.fromEntries(content.steps.map((step) => [stepFile(step.index), toFile(step)])),
     'snapshot-after.json': toFile(content.after),
-    'attribution.md': writeup(content.plan, content.commitment, content.steps),
+    'attribution.md': writeup(
+      content.plan,
+      content.commitment,
+      content.steps,
+      undefined,
+      content.guard ?? null,
+    ),
   };
 }

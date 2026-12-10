@@ -36,6 +36,10 @@ export function renderVerify(report: VerifyReport, color: boolean): string {
     lines.push('Steps included in one block');
     lines.push(...report.sameBlock.map((l) => `  - ${l}`), '');
   }
+  if (report.holds && report.holds.length > 0) {
+    lines.push('Held by the guard');
+    lines.push(...report.holds.map((l) => `  - ${l}`), '');
+  }
   if (report.differences.length > 0) {
     lines.push(`Differences (${report.differences.length})`);
     lines.push(...report.differences.map((d) => `  - ${d}`), '');

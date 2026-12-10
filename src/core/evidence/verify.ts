@@ -5,6 +5,7 @@
  */
 import {
   decodeFunctionData,
+  formatUnits,
   type Hex,
   keccak256,
   numberToHex,
@@ -17,11 +18,15 @@ import { sponsorAbi } from '../context/payment-context.ts';
 import { CannotJudgeError, InputError } from '../errors.ts';
 import { decide } from '../guard/decide.ts';
 import {
+  ALLOWANCE_HOLD,
+  causeOfRecord,
   decidedFields,
   decidedFieldsOf,
   type GuardFile,
   type GuardRecord,
+  holdSentence,
   inputsOf,
+  isHeld,
 } from '../guard/record.ts';
 import { suiteOf } from '../prove/plan.ts';
 import { memoRpc } from '../rpc/memo.ts';
@@ -73,6 +78,8 @@ export interface VerifyReport {
   recorded: string[];
   /** Present when steps were included in one block: they were checked together, and this says so. */
   sameBlock?: string[];
+  /** What decided each step the guard held: the ledger, or the allowance alone. */
+  holds?: string[];
 }
 
 function parse<T>(files: PackFiles, path: string): T {
@@ -145,6 +152,7 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
   const derived = new Map<number, Observation>();
   const waiting = new Map<number, { step: PackStep; planned: PlanStep; row: VerifiedStep }>();
   const sentences: string[] = [];
+  const holds: string[] = [];
   for (const planned of plan.steps) {
     const path = stepFile(planned.index);
     const events = planned.willPay?.expectEvents;
@@ -157,13 +165,17 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
     if (files[path] === undefined) {
       const hold = heldDecision(planned, guardFile);
       if (hold) {
+        const byAllowance = causeOfRecord(hold) === 'allowance';
         verified.push({
           ...row,
           predicted: `held by the guard, nothing sent (the chain would say ${planned.prediction.outcome}, ${planned.prediction.payer} pays)`,
           txHash: null,
-          observed: 'held by the guard, nothing sent',
+          observed: `held by the guard, nothing sent${byAllowance ? ` (${ALLOWANCE_HOLD})` : ''}`,
           asPredicted: true,
         });
+        holds.push(
+          `Step ${planned.index}: ${holdSentence(hold, (wei) => `${formatUnits(wei, 18)} ${ATLANTIC.symbol}`)}`,
+        );
         continue;
       }
       verified.push({ ...row, txHash: null, observed: null, asPredicted: null });
@@ -259,7 +271,7 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
   const text = files['attribution.md']?.replaceAll('\r\n', '\n');
   // Packs made while the token was called PHRS hold that name: the same unit, so they still verify.
   const names = [ATLANTIC.symbol, ATLANTIC.formerSymbol];
-  if (!names.some((name) => text === writeup(plan, commitment, steps, name))) {
+  if (!names.some((name) => text === writeup(plan, commitment, steps, name, guardFile))) {
     found.push('attribution.md is not what the data in the pack produces');
   }
   if (steps.some((s) => !s.observed.included)) {
@@ -293,6 +305,7 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
       (s.notes ?? []).map((n) => `Step ${s.index}, ${s.txHash}: ${n}`),
     ),
     ...(sentences.length > 0 ? { sameBlock: sentences } : {}),
+    ...(holds.length > 0 ? { holds } : {}),
   };
 }
 
@@ -620,7 +633,8 @@ async function noteUsedNonces(
 /** The recorded decision to hold this step, if the plan expects a hold and the guard made it. */
 function heldDecision(planned: PlanStep, file: GuardFile | null): GuardRecord | null {
   if (!planned.held || file === null) return null;
-  return file.decisions.find((d) => d.step === planned.index && d.action === 'hold') ?? null;
+  // A refusal by the allowance alone also leaves nothing sent; `verifyGuard` says which it was.
+  return file.decisions.find((d) => d.step === planned.index && isHeld(d)) ?? null;
 }
 
 /**
@@ -759,13 +773,61 @@ async function verifyGuard(
         `${label}: the decision rests on a held send or on transactions the guard did not send, which a chain read cannot show.`,
       );
     }
+    // Decided by the ledger or by the allowance alone: recorded, and derived again from the numbers.
+    const cause = causeOfRecord(record);
+    if (record.cause !== undefined && record.cause !== cause) {
+      found.push(
+        `${label}: the record says the cause was ${record.cause}, the numbers say ${cause}`,
+      );
+    }
+    if (record.burst) {
+      const burst = record.burst;
+      if (burst.block !== record.block) {
+        found.push(
+          `${label}: judged in a burst at block ${burst.block}, but the decision says block ${record.block}`,
+        );
+      }
+      // Every step sent before this one must be in the record, and was in flight or not as the chain says.
+      for (const earlier of sentBefore) {
+        const claimed = burst.earlier.find((e) => e.step === earlier.index);
+        if (!claimed) {
+          found.push(
+            `${label}: step ${earlier.index} was sent before this decision, and the burst record does not have it`,
+          );
+          continue;
+        }
+        if (!same(claimed.hash, earlier.txHash)) {
+          found.push(
+            `${label}: the burst record gives ${claimed.hash} for step ${earlier.index}, the pack has ${earlier.txHash}`,
+          );
+        }
+        const at = earlier.observed.receipt ? BigInt(earlier.observed.receipt.blockNumber) : null;
+        const flying = at === null || at > block;
+        if (claimed.inFlight !== flying) {
+          found.push(
+            `${label}: step ${earlier.index} was ${flying ? 'in flight' : `included (block ${at})`} at block ${block} on chain, and the record says ${claimed.inFlight ? 'in flight' : 'included'}`,
+          );
+        }
+      }
+      // The block was read before the group's first send, so before the block that holds a sent step.
+      const own = steps.find((s) => s.index === record.step);
+      if (own?.observed.receipt && block >= BigInt(own.observed.receipt.blockNumber)) {
+        found.push(
+          `${label}: judged at block ${block}, which is not before block ${own.observed.receipt.blockNumber}, the block that holds the request it sent`,
+        );
+      }
+    }
     const again = decide(inputsOf(record));
     found.push(
-      ...differences(decidedFields(record), decidedFieldsOf(again), `${label}, decided again`),
+      ...differences(
+        decidedFields(record),
+        decidedFieldsOf(again, BigInt(record.inputs.gasBound)),
+        `${label}, decided again`,
+      ),
     );
 
     if (planned.held) {
-      if (record.action !== 'hold')
+      if (!heldDecision(planned, file))
         found.push(`${label}: the plan expects a hold, the guard said ${record.action}`);
       const sender = planned.sender;
       const used = quantity(

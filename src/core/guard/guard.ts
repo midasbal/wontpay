@@ -114,10 +114,11 @@ export interface WaitOptions {
 }
 
 export interface Guard {
-  judge(request: GuardRequest): Promise<Decision>;
+  /** `block`: judge at this block, read earlier by the caller, and not at the head. */
+  judge(request: GuardRequest, at?: { block?: bigint }): Promise<Decision>;
   submit(
     request: GuardRequest,
-    options: { sign: (transaction: SponsoredTx) => Promise<Signed> },
+    options: { sign: (transaction: SponsoredTx) => Promise<Signed>; block?: bigint },
   ): Promise<SubmitResult>;
   settle(): Promise<SettleReport>;
   recover(options?: { rebroadcast?: boolean }): Promise<RecoverReport>;
@@ -167,7 +168,13 @@ export function createGuard(options: GuardOptions): Guard {
     return found;
   }
 
-  async function head(rpc: Rpc): Promise<Reads> {
+  /**
+   * The block every read of one judgement is made at: the head, or `pinned`, a block the caller read
+   * earlier. A caller that sends several requests in a burst reads the head once and judges all of
+   * them at it, so that a request sent a moment ago is still in flight at that block.
+   */
+  async function head(rpc: Rpc, pinned?: bigint): Promise<Reads> {
+    if (pinned !== undefined) return { block: pinned, at: numberToHex(pinned) };
     const header = object(await rpc.result('eth_getBlockByNumber', ['latest', false]), 'block');
     const block = quantity(header.number, 'block number');
     return { block, at: numberToHex(block) };
@@ -279,11 +286,12 @@ export function createGuard(options: GuardOptions): Guard {
   async function judgeNow(
     state: GuardLedgerState,
     request: GuardRequest,
+    pinned?: bigint,
   ): Promise<{ decision: Decision; inputs: DecideInputs }> {
     const meter = metered(options.rpc);
     const rpc = memoRpc(meter.rpc);
     meter.section('head');
-    const reads = await head(rpc);
+    const reads = await head(rpc, pinned);
     const { block, at } = reads;
     meter.section('quota view');
     const quota = await quotaOf(rpc, state, request.from, at);
@@ -522,9 +530,10 @@ export function createGuard(options: GuardOptions): Guard {
   async function submitNow(
     request: GuardRequest,
     sign: (transaction: SponsoredTx) => Promise<Signed>,
+    pinned?: bigint,
   ): Promise<SubmitResult> {
     const state = load();
-    const { decision } = await judgeNow(state, request);
+    const { decision } = await judgeNow(state, request, pinned);
     if (decision.action !== 'send' || decision.transaction === null) {
       return { decision, entry: null, story: null, requests: decision.requests };
     }
@@ -613,12 +622,12 @@ export function createGuard(options: GuardOptions): Guard {
   }
 
   return {
-    judge: (request) =>
+    judge: (request, at) =>
       exclusive(async () => {
         const state = load();
-        return (await judgeNow(state, request)).decision;
+        return (await judgeNow(state, request, at?.block)).decision;
       }),
-    submit: (request, { sign }) => exclusive(() => submitNow(request, sign)),
+    submit: (request, { sign, block }) => exclusive(() => submitNow(request, sign, block)),
     settle: () => exclusive(() => settleNow(null)),
     recover: (recovery) => exclusive(() => settleNow(recovery?.rebroadcast === true)),
     async waitFor(request, wait) {

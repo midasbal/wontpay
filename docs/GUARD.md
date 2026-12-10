@@ -81,6 +81,46 @@ other accounts are not subtracted.
 A hold is a statement about a moment. `waitFor` asks again, and the same request becomes a send when
 the ones in flight are included and the allowance read at the new head says it fits.
 
+## Timing: the window is about one block
+
+Blocks on Pharos come about 0.9 s apart (read from 200 headers on 2026-12-10: 0.81 s). A judgement
+costs 25 to 36 requests, which is tens of seconds at the pace of the public endpoint. So a request
+sent before a judgement starts is, most likely, **already included** by the time the judgement
+reads the head: its reservation is then in the allowance the judgement reads, and the ledger has
+nothing to subtract. The in-flight window on this chain is about one block.
+
+What that means for an application:
+
+- Requests spaced further apart than a block or two do not need the ledger to see each other: a
+  preflight at the head already counts the earlier one. The guard answers `refuse` (`refused-alone`,
+  the allowance read is below what the request reserves) and says so (`cause: allowance`), which any
+  preflight would have said. It adds nothing there beyond what the ledger gives for the nonce, for a
+  crash between signing and sending, for sends that were answered with an error, and for
+  transactions it did not send.
+- The race the guard prevents is **a burst of sends within a block**: an agent or a loop that
+  produces several requests together. Judge a burst at one block, read once before the first send,
+  with the requests already sent in the ledger as in flight:
+
+  ```ts
+  const header = await rpc.result('eth_getBlockByNumber', ['latest', false]);
+  const block = BigInt((header as { number: string }).number);
+  for (const request of burst) {
+    await guard.submit(request, { sign: (tx) => signSponsoredTx(tx, signer), block });
+  }
+  ```
+
+  At that block the first request is not included (it was sent after the read), so it is in flight
+  however fast the chain includes it, and the second is held by the ledger: the allowance read
+  covers it alone, and the first, assumed to reserve its full bound, leaves too little. A decision at
+  `block` is a statement about that block, as every answer says; the longer the burst takes to judge,
+  the older it is.
+- `prove` runs a guarded scenario as such a burst, and records in `guard.json` the block, the
+  decision's cause (`ledger`, or `allowance`) and, for each earlier step, whether it was in flight at
+  that block. `verify` reads these from the chain. A hold that the allowance read decided, because an
+  earlier step was already included at that block, is reported as it is: "the hold came from the
+  allowance read; the ledger's in-flight subtraction was not what decided it". Such a pack shows a
+  request that was not sent, not the ledger preventing a race.
+
 ## The ledger and recovery
 
 `fileGuardLedger` keeps one JSON file per sponsor and chain, in `.wontpay/guard/`, with mode 600, a

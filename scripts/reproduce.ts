@@ -75,6 +75,10 @@ const SHOWS: Record<string, string> = {
   'scenarios/faucet-direct-calls.yaml': 'direct willPay calls on a live sponsor',
   'scenarios/faucet-gas-limits.yaml':
     'a gas limit that is too low is caught, and the limit that works named',
+  'scenarios/challenge-sponsor.yaml':
+    "the organizers' sponsor: B served, C refused, an app revert, tampering refused",
+  'scenarios/challenge-sponsor-gas.yaml':
+    "the sponsor's own preview next to the node, and a limit that is too low caught",
   'scenarios/reference-policy/rules.yaml': 'the reference policy keeps its rules',
   'scenarios/reference-policy/shared-quota.yaml': "one account's use leaves the other's quota",
   'scenarios/reference-policy/direct-calls.yaml': 'what direct calls leave in the policy',
@@ -264,7 +268,7 @@ const HELP = `Reproduce what this repository claims. Run it from the repository 
 With reproduce:send
   --only <name>           faucet-sponsor, faucet-direct-calls or faucet-quota-order; repeatable
   --yes                   do not ask before sending
-  --max-spend <amount>    default "0.001 PHRS"
+  --max-spend <amount>    default "0.001 PROS"
   --key-file <path>       default .env.reproduce
   --key-name <VARIABLE>   default WONTPAY_PRIVATE_KEY
 

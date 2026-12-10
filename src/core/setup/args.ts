@@ -50,7 +50,7 @@ export function encodeArg(
   if (integer) {
     const negative = !integer[1] && value.startsWith('-');
     const size = parseAmount(negative ? value.slice(1) : value);
-    if (size === null) return fail(`${type} must be a number, "<n> gwei" or "<n> PHRS"`);
+    if (size === null) return fail(`${type} must be a number, "<n> gwei" or "<n> PROS"`);
     const number = negative ? -size : size;
     const bits = BigInt(integer[2] || 256);
     const limit = 1n << (integer[1] ? bits : bits - 1n);

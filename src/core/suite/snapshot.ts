@@ -10,7 +10,7 @@ import {
 import { CannotJudgeError, InputError } from '../errors.ts';
 import { hex, object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
-import { readQuota } from './quota.ts';
+import { findQuotaView, readQuota } from './quota.ts';
 import type { Suite } from './types.ts';
 
 export interface Snapshot {
@@ -30,9 +30,10 @@ export interface Snapshot {
 
 export async function snapshot(
   rpc: Rpc,
-  suite: Suite,
-  options: { block?: bigint } = {},
+  given: Suite,
+  options: { block?: bigint; detectQuota?: boolean } = {},
 ): Promise<Snapshot> {
+  let suite = given;
   if (suite.policy) {
     throw new InputError(
       'A snapshot needs a deployed sponsor; this file describes one that is not.',
@@ -60,6 +61,14 @@ export async function snapshot(
     'implementation slot',
   );
   const vault = await readVault(rpc, address, at);
+
+  // `verify` takes a pack's own plan and must read exactly what the pack read, so only the
+  // commands that look at a scenario as written ask the sponsor for a quota getter.
+  const first = Object.values(suite.accounts)[0];
+  if (options.detectQuota === true && !suite.quota && first) {
+    const found = await findQuotaView(rpc, address, first, at);
+    if (found) suite = { ...suite, quota: found };
+  }
 
   const accounts: Snapshot['accounts'] = {};
   for (const [name, account] of Object.entries(suite.accounts)) {

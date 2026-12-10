@@ -14,6 +14,7 @@ import type { SelfTestReport } from './rpc/self-test.ts';
 import type { Authorization } from './simulate/calls.ts';
 import type { GasFinding } from './simulate/gas.ts';
 import { type CheckMethod, type CheckReport, check, type StepReport } from './suite/check.ts';
+import type { SponsorPreview } from './suite/preview.ts';
 import { quotaView } from './suite/quota.ts';
 import type { Suite } from './suite/types.ts';
 import type { SponsoredTx } from './tx/sponsored.ts';
@@ -27,14 +28,20 @@ export interface PreflightRequest {
   data?: Hex;
   value?: bigint;
   payerData?: Hex;
-  /** Default: the base fee of the block judged. */
-  maxFeePerGas?: bigint;
+  /**
+   * Default: the base fee of the block judged. `'gasPrice'`: the node's own eth_gasPrice, which the
+   * organizers' starter kit signs.
+   */
+  maxFeePerGas?: bigint | 'gasPrice';
   /** Default: 0. */
   maxPriorityFeePerGas?: bigint;
 }
 
 export interface PreflightOptions {
-  /** A view of the sender's remaining quota, to see what the request would do to it. */
+  /**
+   * A view of the sender's remaining quota, to see what the request would do to it. Left out, the
+   * sponsor is asked for the getters wontpay knows (see `Preflight.quotaFound`).
+   */
   quota?: { view: string; field?: string; to?: Address };
   /** Set if the policy's `willPay` reads `ctx.nonce`. */
   usesNonce?: boolean;
@@ -44,6 +51,8 @@ export interface PreflightOptions {
   block?: bigint;
   chainId?: bigint;
   selfTestPayer?: Address;
+  /** Set to false to ask the sponsor for no quota getter when `quota` is left out. Default: true. */
+  detectQuota?: boolean;
 }
 
 export interface Preflight {
@@ -76,8 +85,18 @@ export interface Preflight {
   /** The rules that decide inclusion, each passed, failed or unknown. */
   admission: AdmissionCheck[];
   sender: AccountState;
-  /** Present with `options.quota`. */
+  /** Present with `options.quota`, or when the sponsor answered one of the getters wontpay knows. */
   quota: StepReport['quota'];
+  /** True when `quota` was read through a getter found by asking the sponsor, not one given. */
+  quotaFound: boolean;
+  /**
+   * The sponsor's own read-only preview of its decision (ChallengeSponsor's `checkPayment`), with
+   * the reason it names and whether it agrees with the node. It never replaces `outcome`: the
+   * node's answer decides, and a disagreement is in `preview.note`. Null where there is none.
+   */
+  preview: SponsorPreview | null;
+  /** The node's eth_gasPrice, now, when a quota was read or the fee was `'gasPrice'`; else null. */
+  nodeGasPrice: bigint | null;
   caveats: string[];
   selfTest: SelfTestReport;
 }
@@ -138,7 +157,9 @@ function suiteFor(request: PreflightRequest, options: PreflightOptions): Suite {
         maxFeePerGas:
           request.maxFeePerGas === undefined
             ? 'base'
-            : amount(request.maxFeePerGas, 'maxFeePerGas'),
+            : request.maxFeePerGas === 'gasPrice'
+              ? 'gasPrice'
+              : amount(request.maxFeePerGas, 'maxFeePerGas'),
         maxPriorityFeePerGas: amount(request.maxPriorityFeePerGas ?? 0n, 'maxPriorityFeePerGas'),
         willPay: null,
         expect: { outcome: 'success', payer: null, quota: null },
@@ -156,6 +177,7 @@ export async function preflight(
   const report = await check(rpc, suite, {
     ...(options.block === undefined ? {} : { block: options.block }),
     ...(options.selfTestPayer === undefined ? {} : { selfTestPayer: options.selfTestPayer }),
+    ...(options.detectQuota === false ? { detectQuota: false } : {}),
   });
   const judged = report.steps[0] as StepReport;
   const step = suite.steps[0] as Suite['steps'][number];
@@ -189,6 +211,9 @@ export async function preflight(
     admission: judged.admission,
     sender,
     quota: judged.quota,
+    quotaFound: report.quotaFound,
+    preview: judged.preview,
+    nodeGasPrice: report.block.gasPrice,
     caveats: [
       ...report.caveats,
       `The nonce is the sender's at block ${report.block.number}: transactions still pending are not counted.`,

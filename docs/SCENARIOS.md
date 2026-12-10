@@ -21,10 +21,15 @@ sponsor:
   address: 0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356
   usesNonce: false             # optional; true if willPay reads ctx.nonce
 
-quota:                         # optional
+quota:                         # optional, and found when left out: see below
   view: allowanceOf(address) returns (uint256 remaining, uint256 period)
   field: remaining             # optional; default: the first value returned
   # to: <address>              # optional; default: the sponsor
+
+preview:                       # optional: the sponsor's own read-only preview, see below
+  function: checkPayment       # default
+  # to: <address>              # default: the sponsor
+  # decisions: [Approved, Paused, ...]   # names for the numbers it returns; default: the kit's
 
 watch: [stranger]              # optional; accounts whose quota must not move on others' steps
 
@@ -44,7 +49,8 @@ steps:                         # in the order you would send them
     data: 0x                   # optional
     payerData: 0x              # optional
     gas: 100_000
-    maxFeePerGas: base         # optional; default: the base fee of the block checked
+    maxFeePerGas: base         # optional; default: the base fee of the block checked.
+                               # `gasPrice` is the node's eth_gasPrice, what the starter kit signs
     maxPriorityFeePerGas: 0    # optional; default: 0
     expect:
       outcome: success         # success, app-revert, refused, rejected, undetermined
@@ -52,7 +58,8 @@ steps:                         # in the order you would send them
       quota: reserved          # optional: unchanged, reserved, or a change such as -5 gwei
 ```
 
-- Amounts are wei, `<n> gwei` or `<n> PHRS`. `base` is accepted for the two fee fields. `gas`,
+- Amounts are wei, `<n> gwei` or `<n> PROS` (PHRS, the token's former name for the same unit, is
+  accepted too, and wontpay prints PROS). `base` and `gasPrice` are accepted for the two fee fields. `gas`,
   `nonce`, `chainId`, `events` and the water level's two constants are plain whole numbers.
 - `sponsor.address` is an address, or the name of an account, so that it can be supplied at run time.
 - In `data` and `payerData` (also under `willPay`), `{name}` stands for the 20 bytes of that
@@ -69,6 +76,27 @@ steps:                         # in the order you would send them
   before it.
 - [`probe`](PROBE.md) writes such a file from one approved request.
 
+### A quota nobody declared, and the sponsor's own preview
+
+When a file has no `quota` section, `check` asks the sponsor once for `remainingBudgetWei(address)`
+(the starter kit's and the ChallengeSponsor's getter) and, if that does not answer, once for
+`allowanceOf(address)`. If one answers, quotas are read through it and the report says so; if none does,
+nothing is read, as before. A file that declares a view is never asked.
+
+A sponsor shaped like the organizers' ChallengeSponsor also has `checkPayment(...)`, a read-only
+preview that names its reason (`Approved`, `WrongSelector`, `GasLimitTooHigh`, `InsufficientBudget`,
+and so on). `check` reads it with one request per sponsored step and prints its reason under the
+node's verdict. **It never decides anything.** It is the sponsor's claim about what it would do, not
+what the node did, and where they differ the report says so: at 30,000 gas the preview says
+`Approved`, but on the node `willPay` runs out of gas, so the request would be refused and the sender
+pays. A file may declare a preview with `preview:` for a sponsor of another shape. A preview is not
+read for a policy laid over an address or for a direct `willPay` step.
+
+**A request's fee.** A request signed at the node's `eth_gasPrice` reserves more of a quota that
+takes gas x `maxFeePerGas` than one at the base fee: at the kit's size, 0.00053477 PROS at 10 gwei and
+0.000053477 PROS at 1 gwei. When a step's fee is not the node's gas price, the report says what it
+reserves at each, so a figure from the kit can be compared with ours.
+
 ## Watching other accounts
 
 `expect.quota` looks at the account that asks, or is claimed. `watch` looks at everybody else: that
@@ -83,7 +111,7 @@ A step may state that a watched bystander **does** move, and by how much, to rec
 does today:
 
 ```yaml
-    expect: { outcome: success, payer: sponsor, moves: { user: "-0.00015 PHRS" } }
+    expect: { outcome: success, payer: sponsor, moves: { user: "-0.00015 PROS" } }
 ```
 
 Any other change, including none, then fails. `prove` sends such a step only with `--allow-moves`.
@@ -139,7 +167,8 @@ always tell the difference, so a call can spend a quota. A step with `willPay` d
 
 The node always passes its own chain ID, the sender's nonce and exactly one call to `willPay` in a
 sponsored transaction; a direct call can claim anything. `reserved` means the claimed gas times the
-claimed fee.
+claimed fee. A direct call whose context names the caller as the sender and the allowed app as the
+target is approved and reserves the caller's quota in an ordinary transaction.
 
 Bundled examples: [faucet-direct-calls.yaml](../scenarios/faucet-direct-calls.yaml) against a
 deployed sponsor, and [direct-calls.yaml](../scenarios/reference-policy/direct-calls.yaml) against a
@@ -177,11 +206,11 @@ sponsor:
     constructor: [86400, 200_000]
     setup:
       - call: setLimit                      # a function name, or its full signature
-        args: [[user, control], 0.003 PHRS]
+        args: [[user, control], 0.003 PROS]
       - call: setAllowed
         args: [[[app, "getEthBalance(address)"]], true]
     # storage:                              # raw preset, for states only time or past use produce
-    #   - { set: "accounts[user].used", to: 0.0029 PHRS }
+    #   - { set: "accounts[user].used", to: 0.0029 PROS }
     #   - { set: "accounts[user].period", to: now / 86400 }
     # extraSlots: ["0x..."]                 # storage the compiler's layout does not describe
   # borrow: 0x0873...                       # funded sponsor to borrow; default FaucetSponsor
@@ -190,7 +219,7 @@ sponsor:
 - Paths are relative to the scenario file. A source is compiled with solc 0.8.39, optimizer on,
   `cancun`. For other settings pass an artifact with creation bytecode and `storageLayout`: a
   Foundry artifact ([below](#using-a-foundry-artifact)) or a Hardhat build-info file (not tried).
-- Arguments are written plainly: account names, addresses, numbers or `<n> gwei` / `<n> PHRS`,
+- Arguments are written plainly: account names, addresses, numbers or `<n> gwei` / `<n> PROS`,
   lists for arrays and structs. A `bytes4` may be a function signature.
 - A `storage` entry names a variable, a mapping entry or a struct member (or a hex slot with a hex
   value). Values may be `now`, `now / N`, `now / N - K`. Reports call these out as raw writes.
@@ -269,12 +298,15 @@ Exit codes: 0 all as expected, 1 at least one failed, 3 none failed but somethin
 ## Gas limits
 
 A step that is not a clean success is asked again at a limit that should be enough (2 or 3 more
-requests, see [the cost](PREFLIGHT.md#the-gas-limit)). Two bundled files show what comes of it,
-read only and keyless:
+requests, see [the cost](PREFLIGHT.md#the-gas-limit)). When the gas limit is why the sponsor's own
+check fails, the step reads `refused`, the sender pays and the quota does not change, at any fee: an
+out-of-gas inside `willPay` rolls back everything it wrote, so nothing was reserved. Three bundled
+files show what comes of it, read only and keyless:
 
 ```
 node dist/cli/main.js check scenarios/faucet-gas-limits.yaml
 node dist/cli/main.js check scenarios/reference-policy/gas-limits.yaml
+node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 ```
 
 The first runs against the live FaucetSponsor: a limit below the intrinsic cost, one that covers the
@@ -282,7 +314,10 @@ transaction and not `willPay`, one that covers `willPay` and not the call, the s
 gas, a limit far above what the call needs, and one the allowance cannot cover. The second lays the
 reference policy over a funded address: the same `willPay` shortfall, where the setup run approves and
 the copy is checked for gas before it is blamed for missing storage, an approved call that reverts,
-and a limit above the policy's cap. Their expectations are what the node answers, so both pass: the
+and a limit above the policy's cap. The third runs against the organizers' ChallengeSponsor and its
+ReferenceApp: its limits at 21,500, 30,000, 300,000 and 300,001 gas and a fee of 21 gwei, with the
+sponsor's own preview beside each answer; [challenge-sponsor.yaml](../scenarios/challenge-sponsor.yaml)
+adds their public accounts A, B and C. Their expectations are what the node answers, so both pass: the
 point is the line each step gets under its verdict.
 
 ## Order of steps

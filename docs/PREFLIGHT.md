@@ -31,11 +31,11 @@ if (predicted.outcome === 'success' && predicted.payer === 'sponsor') {
 |---|---|
 | `from`, `to`, `payer`, `gas` | required |
 | `data`, `value`, `payerData` | default: empty, 0, empty |
-| `maxFeePerGas` | default: the base fee of the block judged |
+| `maxFeePerGas` | default: the base fee of the block judged. `'gasPrice'` is the node's `eth_gasPrice`, which the starter kit signs (10 gwei when we looked, against a base fee of 1 gwei) |
 | `maxPriorityFeePerGas` | default: 0 |
 
 Options: `quota: { view, field?, to? }` as in a [scenario](SCENARIOS.md), `usesNonce`, `waterLevel`,
-`block`, `chainId`, `selfTestPayer`. Access lists and contract creation are not supported.
+`block`, `chainId`, `selfTestPayer`, and `detectQuota` (default on, see below). Access lists and contract creation are not supported.
 
 ## The answer
 
@@ -53,7 +53,10 @@ Options: `quota: { view, field?, to? }` as in a [scenario](SCENARIOS.md), `usesN
 | `direct` | `willPay` asked directly, when the forms cannot decide; else `null` |
 | `admission` | each inclusion rule: `pass`, `fail` or `unknown`, with a reason |
 | `sender` | whether the account exists, its balance, nonce and code hash |
-| `quota` | with `options.quota`: before, after and change; else `null` |
+| `quota` | before, after and change, from `options.quota` or from the getter wontpay found; else `null` |
+| `quotaFound` | `true` when no view was given and the sponsor answered `remainingBudgetWei(address)` (or `allowanceOf(address)`), so wontpay used it. One request each, and `detectQuota: false` turns it off |
+| `preview` | the sponsor's own read-only preview, when it has one (`checkPayment`, the ChallengeSponsor shape): its `decision` and `name`, `reserve`, `remaining`, `agrees` (`agree`, `disagree` or `unclear`) and a `note` in words. One more request. It never replaces the node's answer, and `null` means there is none to read |
+| `nodeGasPrice` | the node's `eth_gasPrice`, read when a quota exists or the fee is `'gasPrice'`; else `null` |
 | `caveats` | everything the answer does not cover, as sentences |
 | `selfTest` | the checks the endpoint passed first |
 
@@ -73,7 +76,7 @@ passed where it said 75,542).
 | `cause` | What happens | What wontpay says |
 |---|---|---|
 | `below-intrinsic` | The limit is under what the request costs before anything runs: 21,000 plus its data. | `outcome` is `rejected`, payer `nobody`. The specification makes such a transaction invalid, so it cannot be included and nobody is charged. How the node answers a real send was **not observed**: wontpay sends nothing. |
-| `sponsor-check` | Enough for that, not for the sponsor's `willPay`. Its check runs out of gas, the node's simulation reverts, and the call alone succeeds. | `outcome` is `refused`: the sender pays, although the sponsor approves at a higher limit. That is the prediction; no such transaction was sent. |
+| `sponsor-check` | Enough for that, not for the sponsor's `willPay`. Its check runs out of gas, the node's simulation reverts, and the call alone succeeds. | `outcome` is `refused`, `payer` is the sender and the quota does not change, at any fee: the sender pays, although the sponsor approves at a higher limit. An out-of-gas inside `willPay` rolls back its writes, so it cannot have reserved anything, and the answer is read from the finding and not from a quota that this step never changed. That is the prediction; no such transaction was sent. |
 | `call` | Enough for `willPay`, not for the call. The node answers "out of gas", where a failing `willPay` makes it answer with a revert. | `outcome` stays `undetermined`: the sponsor approves, the call runs out of gas, the transaction is included, the sponsor is charged and the quota is used. By the specification, a body that runs out of gas leaves the payer charged; not observed on chain. |
 | `too-high` | The sponsor refuses the limit itself and approves a lower one. | `outcome` is `refused`, with the quota each limit would set aside at gas times `maxFeePerGas`. |
 
@@ -85,9 +88,9 @@ The larger of the two applies, and `payerData` is not part of the floor. So a ca
 
 **A high limit** (`too-high`, and the note on a success whose limit is more than twice the estimate):
 what was established is this. The sponsor's vault is charged for the gas used, not for the limit
-(specification, "Gas accounting"; on chain, FaucetSponsor's vault paid 0.00004163 PHRS for a request
+(specification, "Gas accounting"; on chain, FaucetSponsor's vault paid 0.00004163 PROS for a request
 of 100,000 gas that used 41,630, in [the first rehearsal pack](../evidence/rehearsal/faucet-sponsor/attribution.md)).
-The same request took 0.0001 PHRS from the sender's quota, the limit times 1 gwei, and nothing in the
+The same request took 0.0001 PROS from the sender's quota, the limit times 1 gwei, and nothing in the
 transaction gives it back. The reference policy does the same, and also refuses any limit above
 its cap ([QuotaSponsor.sol](../contracts/QuotaSponsor.sol)). The water level is `M * G * P` with the chain's
 `G`, not your limit, and funding checks reserve nothing per transaction, so a high limit changes
@@ -112,7 +115,7 @@ work out from the chain who paid. It also stops, with the reason, when `gasFindi
 npm ci
 npm run build
 node dist/cli/main.js key new                       # writes .env; skip if you have one
-# send the address it prints testnet PHRS: see docs/PROVE.md, "Funds"
+# send the address it prints testnet PROS: see docs/PROVE.md, "Funds"
 node examples/send-sponsored.ts --key-file .env
 node examples/send-sponsored.ts --key-file .env --gas 12000000    # over the allowance: not sent, a lower limit named
 node examples/send-sponsored.ts --key-file .env --gas 30000       # too little for willPay: not sent, a limit named

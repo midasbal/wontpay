@@ -35,17 +35,17 @@ probed with the user's ordinary request. The closing list of limits is left out 
 ```
 Probe of "an ordinary request" (scenarios/probe/identity.yaml, step 1)
 sponsor PayerDataIdentity, not deployed, overlaid; block 34188894, base fee 1 gwei. Simulation only: nothing is sent.
-user 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479, quota 0.003 PHRS
+user 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479, quota 0.003 PROS
 third 0x2222222222222222222222222222222222222222
 
-As written: success, sponsor pays, own quota -0.00015 PHRS
+As written: success, sponsor pays, own quota -0.00015 PROS
 
 One change, sent as a sponsored transaction
   2  another target                       refused, sender pays
   3  another selector                     refused, sender pays
   4  payerData names third                refused, sender pays
   5  sent by third                        refused, sender pays   user unmoved
-  6  sent by third, payerData names user  success, sponsor pays  user MOVED -0.00015 PHRS
+  6  sent by third, payerData names user  success, sponsor pays  user MOVED -0.00015 PROS
 
 Claimed in a direct call to willPay (only it can carry another chain ID, nonce or call list)
   7  claimed unchanged        willPay true
@@ -59,7 +59,7 @@ willPay approves these values of one field, the others as written
   gas limit     up to 200,000           steps 13, 14
   maxFeePerGas  up to 20 gwei           steps 15, 16
   tip           any (tried up to 2^96)
-  value         0 PHRS only             step 17
+  value         0 PROS only             step 17
 
 In order: third claims the request (willPay false, user unmoved), then user sends it (success, sponsor pays).
 ```
@@ -128,7 +128,7 @@ change `outcome` to `refused`): `check` then fails and names the account.
 
 ### Sending a line
 
-`user` is the key in `.env` (`key new`), `third` a second one. Both need a little PHRS.
+`user` is the key in `.env` (`key new`), `third` a second one. Both need a little PROS.
 
 ```
 node dist/cli/main.js key new                                            # skip if you have a .env

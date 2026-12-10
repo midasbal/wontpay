@@ -38,12 +38,15 @@ import { diagnoseGas, type GasFinding, intrinsicGas } from '../simulate/gas.ts';
 import { judge } from '../simulate/judge.ts';
 import { bodyLine, type ReplayLine } from '../simulate/replay.ts';
 import { runSequence, type SequenceOutcome, type SequenceStep } from '../simulate/sequence.ts';
-import { decodeQuota, quotaCalldata, readQuota } from './quota.ts';
-import type { Suite, SuiteStep } from './types.ts';
+import { resolveFee } from './fee.ts';
+import { comparePreview, kitPreview, readPreview, type SponsorPreview } from './preview.ts';
+import { decodeQuota, findQuotaView, quotaCalldata, readQuota } from './quota.ts';
+import type { Fee, PreviewView, QuotaView, Suite, SuiteStep } from './types.ts';
 import { decodeBatch, mustHold, quotaBatch } from './watch.ts';
 
 export type CheckMethod =
   | 'sponsored-gas-price'
+  | 'gas-finding'
   | 'direct-will-pay'
   | 'ordered-will-pay'
   | 'direct-call'
@@ -83,6 +86,11 @@ export interface StepReport {
   };
   quota: { before: bigint; after: bigint; change: bigint } | 'unreadable' | null;
   /**
+   * The sponsor's own preview of its decision, read next to the node's verdict and never in place of
+   * it; null where the sponsor has none.
+   */
+  preview: SponsorPreview | null;
+  /**
    * Present only if the file has `watch`: the accounts that must not move on this step, with the
    * simulated change of each; null where it could not be established.
    */
@@ -96,8 +104,20 @@ export interface CheckReport {
   chainId: bigint;
   sponsor: Address;
   /** `past`: the caller named this block, so it is not the one the node judges funds on. */
-  block: { number: bigint; baseFee: bigint; timestamp: bigint; past?: boolean };
+  block: {
+    number: bigint;
+    baseFee: bigint;
+    timestamp: bigint;
+    past?: boolean;
+    /** The node's eth_gasPrice, now; read only when a quota is read or a fee is `gasPrice`. */
+    gasPrice: bigint | null;
+  };
   vault: VaultState;
+  /** The quota view used: the file's, or the one found by asking the sponsor (`quotaFound`). */
+  quotaView: QuotaView | null;
+  quotaFound: boolean;
+  /** The sponsor's own preview, declared in the file or recognised by the sponsor's shape. */
+  previewView: PreviewView | null;
   accounts: Record<string, AccountState & { quota: bigint | 'unreadable' | null }>;
   steps: StepReport[];
   passed: number;
@@ -122,6 +142,11 @@ export interface CheckOptions {
    * see if the limit is the cause. Costs 1 to 3 requests per such step. Default: true.
    */
   diagnoseGas?: boolean;
+  /**
+   * Whether, with no quota view in the file, the sponsor is asked for the getters wontpay knows
+   * (remainingBudgetWei, allowanceOf), one request each. Default: true.
+   */
+  detectQuota?: boolean;
 }
 
 export const OVERLAY_LABEL =
@@ -146,6 +171,12 @@ export interface Alone {
   admission: AdmissionCheck[];
   estimate: bigint | null;
   finding: GasFinding | null;
+  /**
+   * Set when willPay runs out of gas at this limit: it rolls back whatever it wrote, so the request
+   * is refused, the sender pays, and no quota changes. Such a step is not run by the driver.
+   */
+  rolledBack: boolean;
+  preview: SponsorPreview | null;
 }
 
 /** Who the claimed request of a direct call is about. */
@@ -165,7 +196,8 @@ const included = (outcome: Outcome) => outcome !== 'rejected';
 const mayHaveWritten = (outcome: Outcome) => outcome !== 'rejected' && outcome !== 'refused';
 
 /** The endpoint tested, the block pinned, the accounts read and any overlay laid. */
-export async function prepare(rpc: Rpc, suite: Suite, options: CheckOptions = {}) {
+export async function prepare(rpc: Rpc, given: Suite, options: CheckOptions = {}) {
+  let suite = given;
   if (suite.policy && !options.policy) {
     throw new InputError(`${suite.source}: the compiled contract of sponsor.policy is needed.`);
   }
@@ -183,6 +215,7 @@ export async function prepare(rpc: Rpc, suite: Suite, options: CheckOptions = {}
     number: quantity(header.number, 'block number'),
     baseFee: quantity(header.baseFeePerGas, 'base fee'),
     timestamp: quantity(header.timestamp, 'timestamp'),
+    gasPrice: null as bigint | null,
     // The caller named the block, so the node's funding answers may be about another state.
     ...(options.block === undefined ? {} : { past: true }),
   };
@@ -199,6 +232,37 @@ export async function prepare(rpc: Rpc, suite: Suite, options: CheckOptions = {}
     states[name] = await readAccount(rpc, address, at);
   }
   const vault = await readVault(rpc, sponsor, at);
+
+  // No quota view in the file: ask the sponsor for the getters wontpay knows, one request each.
+  let quotaFound = false;
+  const first = suite.accounts[involved[0] ?? ''];
+  if (!suite.quota && !suite.policy && options.detectQuota !== false && first) {
+    const found = await findQuotaView(rpc, sponsor, first, at);
+    if (found) {
+      suite = { ...suite, quota: found };
+      quotaFound = true;
+    }
+  }
+  const fees = suite.steps.flatMap((step) =>
+    step.willPay
+      ? [
+          step.maxFeePerGas,
+          step.maxPriorityFeePerGas,
+          step.willPay.maxFeePerGas,
+          step.willPay.maxPriorityFeePerGas,
+        ]
+      : [step.maxFeePerGas, step.maxPriorityFeePerGas],
+  );
+  if (suite.quota || fees.includes('gasPrice')) {
+    block.gasPrice = quantity(await rpc.result('eth_gasPrice', []), 'gas price');
+  }
+  // The kit's ChallengeSponsor has a preview; a file may declare one for any sponsor.
+  const previewView: PreviewView | null = suite.policy
+    ? null
+    : (suite.preview ??
+      (suite.quota?.functionName === 'remainingBudgetWei' && suite.quota.target === sponsor
+        ? kitPreview(sponsor)
+        : null));
 
   let setup: SetupResult | null = null;
   if (suite.policy && options.policy) {
@@ -233,16 +297,29 @@ export async function prepare(rpc: Rpc, suite: Suite, options: CheckOptions = {}
     accounts[name] = { ...state, quota };
   }
 
-  return { selfTest, block, at, sponsor, accounts, vault, setup, sim };
+  return {
+    selfTest,
+    block,
+    at,
+    sponsor,
+    accounts,
+    vault,
+    setup,
+    sim,
+    suite,
+    quotaFound,
+    previewView,
+  };
 }
 
 export async function check(
   rpc: Rpc,
-  suite: Suite,
+  given: Suite,
   options: CheckOptions = {},
 ): Promise<CheckReport> {
-  const stage = await prepare(rpc, suite, options);
-  const { selfTest, block, at, sponsor, accounts, vault, setup, sim } = stage;
+  const stage = await prepare(rpc, given, options);
+  const { selfTest, block, at, sponsor, accounts, vault, setup, sim, suite, quotaFound } = stage;
+  let previewView = stage.previewView;
 
   const alone: Alone[] = [];
   for (const [i, step] of suite.steps.entries()) {
@@ -258,7 +335,18 @@ export async function check(
       claimed,
       options.diagnoseGas !== false,
     );
-    alone.push(setup ? confirmCopy(judged, setup.approved[i] === true) : judged);
+    const copied = setup ? confirmCopy(judged, setup.approved[i] === true) : judged;
+    // The sponsor's own preview, next to the node's verdict. A found one that does not answer is
+    // asked no more: the sponsor has none.
+    const view = previewView;
+    if (view && !step.willPay) {
+      const raw = await readPreview(sim, view, judged.context, at);
+      if (raw === null && view.found) previewView = null;
+      else if (raw !== null) {
+        copied.preview = comparePreview(raw, view, copied, formatAmount);
+      }
+    }
+    alone.push(copied);
   }
   const reports = await applyOrder(sim, suite, alone, accounts, block, at);
 
@@ -270,6 +358,9 @@ export async function check(
     sponsor,
     block,
     vault,
+    quotaView: suite.quota,
+    quotaFound,
+    previewView,
     accounts,
     steps: reports,
     passed: count('pass'),
@@ -277,6 +368,16 @@ export async function check(
     undetermined: count('undetermined'),
     caveats: [
       ...(setup ? [`Overlay: ${OVERLAY_LABEL}.`] : []),
+      ...(quotaFound && suite.quota
+        ? [
+            `The file declares no quota view: the sponsor answered ${suite.quota.functionName}(address), so quotas are read through it.`,
+          ]
+        : []),
+      ...(previewView?.found
+        ? [
+            `The sponsor's own preview, ${previewView.functionName}, was found by the shape of its quota getter and is read next to the node's answers.`,
+          ]
+        : []),
       `Node simulation at block ${block.number}: no receipt exists, and state can change before a real send.`,
       "willPay sees that block's number and time; the node's sponsored simulation passes nonce 0.",
     ],
@@ -293,7 +394,7 @@ function requestOf(
   block: CheckReport['block'],
   claimed: Claimed,
 ) {
-  const resolve = (fee: bigint | 'base') => (fee === 'base' ? block.baseFee : fee);
+  const resolve = (fee: Fee) => resolveFee(fee, block);
   const maxFeePerGas = resolve(step.maxFeePerGas);
   const maxPriorityFeePerGas = resolve(step.maxPriorityFeePerGas);
   const tipped = block.baseFee + maxPriorityFeePerGas;
@@ -529,6 +630,16 @@ export async function judgeStep(
     caveats.push(`The gas limit is below the node's sponsored estimate of ${estimate}.`);
   }
   if (finding !== null) caveats.push(finding.summary);
+  // The sponsor's check runs out of gas: the node's two forms refuse, and willPay asked directly
+  // may only say "unknown" (out of gas). Asked again at a sufficient limit it approves, so the
+  // limit is the cause, and the answer follows from that: an out-of-gas inside willPay rolls back
+  // everything it wrote, so the request is refused, the sender pays and no quota changes.
+  const rolledBack = finding?.cause === 'sponsor-check';
+  if (rolledBack) {
+    outcome = 'refused';
+    method = 'gas-finding';
+    detail = `willPay runs out of gas at ${step.gas.toLocaleString('en-US')} gas: the sponsor's check fails, so the request is refused, the sender pays, and willPay's writes are rolled back (no quota changes)`;
+  }
   return {
     step,
     request,
@@ -545,6 +656,8 @@ export async function judgeStep(
     admission,
     estimate,
     finding,
+    rolledBack,
+    preview: null,
   };
 }
 
@@ -618,6 +731,8 @@ async function judgeDirectCall(
     admission,
     estimate,
     finding: null,
+    rolledBack: false,
+    preview: null,
   };
 }
 
@@ -665,6 +780,8 @@ export async function predictMoves(
   const unknown = held.map(({ name }) => ({ name, change: null }));
   const view = suite.quota;
   if (!view) return unknown;
+  // willPay ran out of gas and rolled back what it wrote: nothing moves.
+  if (judged.rolledBack) return held.map(({ name }) => ({ name, change: 0n }));
   const ran = await runSequence(
     rpc,
     [driverStep(suite, judged, held, 0n)],
@@ -692,7 +809,9 @@ async function applyOrder(
   at: Hex,
 ): Promise<StepReport[]> {
   // A rejected request is never included, so it neither runs nor changes anything.
-  const runnable = alone.filter((a) => included(a.outcome));
+  // A request whose willPay ran out of gas wrote nothing, so the driver has nothing to replay.
+  const driven = (a: Alone) => included(a.outcome) && !a.rolledBack;
+  const runnable = alone.filter(driven);
   const prices = new Set(runnable.map((a) => a.effectivePrice));
   const gasPrice = prices.size === 1 ? ([...prices][0] as bigint) : block.baseFee;
 
@@ -770,7 +889,7 @@ async function applyOrder(
 
   return alone.map((a): StepReport => {
     const { step } = a;
-    const index = included(a.outcome) ? position++ : -1;
+    const index = driven(a) ? position++ : -1;
     const own = index < 0 ? null : (single?.[index] ?? null);
     const seq = index < 0 ? null : (ordered?.[index] ?? null);
     const faithful = own !== null && own.outcome === a.outcome;
@@ -910,6 +1029,7 @@ async function applyOrder(
       detail,
       ...compare(step, { outcome, payer, quota, reservation, returns, ...moved }),
       alone: { outcome: a.outcome, detail: a.detail },
+      preview: a.preview,
       order,
       forms: a.forms,
       direct: a.direct,

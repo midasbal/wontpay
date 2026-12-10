@@ -3,7 +3,9 @@ import { formatUnits } from 'viem';
 import { ATLANTIC } from '../chain.ts';
 import type { CommitmentRecord, PackStep, Plan, PlanStep } from './types.ts';
 
-const amount = (wei: bigint) => `${formatUnits(wei, 18)} ${ATLANTIC.symbol}`;
+/** The unit name used while one write-up is being composed (it is composed in one synchronous run). */
+let unit: string = ATLANTIC.symbol;
+const amount = (wei: bigint) => `${formatUnits(wei, 18)} ${unit}`;
 
 const change = (pair: { before: string; after: string }) => {
   const delta = BigInt(pair.after) - BigInt(pair.before);
@@ -65,7 +67,25 @@ function evidence(planned: PlanStep, step: PackStep): string[] {
   return lines;
 }
 
-export function writeup(plan: Plan, commitment: CommitmentRecord, steps: PackStep[]): string {
+/**
+ * `symbol` is the unit name in the text: PROS now. Packs made while the token was still called PHRS
+ * hold that name, and `verify` asks for it too, so they verify unchanged.
+ */
+export function writeup(
+  plan: Plan,
+  commitment: CommitmentRecord,
+  steps: PackStep[],
+  symbol: string = ATLANTIC.symbol,
+): string {
+  unit = symbol;
+  try {
+    return compose(plan, commitment, steps);
+  } finally {
+    unit = ATLANTIC.symbol;
+  }
+}
+
+function compose(plan: Plan, commitment: CommitmentRecord, steps: PackStep[]): string {
   const found = new Map(steps.map((step) => [step.index, step]));
   const lines = [
     `# Attribution: ${plan.name}`,

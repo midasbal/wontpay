@@ -139,12 +139,12 @@ test('a bystander that moves is shown, and written down as a move', async (t) =>
   assert.equal(ran.code, 0, ran.out + ran.err);
   assert.match(
     ran.out,
-    /sent by third +success, sponsor pays +other MOVED -0\.000000000000001 PHRS/,
+    /sent by third +success, sponsor pays +other MOVED -0\.000000000000001 PROS/,
   );
-  assert.match(readFileSync(out, 'utf8'), /moves: \{ other: "-0\.000000000000001 PHRS" \}/);
+  assert.match(readFileSync(out, 'utf8'), /moves: \{ other: "-0\.000000000000001 PROS" \}/);
   const checked = await cli(['check', out], chain.rpc);
   assert.equal(checked.code, 0, checked.out);
-  assert.match(checked.out, /other moved by -0\.000000000000001 PHRS, as the file expects/);
+  assert.match(checked.out, /other moved by -0\.000000000000001 PROS, as the file expects/);
 });
 
 test('an account the policy does not serve leads to no conclusion and no file', async (t) => {

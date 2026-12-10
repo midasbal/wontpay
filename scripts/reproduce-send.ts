@@ -17,6 +17,7 @@ import {
 } from '../src/core/index.ts';
 import { object, quantity } from '../src/core/rpc/parse.ts';
 import { readQuota } from '../src/core/suite/quota.ts';
+import type { Fee } from '../src/core/suite/types.ts';
 import { createKeyFile, DEFAULT_KEY_NAME, envSigners, readText } from '../src/node/index.ts';
 import type { Context, Options, Proof, Row } from './reproduce.ts';
 
@@ -46,7 +47,7 @@ export const PROOFS: Proof[] = [
   },
 ];
 
-const DEFAULT_CAP = '0.001 PHRS';
+const DEFAULT_CAP = '0.001 PROS';
 /** An account needs this much gas, at the base fee, beyond what it is likely to pay. */
 const HEADROOM_GAS = 200_000n;
 /** Gas limit times price of one commitment, in units of the base fee. */
@@ -80,7 +81,13 @@ export function sentBy(pack: string) {
 }
 
 function plan(proof: Proof, suite: Suite, baseFee: bigint): Planned {
-  const price = (fee: bigint | 'base') => (fee === 'base' ? baseFee : fee);
+  // The three proofs sign at the base fee or a written fee; a proof that asked for the node's gas
+  // price would need a read this plan does not make.
+  const price = (fee: Fee) => {
+    if (fee === 'gasPrice')
+      throw new InputError('A proof file may not use maxFeePerGas: gasPrice.');
+    return fee === 'base' ? baseFee : fee;
+  };
   const own = suite.steps.filter((step) => step.from === 'user');
   const sum = (values: bigint[]) => values.reduce((a, b) => a + b, 0n);
   return {
@@ -141,7 +148,8 @@ export async function send(context: Context, values: Options): Promise<Row[]> {
   const say = (text: string) => io.out(`${text}\n`);
   const proofs = chosen(io.proofs ?? PROOFS, values.only);
   const cap = parseAmount(values['max-spend'] ?? DEFAULT_CAP);
-  if (cap === null) throw new InputError('--max-spend must be wei, "<n> gwei" or "<n> PHRS".');
+  if (cap === null)
+    throw new InputError('--max-spend must be wei, "<n> gwei" or "<n> PROS" (or PHRS).');
 
   const parse = (file: string, accounts: Record<string, string>) =>
     parseSuite(readText(file), { source: file, accounts });
@@ -195,9 +203,9 @@ export async function send(context: Context, values: Options): Promise<Row[]> {
       `\nYour account holds ${formatAmount(me.balance)}, and these proofs need ${formatAmount(needed)}.`,
     );
     say(`Fund YOUR account: ${user}`);
-    say('Send it testnet PHRS from one of these faucets, then run this again:');
+    say('Send it testnet PROS from one of these faucets, then run this again:');
     for (const faucet of FAUCETS) say(`  ${faucet}`);
-    say('Our run of all three proofs cost one account 0.00024 PHRS; yours may cost more.');
+    say('Our run of all three proofs cost one account 0.00024 PROS; yours may cost more.');
     say('Before asking, this command shows the most it could cost.');
     say(`Its spend cap, ${formatAmount(cap)}, is a guard, not a guarantee.`);
     say('Nothing was sent.');

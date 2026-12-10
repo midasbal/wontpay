@@ -13,6 +13,10 @@ Pharos Atlantic testnet (chain 688689).
 
 **Work in progress.** The package is not published yet: everything here is run from a clone.
 
+**Units.** The chain's native token is called PROS by the organizers; PHRS was its former name, and
+it is the same 18-decimal unit. wontpay prints PROS. Amounts, `--max-spend` and scenario files accept
+either name, and evidence packs written under the old name still verify unchanged.
+
 Contents: [Prerequisites](#prerequisites) · [Reproduce our claims](#reproduce-our-claims) ·
 [What is proven how](#what-is-proven-how) · [Limits](#limits) · [Commands](#commands) ·
 [Library](#use-it-from-your-own-code) · [Keys](#keys) · [Endpoints](#endpoints) ·
@@ -60,7 +64,7 @@ demos, checks the bundled scenarios and the contract checks, and ends with one t
 and what each item shows. The exit code is non-zero if anything did not hold. One row reads
 `PASS (fails as designed)`: a deliberately flawed policy has to fail there.
 
-A full run takes about 7 minutes and 700 requests, with one announced pause of about 2 minutes for the
+A full run takes about 7 minutes and 800 requests, with one announced pause of about 2 minutes for the
 public endpoint's limit. For the evidence packs and demos only, without a pause:
 
 ```
@@ -82,10 +86,10 @@ second key for an account that must **never** be funded; that address is printed
 |---|---|
 | https://port.pharos.xyz/faucet/ | official |
 | https://faucets.chain.link/pharos-atlantic-testnet | |
-| https://zan.top/faucet/pharos | gave us 0.01 PHRS |
+| https://zan.top/faucet/pharos | gave us 0.01 PROS |
 
-One of our accounts paid 0.00024 PHRS for all three proofs, and the command shows the most it could
-cost before asking. Its spend cap, 0.001 PHRS by default, is a
+One of our accounts paid 0.00024 PROS for all three proofs, and the command shows the most it could
+cost before asking. Its spend cap, 0.001 PROS by default, is a
 [guard, not a guarantee](docs/PROVE.md#the-spend-cap). One account can run all three proofs once a day
 (a public sponsor's daily allowance limits it). Details:
 [docs/PROVE.md](docs/PROVE.md#the-bundled-proofs-in-one-command).
@@ -121,6 +125,7 @@ What the Pharos node answers about a request, at a block, in a read-only call. N
 | The same on a policy that is **not deployed** | the node, with the policy's code and storage laid over a funded sponsor's address and vault (the *overlay*) |
 | The [field order](docs/FIELD-ORDER.md) and [identity](docs/IDENTITY.md) demos, and the [reference policy](contracts/README.md)'s scenarios | the overlay |
 | The [contract checks](contracts/README.md#run-the-contract-checks) | one `eth_call` that deploys and exercises the policy |
+| A sponsor's **own preview** (`checkPayment`) and quota getter, where it has them | one read-only `eth_call` each, printed next to the node's answer, never in its place |
 
 **How far the overlay can be trusted** was checked once against a real deployment of the reference
 policy: runtime code identical, 43 of 43 storage slots equal, and 16 of 16 cases answered alike. The
@@ -159,7 +164,7 @@ npm run build
 
 These need no key and send nothing. The first explains step 2 of the
 [faucet-sponsor pack](evidence/rehearsal/faucet-sponsor/attribution.md), a request over the allowance:
-it was refused, and the sender paid 0.000031 PHRS.
+it was refused, and the sender paid 0.000031 PROS.
 
 ```
 node dist/cli/main.js explain 0xdd2aea0a44432a63107145f0564b77591e64a7a71dd486b53ffee969a76055ea
@@ -176,6 +181,19 @@ in the `prove` plan. This file shows each case against the live FaucetSponsor:
 
 ```
 node dist/cli/main.js check scenarios/faucet-gas-limits.yaml
+```
+
+**The organizers' ChallengeSponsor, with no key.** Two bundled files run the sponsor's public sandbox
+accounts A, B and C and its ReferenceApp: a clean run, a refusal for the account with no budget, the
+app revert, the 300,000 / 300,001 gas pair, and a limit of 30,000 gas, where the sponsor's own
+`checkPayment` preview says `Approved` and the node says `willPay` runs out of gas (the request would
+be refused and the sender pays). `check` reads that preview next to the node's answer, and never lets
+it replace the answer. It also finds `remainingBudgetWei(address)` by itself when a file declares no
+quota view, and says what a request reserves at its own fee and at the node's gas price.
+
+```
+node dist/cli/main.js check scenarios/challenge-sponsor.yaml
+node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 ```
 
 An approved call that reverts is called `app-revert`: the sponsor is charged and the quota used anyway.
@@ -277,6 +295,7 @@ The default is the public endpoint, with nothing to set up. Tested on Pharos Atl
 | `eth_getProof` saying whether an account exists | works | works |
 | `eth_estimateGas` with `payer` | works | works |
 | `eth_getBlockReceipts`, `eth_createAccessList` | works | works |
+| `eth_gasPrice`, and the sponsor's read-only getters (`remainingBudgetWei`, `checkPayment`) by `eth_call` | works | not tried |
 | `explain`, `check`, `snapshot`, `verify` | works | works |
 | `prove` (sending) | works | not tried |
 

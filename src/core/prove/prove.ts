@@ -237,11 +237,13 @@ export async function prove(rpc: Rpc, suite: Suite, options: ProveOptions): Prom
     ...(named !== undefined && suite.accounts[named] !== undefined ? { alsoRead: [named] } : {}),
   });
   requireSendable(report, options);
+  // A quota getter the sponsor was asked for belongs to the plan, so it is read the same way later.
+  const proven = report.quotaView === suite.quota ? suite : { ...suite, quota: report.quotaView };
   const before = toPlain<PlainSnapshot>(
-    await snapshot(reads, suite, { block: report.block.number }),
+    await snapshot(reads, proven, { block: report.block.number }),
   );
   const committer = chooseCommitter(suite, report, options);
-  const plan = toPlain<Plan>(buildPlan(suite, report, committer));
+  const plan = toPlain<Plan>(buildPlan(proven, report, committer));
   const hash = commitmentHash(plan, before);
   const call = { from: committer, to: committer, data: hash, value: '0x0' };
   const estimate = quantity(await rpc.result('eth_estimateGas', [call, 'latest']), 'gas estimate');

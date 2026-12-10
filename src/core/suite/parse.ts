@@ -6,10 +6,12 @@ import { InputError } from '../errors.ts';
 import type { Outcome, Payer } from '../outcome/types.ts';
 import type { ArgValue, PolicySpec } from '../setup/types.ts';
 import { parseAmount } from './amount.ts';
+import { KIT_DECISIONS } from './preview.ts';
 import { quotaView } from './quota.ts';
 import type {
   ClaimedRequest,
   Fee,
+  PreviewView,
   QuotaExpectation,
   QuotaView,
   Suite,
@@ -135,7 +137,8 @@ class Reader {
     if (!node) return fallback;
     const text = this.text(node, what);
     if (text === 'base') return 'base';
-    return this.amount(node, `${what} (or "base")`, text) ?? fallback;
+    if (text === 'gasPrice') return 'gasPrice';
+    return this.amount(node, `${what} (or "base" or "gasPrice")`, text) ?? fallback;
   }
 
   oneOf<T extends string>(node: Node | null | undefined, what: string, values: readonly T[]) {
@@ -166,6 +169,32 @@ function readQuota(reader: Reader, node: Node, sponsor: Address): QuotaView | nu
     return null;
   }
   return { ...read, target: reader.address(fields.get('to'), 'quota.to') ?? sponsor };
+}
+
+/** `preview`: the sponsor's read-only view of its own decision (suite/preview.ts). */
+function readPreviewView(reader: Reader, node: Node, sponsor: Address): PreviewView | null {
+  const fields = reader.map(node, 'preview', ['function', 'to', 'decisions']);
+  const name = reader.text(fields.get('function'), 'preview.function') ?? 'checkPayment';
+  if (!NAME.test(name)) {
+    reader.fail(fields.get('function'), 'preview.function must be a function name');
+    return null;
+  }
+  const listed = fields.get('decisions');
+  let decisions: readonly string[] = KIT_DECISIONS;
+  if (listed) {
+    if (!isSeq(listed) || listed.items.length === 0) {
+      reader.fail(listed, 'preview.decisions must be a list of names, the first for approval');
+      return null;
+    }
+    decisions = (listed.items as Node[]).map(
+      (item) => reader.text(item, 'a decision name') ?? 'unnamed',
+    );
+  }
+  return {
+    target: reader.address(fields.get('to'), 'preview.to') ?? sponsor,
+    functionName: name,
+    decisions,
+  };
 }
 
 function readAccounts(
@@ -596,6 +625,7 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
     'order',
     'waterLevel',
     'quota',
+    'preview',
     'watch',
     'accounts',
     'steps',
@@ -669,6 +699,9 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
   const quotaNode = top.get('quota');
   const quota = quotaNode ? readQuota(reader, quotaNode, sponsor) : null;
 
+  const previewNode = top.get('preview');
+  const preview = previewNode ? readPreviewView(reader, previewNode, sponsor) : null;
+
   const watchNode = top.get('watch');
   if (watchNode && quotaNode === undefined) {
     reader.fail(watchNode, '"watch" needs a "quota" section: it is the quota that is watched');
@@ -703,6 +736,7 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
     order,
     waterLevel,
     quota,
+    ...(preview ? { preview } : {}),
     watch,
     accounts,
     steps,

@@ -52,6 +52,8 @@ export interface Draft {
 
 const GWEI = 1_000_000_000n;
 
+const fee = (value: Fee): string => (typeof value === 'bigint' ? amount(value) : value);
+
 const amount = (wei: bigint): string =>
   wei !== 0n && wei % GWEI === 0n ? `${formatUnits(wei, 9)} gwei` : `${wei}`;
 
@@ -95,14 +97,11 @@ export function writeScenario(input: string, policyPath: string | null, draft: D
   const step = (spec: Spec, i: number): string[] => {
     const lines = [`  - name: ${JSON.stringify(spec.label)}`, `    from: ${spec.from}`];
     const fees = [
-      ...(spec.maxFeePerGas === 'base' ? [] : [['maxFeePerGas', amount(spec.maxFeePerGas)]]),
-      ...(spec.maxPriorityFeePerGas === 'base' || spec.maxPriorityFeePerGas !== 0n
-        ? [
-            [
-              'maxPriorityFeePerGas',
-              spec.maxPriorityFeePerGas === 'base' ? 'base' : amount(spec.maxPriorityFeePerGas),
-            ],
-          ]
+      ...(spec.maxFeePerGas === 'base' ? [] : [['maxFeePerGas', fee(spec.maxFeePerGas)]]),
+      ...(spec.maxPriorityFeePerGas === 'base' ||
+      spec.maxPriorityFeePerGas === 'gasPrice' ||
+      spec.maxPriorityFeePerGas !== 0n
+        ? [['maxPriorityFeePerGas', fee(spec.maxPriorityFeePerGas)]]
         : []),
     ] as [string, string][];
     const { claim } = spec;

@@ -24,7 +24,7 @@ reference policy and once against the flawed one:
 | Policy | Request | The user's quota |
 |---|---|---|
 | reference | refused, the sender pays | unmoved |
-| flawed | sponsored | falls by 0.00015 PHRS, what the stranger's request reserves |
+| flawed | sponsored | falls by 0.00015 PROS, what the stranger's request reserves |
 
 The full report for the flawed one:
 

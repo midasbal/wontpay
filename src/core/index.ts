@@ -105,6 +105,7 @@ export {
   type StepReport,
 } from './suite/check.ts';
 export { type ParseOptions, parseSuite } from './suite/parse.ts';
+export { KIT_DECISIONS, type SponsorPreview } from './suite/preview.ts';
 export { type Snapshot, snapshot } from './suite/snapshot.ts';
 export type {
   ClaimedRequest,

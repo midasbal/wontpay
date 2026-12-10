@@ -116,7 +116,7 @@ test('check on the flawed identity file fails and names the account that paid', 
   });
   assert.equal(code, 1, out);
   assert.match(out, /mismatch: quota of watched account user/);
-  assert.match(out, /watched: user MOVED by -0\.00015 PHRS/);
+  assert.match(out, /watched: user MOVED by -0\.00015 PROS/);
 });
 
 test('a sponsor that is not deployed cannot be sent to or snapshotted', async () => {

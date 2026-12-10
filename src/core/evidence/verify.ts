@@ -179,7 +179,10 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
     found.push('pack.json says complete, but not every step is there and matched');
   }
   // A checkout or an archive tool may rewrite line endings: that is not a change of evidence.
-  if (files['attribution.md']?.replaceAll('\r\n', '\n') !== writeup(plan, commitment, steps)) {
+  const text = files['attribution.md']?.replaceAll('\r\n', '\n');
+  // Packs made while the token was called PHRS hold that name: the same unit, so they still verify.
+  const names = [ATLANTIC.symbol, ATLANTIC.formerSymbol];
+  if (!names.some((name) => text === writeup(plan, commitment, steps, name))) {
     found.push('attribution.md is not what the data in the pack produces');
   }
   if (steps.some((s) => !s.observed.included)) {

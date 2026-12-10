@@ -65,7 +65,7 @@ test('probe of the payerData mutant: a stranger naming the user spends its quota
   const { text, report } = await probed(t, 'identity');
   assert.match(
     text,
-    /sent by third, payerData names user +success, sponsor pays +user MOVED -0\.00015 PHRS/,
+    /sent by third, payerData names user +success, sponsor pays +user MOVED -0\.00015 PROS/,
   );
-  assert.match(report.scenario, /moves: \{ user: "-0\.00015 PHRS" \}/);
+  assert.match(report.scenario, /moves: \{ user: "-0\.00015 PROS" \}/);
 });

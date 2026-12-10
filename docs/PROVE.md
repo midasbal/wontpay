@@ -11,7 +11,7 @@ Commands here are run in a clone of the repository, after `npm ci` and `npm run 
 node dist/cli/main.js key new          # writes .env, prints only the address
 ```
 
-Send that address testnet PHRS from one of the [faucets](#funds) (an account that never received
+Send that address testnet PROS from one of the [faucets](#funds) (an account that never received
 anything cannot send), then:
 
 ```
@@ -30,11 +30,11 @@ and says so. `key new` never overwrites a file: with a `.env` already there, ski
 |---|---|
 | https://port.pharos.xyz/faucet/ | official |
 | https://faucets.chain.link/pharos-atlantic-testnet | |
-| https://zan.top/faucet/pharos | gave us 0.01 PHRS |
+| https://zan.top/faucet/pharos | gave us 0.01 PROS |
 
-All three proofs of `reproduce:send` cost one of our accounts 0.00024 PHRS. Do not read that as a
+All three proofs of `reproduce:send` cost one of our accounts 0.00024 PROS. Do not read that as a
 limit: the command shows the most it could cost before asking, and its [spend cap](#the-spend-cap),
-0.001 PHRS by default, is a guard, not a guarantee.
+0.001 PROS by default, is a guard, not a guarantee.
 
 ## The bundled FaucetSponsor file
 
@@ -51,7 +51,7 @@ node dist/cli/main.js prove scenarios/faucet-sponsor.yaml --allow-charged --key-
 ```
 
 Two steps are refusals the funded account pays for. In our run the whole thing cost it
-0.000084 PHRS. The signed transaction of the rejected step stays in the run folder; it would become
+0.000084 PROS. The signed transaction of the rejected step stays in the run folder; it would become
 valid if that address were ever funded.
 
 For another run, make another never-funded key (under a new file name). Signing is deterministic: the
@@ -80,9 +80,9 @@ node scripts/reproduce.ts --send --only faucet-sponsor --only faucet-direct-call
 node scripts/reproduce.ts --send --key-file .env --key-name WONTPAY_PRIVATE_KEY
 ```
 
-`--only` picks files. `--yes` does not ask. `--max-spend` (default 0.001 PHRS) is a
+`--only` picks files. `--yes` does not ask. `--max-spend` (default 0.001 PROS) is a
 [spend cap](#the-spend-cap).
-`faucet-quota-order` needs 0.006 of the 0.01 PHRS daily allowance, so one account can prove all
+`faucet-quota-order` needs 0.006 of the 0.01 PROS daily allowance, so one account can prove all
 three once a day.
 
 ## Direct calls
@@ -92,7 +92,7 @@ node dist/cli/main.js prove scenarios/faucet-direct-calls.yaml --key user=WONTPA
 ```
 
 Two ordinary transactions: the account claims its own request, which spends its own allowance, then
-another account's, which must not. Both are paid by the sender, about 0.00005 PHRS each. They are
+another account's, which must not. Both are paid by the sender, about 0.00005 PROS each. They are
 committed to like every step. Before signing, the node is asked again, and the step is not signed if
 the outcome **or** the simulated answer differs from what was committed. What can be asserted on
 chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
@@ -118,6 +118,8 @@ chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
    `--step <n>` (repeatable) only those steps of one file are planned and sent.
 2. Steps expected to be refused charge their sender, so they need `--allow-charged`. Steps expected
    to move a watched account's quota (`expect.moves`) spend it, so they need `--allow-moves`.
+   When the file declares no quota view, `prove` finds the sponsor's getter as `check` does and uses
+   it for the plan and the evidence, so what the pack records is what was read.
 3. The plan shows, per step, an estimate of what the sender pays and the most it could pay, then
    asks for `yes` (or takes `--yes`). The estimates come from the node's gas estimates, which have
    run above what was then charged. Only chain 688689 is accepted. An account that cannot pay for its
@@ -145,7 +147,7 @@ such a transaction included later, so read the note.
 
 ### The spend cap
 
-`--max-spend "0.001 PHRS"`: before each transaction, what the senders have paid in this run plus the
+`--max-spend "0.001 PROS"`: before each transaction, what the senders have paid in this run plus the
 estimate for that step must stay within it, or the run stops. It is a guard, not a guarantee, since
 the charge can differ from the estimate. The most the senders could pay is the "at most" column of the
 plan.

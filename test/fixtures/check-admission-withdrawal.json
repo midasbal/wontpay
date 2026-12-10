@@ -3,7 +3,7 @@
  "chainId": 688689,
  "endpointHost": "atlantic.dplabs-internal.com",
  "retrievedAt": "2026-12-08T08:54:48.268Z",
- "extendedAt": "2026-12-10T00:22:52.218Z",
+ "extendedAt": "2026-12-10T10:10:12.466Z",
  "blocks": [
   {
    "number": "34178936",
@@ -423,6 +423,40 @@
    ],
    "response": {
     "result": "0x"
+   }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x78435715f38A2F07b01B0301937857Fabfb3Ac43",
+     "data": "0x41c354d9000000000000000000000000ddb104e537a4a5ed29d302e55a3abe7f9ff8f479"
+    },
+    "0x2093de4"
+   ],
+   "response": {
+    "error": {
+     "code": 3,
+     "data": "0x",
+     "message": "execution reverted: "
+    }
+   }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x78435715f38A2F07b01B0301937857Fabfb3Ac43",
+     "data": "0xbfd2385e000000000000000000000000ddb104e537a4a5ed29d302e55a3abe7f9ff8f479"
+    },
+    "0x2093de4"
+   ],
+   "response": {
+    "error": {
+     "code": 3,
+     "data": "0x",
+     "message": "execution reverted: "
+    }
    }
   }
  ]

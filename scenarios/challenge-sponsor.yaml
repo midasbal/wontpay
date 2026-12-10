@@ -1,0 +1,83 @@
+# ChallengeSponsor, the organizers' sandbox for the Step 2 exercises, and their ReferenceApp. Read
+# only: no key, no funds, nothing is sent. Run:
+#   node dist/cli/main.js check scenarios/challenge-sponsor.yaml
+#
+# A and B hold a budget, C none; they are the organizers' public sandbox accounts, so the file
+# shows what the sponsor says to each of them today. Each step is judged as the next transaction
+# on its own. The fee is the node's gas price (10 gwei), which is what the starter kit signs, so
+# the quota reserved here is the kit's: 0.00053477 for a kit-sized run(1), 0.0015 for run(0).
+version: 1
+name: ChallengeSponsor, A B C and the ReferenceApp
+order: independent
+
+sponsor:
+  address: 0xfa219F1493D5ee63cEbC266327E40F0A299D431B
+
+# The sponsor's own getter. The next file leaves this out and wontpay finds it.
+quota:
+  view: remainingBudgetWei(address) returns (uint256)
+
+# No step by A or C may move B's quota: B's budget is independent.
+watch: [B]
+
+accounts:
+  A: 0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37
+  B: 0xB04977D980649AF3Ee1C53171980Bbfa281b3900
+  C: 0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a
+  app: 0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983
+
+steps:
+  # run(1) at the node's estimate of 44,564 plus a fifth, which is what the kit sends.
+  - name: B, the clean control, run(1) at the kit's size
+    from: B
+    to: app
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000001
+    gas: 53_477
+    maxFeePerGas: gasPrice
+    expect: { outcome: success, payer: sponsor, quota: reserved }
+
+  # Same call, no budget: the sponsor declines, the transaction is still included, C pays.
+  - name: C, no budget, the same call
+    from: C
+    to: app
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000001
+    gas: 53_477
+    maxFeePerGas: gasPrice
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+
+  # payerData plays no part in this sponsor's decision: naming A does not lend C A's budget.
+  - name: C names A in payerData
+    from: C
+    to: app
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000001
+    payerData: 0x000000000000000000000000bC90048754D1De57D46b6A74dab2D39E4d68Fe370000000000000000000000000000000000000000000000000000000000000001
+    gas: 53_477
+    maxFeePerGas: gasPrice
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+
+  # run(0) cannot be estimated, so the kit uses 150,000. The sponsor approves, the call reverts,
+  # the sponsor pays and A's quota is spent anyway.
+  - name: A, run(0), the sponsor approves and the call reverts
+    from: A
+    to: app
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000000
+    gas: 150_000
+    maxFeePerGas: gasPrice
+    expect: { outcome: app-revert, payer: sponsor, quota: reserved }
+
+  - name: A attaches 1 wei
+    from: A
+    to: app
+    value: 1
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000001
+    gas: 100_000
+    maxFeePerGas: gasPrice
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+
+  - name: A calls ping(), a function the sponsor does not allow
+    from: A
+    to: app
+    data: 0x5c36b186
+    gas: 100_000
+    maxFeePerGas: gasPrice
+    expect: { outcome: refused, payer: sender, quota: unchanged }

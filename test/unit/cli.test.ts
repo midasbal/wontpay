@@ -29,7 +29,7 @@ const e3 = loadFixture('E3');
 test('explain prints the verdict first and shows the payer gap', async () => {
   const { code, out } = await cli(['explain', e3.subject.txHash], replayRpc(e3));
   assert.equal(code, 0);
-  assert.match(out, /^The sender paid 0\.000034872 PHRS: the sponsor refused this request\.\n/);
+  assert.match(out, /^The sender paid 0\.000034872 PROS: the sponsor refused this request\.\n/);
   assert.match(out, /Receipt "payer" +0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356 {2}the sponsor/);
   assert.match(out, /Actually charged +0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479 {2}the sender/);
   assert.match(out, /maxFeePerGas form +success .*<- not what happened/);
@@ -66,7 +66,7 @@ test('a failed self-test still gives the verdict and says why there is no replay
   );
   const { code, out } = await cli(['explain', e3.subject.txHash], rpc);
   assert.equal(code, 0);
-  assert.match(out, /^The sender paid 0\.000034872 PHRS/);
+  assert.match(out, /^The sender paid 0\.000034872 PROS/);
   assert.match(out, /Replay omitted: the endpoint failed the self-test/);
 });
 

@@ -3,7 +3,7 @@
  "chainId": 688689,
  "endpointHost": "atlantic.dplabs-internal.com",
  "retrievedAt": "2026-12-08T10:32:37.025Z",
- "extendedAt": "2026-12-10T00:22:57.377Z",
+ "extendedAt": "2026-12-10T10:10:20.064Z",
  "blocks": [
   {
    "number": "34183171",
@@ -2743,6 +2743,13 @@
      "data": "0x",
      "message": "execution reverted: "
     }
+   }
+  },
+  {
+   "method": "eth_gasPrice",
+   "params": [],
+   "response": {
+    "result": "0x2540be400"
    }
   }
  ]

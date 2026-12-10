@@ -10,6 +10,7 @@ import { bold, count, gwei, signed } from './format.ts';
 
 const METHOD: Record<StepReport['method'], string> = {
   'sponsored-gas-price': 'node (gasPrice)',
+  'gas-finding': 'asked again at a higher limit',
   'direct-will-pay': 'direct willPay',
   'ordered-will-pay': 'ordered willPay',
   'direct-call': 'self-paid call',
@@ -51,7 +52,13 @@ function table(steps: StepReport[], overlay: boolean): string[] {
   );
 }
 
-function details(step: StepReport, index: number, shared: Set<string>, baseFee: bigint): string[] {
+function details(
+  step: StepReport,
+  index: number,
+  shared: Set<string>,
+  block: CheckReport['block'],
+): string[] {
+  const baseFee = block.baseFee;
   const { forms, gas, quota } = step;
   const lines = [`${index + 1}. ${step.name}  (line ${step.line}, from ${step.from.name})`];
   const add = (text: string) => lines.push(`   ${text}`);
@@ -65,6 +72,8 @@ function details(step: StepReport, index: number, shared: Set<string>, baseFee: 
       said.add(caveat);
     }
   }
+  // The sponsor's own preview, next to the node's verdict and never in place of it.
+  if (step.preview) add(step.preview.note);
   if (forms) {
     add(
       `${step.order === 'unaffected' ? '' : 'on its own: '}maxFeePerGas form ${forms.maxFee.outcome}; gasPrice form ${forms.gasPrice.outcome}; call alone ${forms.bodyOnly.outcome}` +
@@ -89,6 +98,19 @@ function details(step: StepReport, index: number, shared: Set<string>, baseFee: 
   add(
     `gas ${count(gas.limit)}${estimate}; maxFeePerGas ${gwei(gas.maxFeePerGas)}, tip ${gwei(gas.maxPriorityFeePerGas)}; ${step.willPay ? 'the claim would reserve' : 'reserves at most'} ${formatAmount(gas.reservation)}`,
   );
+  // The organizers' starter kit signs the node's gas price, not the base fee: say what that changes.
+  const { gasPrice } = block;
+  if (
+    quota !== null &&
+    gasPrice !== null &&
+    !step.willPay &&
+    gas.maxFeePerGas !== gasPrice &&
+    (step.outcome === 'success' || step.outcome === 'app-revert')
+  ) {
+    add(
+      `fee: maxFeePerGas ${gwei(gas.maxFeePerGas)} is not the node's gas price of ${gwei(gasPrice)}, which the starter kit signs. A policy that reserves gas x maxFeePerGas sets aside ${formatAmount(gas.reservation)} here and ${formatAmount(gas.limit * gasPrice)} at ${gwei(gasPrice)}.`,
+    );
+  }
   if (quota === 'unreadable') add('quota: unreadable');
   else if (quota) {
     add(
@@ -128,11 +150,17 @@ const WORDS = [
   '  - asked again: the same request put to the node at another gas limit, to see whether the limit changes the answer.',
 ];
 
+const PREVIEW_WORD =
+  "  - the sponsor's own preview: a read-only function of the sponsor that says what it would decide. It is read next to the node's answer, never in place of it.";
+
 /** What is unknown in the same way for every step is said once. */
 function sharedUnknowns(steps: StepReport[]): Set<string> {
   const unknown = (step: StepReport) =>
     step.admission.filter((c) => c.status === 'unknown').map((c) => c.detail);
-  const [first, ...rest] = steps.map(unknown);
+  // A direct call to willPay is an ordinary transaction, judged by other rules: it has no say in
+  // what every sponsored step has in common.
+  const sponsored = steps.filter((step) => step.forms !== null);
+  const [first, ...rest] = (sponsored.length > 0 ? sponsored : steps).map(unknown);
   return new Set(first?.filter((detail) => rest.every((other) => other.includes(detail))));
 }
 
@@ -172,11 +200,18 @@ export function renderCheck(report: CheckReport, color: boolean): string {
       color,
     ),
     '',
-    ...report.steps.flatMap((step, i) => [...details(step, i, shared, report.block.baseFee), '']),
+    ...report.steps.flatMap((step, i) => [...details(step, i, shared, report.block), '']),
     'Applies to every step',
     ...[...report.caveats, ...shared].map((caveat) => `  - ${caveat}`),
     '',
-    ...(report.steps.some((step) => step.forms) ? ['Words used here', ...WORDS, ''] : []),
+    ...(report.steps.some((step) => step.forms)
+      ? [
+          'Words used here',
+          ...WORDS,
+          ...(report.steps.some((step) => step.preview) ? [PREVIEW_WORD] : []),
+          '',
+        ]
+      : []),
     `Endpoint ${report.selfTest.host} passed ${report.selfTest.checks.length} self-test checks.`,
   ];
   return `${lines.join('\n')}\n`;

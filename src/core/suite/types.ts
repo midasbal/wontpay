@@ -5,7 +5,8 @@ import type { Outcome, Payer } from '../outcome/types.ts';
 import type { PolicySpec } from '../setup/types.ts';
 
 /** `base`: the base fee of the block the check runs at. Otherwise wei. */
-export type Fee = 'base' | bigint;
+/** `gasPrice`: the node's own eth_gasPrice, which the organizers' starter kit signs. */
+export type Fee = 'base' | 'gasPrice' | bigint;
 
 /** How the quota view must change: not at all, down by gas x maxFeePerGas, or by this much. */
 export type QuotaExpectation = 'unchanged' | 'reserved' | bigint;
@@ -18,6 +19,17 @@ export interface QuotaView {
   /** Which returned word is the remaining quota. */
   field: number;
   words: number;
+}
+
+/** A sponsor's read-only preview of its decision (suite/preview.ts). */
+export interface PreviewView {
+  /** Contract asked, normally the sponsor. */
+  target: Address;
+  functionName: string;
+  /** Names of the decision numbers; index 0 approves. */
+  decisions: readonly string[];
+  /** True when it was not declared in the file but recognised by the shape of the sponsor. */
+  found?: boolean;
 }
 
 /**
@@ -81,6 +93,8 @@ export interface Suite {
   order: 'sequential' | 'independent';
   waterLevel: WaterLevel | null;
   quota: QuotaView | null;
+  /** Declared in the file; where it is absent and the sponsor has the kit's shape, it is found. */
+  preview?: PreviewView | null;
   /** Account names whose quota must not move on a step that is not theirs (suite/watch.ts). */
   watch: string[];
   accounts: Record<string, Address>;

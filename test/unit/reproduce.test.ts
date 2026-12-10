@@ -88,7 +88,7 @@ test('every bundled pack and scenario is an item', () => {
       .filter((item) => item.startsWith('verify '))
       .map((item) => item.slice(7)),
   );
-  assert.equal(bundledScenarios().length, 15);
+  assert.equal(bundledScenarios().length, 17);
   for (const proof of PROOFS) {
     assert.ok(bundledScenarios().includes(proof.file));
     // The likely cost shown before sending is read from our recorded run.
@@ -133,7 +133,7 @@ test('stage 2 makes its keys, then stops on an unfunded account with the faucets
   const first = await ran(argv, { ...io, rpc: chain.rpc });
   assert.equal(first.code, 5, first.out);
   const address = /Fund YOUR account: (0x[0-9a-fA-F]{40})/.exec(first.out)?.[1] as string;
-  assert.match(first.out, /holds 0 PHRS, and these proofs need/);
+  assert.match(first.out, /holds 0 PROS, and these proofs need/);
   for (const faucet of FAUCETS) assert.ok(first.out.includes(faucet));
   assert.match(first.out, /is a guard, not a guarantee\.\nNothing was sent\./);
   assert.doesNotMatch(first.out, /is enough/);

@@ -121,7 +121,7 @@ test('case d: far above what is needed, the quota set aside is shown with its nu
   assert.equal(high?.gas.finding, null);
   const note = high?.caveats.find((c) => c.includes('more than twice')) ?? '';
   assert.match(note, /gas limit 5,000,000 is more than twice the node's estimate of 75,542/);
-  assert.match(note, /0\.005 PHRS here against 0\.000075542 PHRS at the estimate/);
+  assert.match(note, /0\.005 PROS here against 0\.000075542 PROS at the estimate/);
   assert.match(note, /not given back/);
   // A request that gives no reason to warn gets no warning.
   assert.ok(!report.steps[3]?.caveats.some((c) => c.includes('more than twice')));
@@ -130,7 +130,7 @@ test('case d: far above what is needed, the quota set aside is shown with its nu
   assert.deepEqual([refused?.outcome, refused?.gas.finding?.cause], ['refused', 'too-high']);
   assert.match(
     refused?.gas.finding?.summary ?? '',
-    /refuses the gas limit 15,000,000 and approves 83,096\..*0\.015 PHRS at 15,000,000 and 0\.000083096 PHRS at 83,096/,
+    /refuses the gas limit 15,000,000 and approves 83,096\..*0\.015 PROS at 15,000,000 and 0\.000083096 PROS at 83,096/,
   );
 });
 
@@ -168,7 +168,7 @@ test('preflight returns the cause and a limit that works as data', async () => {
     data: step.data,
     gas: step.gas,
   };
-  const got = await preflight(replayRpc(fixture), request);
+  const got = await preflight(replayRpc(fixture), request, { detectQuota: false });
   assert.equal(got.outcome, 'refused');
   assert.deepEqual(
     [got.gasFinding?.cause, got.gasFinding?.suggestedGas, got.gasFinding?.limit],
@@ -179,7 +179,11 @@ test('preflight returns the cause and a limit that works as data', async () => {
   assert.ok(got.caveats.includes(got.gasFinding?.summary as string));
   // A request that is fine says nothing of gas.
   const fine = suite.steps[3] as (typeof suite.steps)[number];
-  const ok = await preflight(replayRpc(fixture), { ...request, data: fine.data, gas: fine.gas });
+  const ok = await preflight(
+    replayRpc(fixture),
+    { ...request, data: fine.data, gas: fine.gas },
+    { detectQuota: false },
+  );
   assert.deepEqual([ok.outcome, ok.gasFinding], ['success', null]);
 });
 
@@ -228,7 +232,7 @@ test('the report shows the finding under the verdict, and the new words', async 
   assert.equal(got.code, 0, got.out + got.err);
   assert.match(
     got.out,
-    /\n {3}verdict: reverts, while the call alone succeeds\n {3}The gas limit 30,000 covers/,
+    /\n {3}verdict: willPay runs out of gas at 30,000 gas: .*\n {3}The gas limit 30,000 covers/,
   );
   assert.doesNotMatch(got.out, /note: The gas limit 30,000 covers/);
   for (const word of ['app-revert:', 'intrinsic cost:', 'asked again:']) {

@@ -20,6 +20,7 @@ import {
   recoverTransactionAddress,
   stringToHex,
   type TransactionSerialized,
+  toFunctionSelector,
 } from 'viem';
 import {
   createRpc,
@@ -56,6 +57,7 @@ interface Mined {
 
 const word = (value: bigint) => pad(numberToHex(value));
 const WILL_PAY = '0x1e0cf379';
+const ALLOWANCE_OF = toFunctionSelector('allowanceOf(address)');
 const claimOf = (data: Hex) => decodeFunctionData({ abi: sponsorAbi, data }).args[0];
 
 /** What the constructed sponsor's willPay does with a request, as `caller`. */
@@ -97,6 +99,8 @@ export interface Options {
   willPayGas?: bigint;
   /** The call itself always reverts, whoever sends it. */
   bodyReverts?: boolean;
+  /** The node's eth_gasPrice. Default: the base fee. */
+  gasPrice?: bigint;
 }
 
 export function constructedChain(
@@ -323,7 +327,10 @@ export function constructedChain(
       return ok(word(approved ? 1n : 0n));
     }
     if (request.to === SPONSOR) {
-      return ok(view(state, SPONSOR, request.data as Hex));
+      // Only allowanceOf and the multicall are views of this sponsor; any other getter reverts.
+      return request.data?.startsWith(ALLOWANCE_OF)
+        ? ok(view(state, SPONSOR, request.data as Hex))
+        : reverted;
     }
     return options.bodyReverts ? reverted : ok('0x');
   }
@@ -335,6 +342,8 @@ export function constructedChain(
       switch (method) {
         case 'eth_chainId':
           return ok(numberToHex(options.chainId ?? 688689n));
+        case 'eth_gasPrice':
+          return ok(numberToHex(options.gasPrice ?? BASE_FEE));
         case 'eth_blockNumber':
           return ok(numberToHex(head()));
         case 'eth_getBlockByNumber':

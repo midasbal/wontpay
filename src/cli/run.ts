@@ -101,7 +101,7 @@ prove
   --allow-moves           send steps expected to move a watched account's quota
   --step <n>              send only this step of the file; repeatable
   --max-spend <amount>    stop if what was paid plus the next estimate would pass this, such
-                          as "0.001 PHRS"; a guard, not a guarantee
+                          as "0.001 PROS" (PHRS, the former name, is accepted); a guard, not a guarantee
   --committer <name>      account that sends the commitment; default: the first able sender
   --pack <dir>            where to put the evidence pack; default inside the run folder
   --yes                   do not ask before sending
@@ -373,7 +373,7 @@ async function runSnapshot(files: string[], values: Values, io: Io): Promise<num
   const suites = loadSuites(files, values, io);
   const rpc = endpoint(values, io);
   const snapshots: Snapshot[] = [];
-  for (const suite of suites) snapshots.push(await snapshot(rpc, suite));
+  for (const suite of suites) snapshots.push(await snapshot(rpc, suite, { detectQuota: true }));
   const document = toJson({
     schemaVersion: 1,
     kind: 'wontpay-snapshot',
@@ -443,7 +443,8 @@ function cap(values: Values): { maxSpend?: bigint } {
   const text = values['max-spend'];
   if (text === undefined) return {};
   const maxSpend = parseAmount(text);
-  if (maxSpend === null) throw new InputError('--max-spend must be wei, "<n> gwei" or "<n> PHRS".');
+  if (maxSpend === null)
+    throw new InputError('--max-spend must be wei, "<n> gwei" or "<n> PROS" (or PHRS).');
   return { maxSpend };
 }
 

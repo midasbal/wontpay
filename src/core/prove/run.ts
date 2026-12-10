@@ -189,6 +189,8 @@ async function simulateNow(
       number: quantity(header.number, 'block number'),
       baseFee: quantity(header.baseFeePerGas, 'base fee'),
       timestamp: quantity(header.timestamp, 'timestamp'),
+      // The plan holds every fee in wei, so the node's gas price is not needed here.
+      gasPrice: null,
     };
     if (block.number >= notBefore) {
       const at = numberToHex(block.number);
@@ -197,7 +199,10 @@ async function simulateNow(
       const suite = suiteOf(state.plan);
       const planned = stepOf(state.plan, step);
       const claimed = { address: step.willPay?.sender ?? step.sender, nonce: account.nonce };
-      const judged = await judgeStep(rpc, suite, planned, account, vault, block, claimed);
+      // A refusal predicted from a finding about gas (willPay runs out of gas) is judged the same way:
+      // asked again at a sufficient limit, so that the same answer is reached.
+      const diagnose = step.prediction.outcome === 'refused';
+      const judged = await judgeStep(rpc, suite, planned, account, vault, block, claimed, diagnose);
       const { outcome, method, detail, returns } = judged;
       // Every watched account but the sender, with the change the file commits to: none, a
       // declared move, or for the claimed account of a direct call its stated quota change.

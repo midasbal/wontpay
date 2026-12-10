@@ -170,7 +170,19 @@ and evidence in [PROVE.md](PROVE.md).
    comes from where it failed: below the intrinsic cost (computed here, observed against the node),
    a sponsored revert (`willPay` out of gas), a sponsored "out of gas" (the call), or a refusal at a
    limit that is approved lower. A copy that disagrees with the setup run is checked this way before
-   storage is blamed. 2 or 3 requests, and none for a success.
+   storage is blamed. 2 or 3 requests, and none for a success. When the finding is `sponsor-check`
+   the step is judged from the finding (`method` `gas-finding`): `refused`, payer the sender, quota
+   unchanged, at any fee, because an out-of-gas inside `willPay` rolls back its writes. The step is
+   then not given to the ordering driver, which would otherwise see it as a sponsored success.
+6a. Quota and preview (`core/suite/quota.ts`, `preview.ts`, `fee.ts`). With no `quota` section,
+   `findQuotaView` asks the first account's `remainingBudgetWei(address)`, then `allowanceOf(address)`,
+   one request each, in `check`, `preflight` and `prove` (the `snapshot` that `verify` runs asks
+   nothing it did not ask when the pack was made, so old packs verify unchanged). When the view
+   is `remainingBudgetWei` on the sponsor, the ChallengeSponsor shape, or the file declares `preview:`,
+   `readPreview` asks `checkPayment` once per sponsored step and `comparePreview` puts its reason next
+   to the node's verdict as `agree`, `disagree` or `unclear`. The preview is never an input to the
+   verdict. `maxFeePerGas: gasPrice` is resolved by `resolveFee` from `eth_gasPrice`, read once per
+   check when a quota exists or a fee asks for it.
 7. Order (below), compare with expectations. A step the sponsor approves whose call reverts says,
    in one sentence, what that costs: included, sponsor charged, quota used.
 

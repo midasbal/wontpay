@@ -101,7 +101,7 @@ test('check fails a step that moves a bystander', async (t) => {
   const got = await cli(check, chain.rpc);
   assert.equal(got.code, 1, got.out + got.err);
   assert.match(got.out, /quota of watched account stranger/);
-  assert.match(got.out, /watched: stranger MOVED by -0\.000000000000001 PHRS/);
+  assert.match(got.out, /watched: stranger MOVED by -0\.000000000000001 PROS/);
 });
 
 test('a bystander moved only on chain stops the run and fails verification', async (t) => {
@@ -153,7 +153,7 @@ test('a declared move passes check, needs a flag to send, and is verified', asyn
   );
   const checked = await cli(check, chain.rpc);
   assert.equal(checked.code, 0, checked.out + checked.err);
-  assert.match(checked.out, /stranger moved by -0\.000000000000001 PHRS, as the file expects/);
+  assert.match(checked.out, /stranger moved by -0\.000000000000001 PROS, as the file expects/);
 
   const refused = await cli(prove, chain.rpc, 'yes');
   assert.equal(refused.code, 5, refused.out);

@@ -15,16 +15,20 @@ const stepRequest = (i: number): PreflightRequest => {
     to: step.to,
     payer: suite.sponsor.address,
     gas: step.gas,
-    ...(step.maxPriorityFeePerGas === 'base'
-      ? { maxPriorityFeePerGas: 1_000_000_000n }
-      : { maxPriorityFeePerGas: step.maxPriorityFeePerGas }),
+    maxPriorityFeePerGas:
+      step.maxPriorityFeePerGas === 'base' || step.maxPriorityFeePerGas === 'gasPrice'
+        ? 1_000_000_000n
+        : step.maxPriorityFeePerGas,
   };
 };
 
 test('preflight answers each request as check answers the same step', async () => {
   const report = await check(replayRpc(fixture), suite, options);
   for (const i of [0, 1, 3]) {
-    const got = await preflight(replayRpc(fixture), stepRequest(i), options);
+    const got = await preflight(replayRpc(fixture), stepRequest(i), {
+      ...options,
+      detectQuota: false,
+    });
     const step = report.steps[i] as (typeof report.steps)[number];
     assert.deepEqual(
       [got.outcome, got.payer, got.method, got.feeFormsDisagree, got.reservation],
@@ -37,7 +41,10 @@ test('preflight answers each request as check answers the same step', async () =
 });
 
 test('an approved request comes back ready to sign, with what is not known', async () => {
-  const got = await preflight(replayRpc(fixture), stepRequest(0), options);
+  const got = await preflight(replayRpc(fixture), stepRequest(0), {
+    ...options,
+    detectQuota: false,
+  });
   assert.deepEqual([got.outcome, got.payer], ['success', 'sponsor']);
   assert.ok(got.gasEstimate !== null && got.gasEstimate <= got.transaction.gas);
   assert.equal(got.reservation, 100_000n * got.block.baseFee);
@@ -51,7 +58,10 @@ test('an approved request comes back ready to sign, with what is not known', asy
 });
 
 test('a request the maxFee form approves and the node refuses is not a success', async () => {
-  const got = await preflight(replayRpc(fixture), stepRequest(1), options);
+  const got = await preflight(replayRpc(fixture), stepRequest(1), {
+    ...options,
+    detectQuota: false,
+  });
   assert.deepEqual([got.outcome, got.payer], ['refused', 'sender']);
   assert.equal(got.feeFormsDisagree, true);
   assert.deepEqual([got.forms.maxFee.outcome, got.forms.gasPrice.outcome], ['success', 'refused']);

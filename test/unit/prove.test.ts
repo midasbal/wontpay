@@ -247,8 +247,8 @@ test('an account without funds is told so, with the faucets', async (t) => {
   const chain = constructedChain({});
   const got = await cli(prove, chain.rpc, 'yes');
   assert.equal(got.code, 5, got.out + got.err);
-  assert.match(got.err, /user \(0x[0-9a-fA-F]{40}\) holds 0 PHRS and does not exist on chain yet/);
-  assert.match(got.err, /Nothing was signed or sent\.\nSend it testnet PHRS/);
+  assert.match(got.err, /user \(0x[0-9a-fA-F]{40}\) holds 0 PROS and does not exist on chain yet/);
+  assert.match(got.err, /Nothing was signed or sent\.\nSend it testnet PROS/);
   assert.match(got.err, /port\.pharos\.xyz\/faucet/);
   assert.match(got.err, /A spend cap \(--max-spend\) is a guard, not a guarantee\./);
   assert.doesNotMatch(got.err, /is enough/);
@@ -275,7 +275,7 @@ test('an unfinished run is mentioned before a new one, and resume shows what is 
   assert.equal(shown.code, 5);
   assert.match(shown.out, /2 of 3 steps are open/);
   assert.match(shown.out, /over +user +refused, sender +to sign/);
-  assert.match(shown.out, /To sign and send: 2 transaction\(s\)\. At most [\d.]+ PHRS more/);
+  assert.match(shown.out, /To sign and send: 2 transaction\(s\)\. At most [\d.]+ PROS more/);
   assert.equal(chain.sent.length, 2, 'looking sends nothing');
 });
 

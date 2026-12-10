@@ -1,0 +1,79 @@
+# ChallengeSponsor and the gas limit: what wontpay says when the limit is the problem, on the
+# organizers' sandbox. Read only: no key, no funds, nothing is sent. Run:
+#   node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
+#
+# This file declares no quota view and no sponsor preview: wontpay asks the sponsor for
+# remainingBudgetWei(address), finds it, and reads the sponsor's own checkPayment preview next to
+# the node's answer. Where the two differ, the report says so. Each step is judged on its own.
+version: 1
+name: ChallengeSponsor gas limits
+order: independent
+
+sponsor:
+  address: 0xfa219F1493D5ee63cEbC266327E40F0A299D431B
+
+accounts:
+  A: 0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37
+  B: 0xB04977D980649AF3Ee1C53171980Bbfa281b3900
+  app: 0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983
+
+steps:
+  # run(1) with its data costs 21,510 before anything runs (21,000 plus the floor of 10 gas a token).
+  - name: 21,500 gas, below the intrinsic cost
+    from: A
+    to: app
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000001
+    gas: 21_500
+    maxFeePerGas: gasPrice
+    expect: { outcome: rejected, payer: nobody }
+
+  # Enough for the transaction, not for willPay: the sponsor's check runs out of gas. The sponsor's
+  # preview says Approved; on the node the request is refused and A pays. Same reading at either fee.
+  - name: 30,000 gas at the base fee, willPay runs out of gas
+    from: A
+    to: app
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000001
+    gas: 30_000
+    expect: { outcome: refused, payer: sender }
+
+  - name: 30,000 gas at the node's gas price, the same
+    from: A
+    to: app
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000001
+    gas: 30_000
+    maxFeePerGas: gasPrice
+    expect: { outcome: refused, payer: sender }
+
+  # The kit's size at the base fee: a tenth of what the kit reserves at the node's gas price.
+  - name: 53,477 gas at the base fee, the kit's size
+    from: B
+    to: app
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000001
+    gas: 53_477
+    expect: { outcome: success, payer: sponsor }
+
+  # The sponsor's cap, and one above it. The reservation is the limit, never given back.
+  - name: 300,000 gas, the sponsor's cap
+    from: A
+    to: app
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000001
+    gas: 300_000
+    maxFeePerGas: gasPrice
+    expect: { outcome: success, payer: sponsor }
+
+  - name: 300,001 gas, one above the cap
+    from: A
+    to: app
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000001
+    gas: 300_001
+    maxFeePerGas: gasPrice
+    expect: { outcome: refused, payer: sender }
+
+  # The vault's maximum gas price is 20 gwei: the node turns this away and nobody pays.
+  - name: a fee of 21 gwei, above the vault's maximum
+    from: A
+    to: app
+    data: 0xa444f5e90000000000000000000000000000000000000000000000000000000000000001
+    gas: 53_477
+    maxFeePerGas: 21 gwei
+    expect: { outcome: rejected, payer: nobody }

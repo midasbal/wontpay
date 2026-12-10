@@ -15,6 +15,7 @@ import type { RpcResponse } from '../rpc/transport.ts';
 import type { PolicyArtifact } from '../setup/types.ts';
 import { runSequence, type SequenceStep } from '../simulate/sequence.ts';
 import { type CheckReport, check, prepare, type StepReport } from '../suite/check.ts';
+import { resolveFee } from '../suite/fee.ts';
 import { parseSuite } from '../suite/parse.ts';
 import type { Fee, Suite, SuiteStep } from '../suite/types.ts';
 import { type Draft, type Expected, type Spec, writeScenario } from './scenario.ts';
@@ -195,7 +196,9 @@ export async function probe(
   const watch = suite.quota ? [...new Set([...suite.watch, base.from])] : [];
 
   const reads = pinned(rpc);
+  // The file's own quota view is what a probe watches: it asks the sponsor for none besides.
   const checkOptions = {
+    detectQuota: false,
     ...(options.policy ? { policy: options.policy } : {}),
     ...(options.selfTestPayer ? { selfTestPayer: options.selfTestPayer } : {}),
   };
@@ -279,7 +282,7 @@ export async function probe(
 
   // ---------- the numeric fields, searched with willPay ----------
   const stage = await prepare(reads, parsed(draft([request], 'independent')), checkOptions);
-  const resolve = (fee: Fee) => (fee === 'base' ? block.baseFee : fee);
+  const resolve = (fee: Fee) => resolveFee(fee, block);
   const context: PaymentContext = {
     chainId: suite.chainId,
     sender: account,

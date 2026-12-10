@@ -1,7 +1,9 @@
 import {
   formatAmount,
   formatRounded,
+  formatRoundedUp,
   type LedgerState,
+  MEANING_NOTE,
   type PlanSummary,
   type ProveEvent,
   type ProveResult,
@@ -49,8 +51,8 @@ export function renderPlan(
       step.from,
       `${step.prediction.outcome}, ${step.prediction.payer}`,
       formatRounded(cost?.expected ?? 0n),
-      formatRounded(cost?.senderWorst ?? 0n),
-      formatRounded(cost?.sponsorWorst ?? 0n),
+      formatRoundedUp(cost?.senderWorst ?? 0n),
+      formatRoundedUp(cost?.sponsorWorst ?? 0n),
       quota === null ? '' : quota === '0' ? 'unchanged' : signedRounded(BigInt(quota)),
     ];
   });
@@ -99,8 +101,8 @@ export function renderPlan(
     `Transactions: ${plan.steps.length + 1}. Estimated cost to the senders in all: ${formatRounded(summary.expected)}${cap === undefined ? '' : `, spend cap ${formatAmount(cap)}`}.`,
     "Estimates come from the node's gas estimates, which have run above what was then charged.",
     `At most, if every fee limit were reached: ${Object.entries(summary.worst)
-      .map(([name, amount]) => `${name} ${formatRounded(amount)}`)
-      .join(', ')}, sponsor vault ${formatRounded(summary.sponsorWorst)}.`,
+      .map(([name, amount]) => `${name} ${formatRoundedUp(amount)}`)
+      .join(', ')}, sponsor vault ${formatRoundedUp(summary.sponsorWorst)}.`,
     ...marks,
     '',
   ];
@@ -129,7 +131,7 @@ export function renderResume(state: LedgerState, paid: bigint, runDir: string): 
         `${step.prediction.outcome}, ${step.prediction.payer}`,
         entry ? 'signed, looked up' : 'to sign',
         formatRounded(cost.expected),
-        formatRounded(cost.senderWorst),
+        formatRoundedUp(cost.senderWorst),
       ],
     ];
   });
@@ -145,7 +147,7 @@ export function renderResume(state: LedgerState, paid: bigint, runDir: string): 
     '',
     ...table([header, ...rows]),
     '',
-    `To sign and send: ${toSign} transaction(s). At most ${formatRounded(most)} more from the senders.`,
+    `To sign and send: ${toSign} transaction(s). At most ${formatRoundedUp(most)} more from the senders.`,
     'A signed transaction is never signed again.',
     '',
   ];
@@ -178,6 +180,9 @@ export function renderResult(
   for (const [i, entry] of state.steps.entries()) {
     if (entry?.observed && !entry.observed.included && entry.send?.error) {
       lines.push(`Step ${i + 1}, the node's answer to the send: ${entry.send.error}`);
+      for (const note of entry.notes ?? []) {
+        if (note.startsWith(MEANING_NOTE)) lines.push(`  ${note}`);
+      }
     }
   }
   lines.push(

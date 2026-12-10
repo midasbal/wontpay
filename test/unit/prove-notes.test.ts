@@ -4,7 +4,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { renderPlan } from '../../src/cli/render-prove.ts';
-import { formatRounded, type PlanStep, type PlanSummary } from '../../src/core/index.ts';
+import {
+  formatAmount,
+  formatRounded,
+  formatRoundedUp,
+  type PlanStep,
+  type PlanSummary,
+} from '../../src/core/index.ts';
 import { stepCost } from '../../src/core/prove/plan.ts';
 import { constructedChain } from '../helpers/chain.ts';
 import { FUNDED, workspace } from '../helpers/run.ts';
@@ -20,8 +26,14 @@ test('prove saves what it noticed about a step into the pack, and verify shows i
   const third = json(join(pack, 'steps/03.json'));
   assert.deepEqual(third.notes, [
     third.notes[0],
+    third.notes[1],
     `At the end of the run, block ${json(join(pack, 'snapshot-after.json')).block.number}, the node still lists it as pending, and no block up to there holds it.`,
   ]);
+  // The node's error 80004, said in words, saved as it was said.
+  assert.match(
+    third.notes[1],
+    /^What the error means: The transaction was not included, so nobody paid\. The sender account does not exist on chain yet\. To change it: /,
+  );
   assert.match(
     third.notes[0],
     /^the node refused it but still lists it as pending\. No block up to \d+ holds it\.$/,
@@ -67,8 +79,10 @@ test('a node that does not list the refused bytes leaves the end-of-run note alo
   assert.equal((await cli(prove, chain.rpc, 'yes')).code, 0);
   const third = json(join(pack, 'steps/03.json'));
   assert.deepEqual(third.notes, [
+    third.notes[0],
     `At the end of the run, block ${json(join(pack, 'snapshot-after.json')).block.number}, the node does not list it.`,
   ]);
+  assert.match(third.notes[0], /^What the error means: /);
 });
 
 const step = (over: Record<string, unknown>): PlanStep =>
@@ -142,5 +156,32 @@ test('the plan table shows a step that attaches 1 wei without the stray digits',
   const shown = renderPlan(summary, undefined, false);
   assert.doesNotMatch(shown, /0\.0003000000000/);
   const row = shown.split('\n').find((line) => line.includes('attaches 1 wei')) as string;
-  assert.equal(row.match(/0\.0003 PROS/g)?.length, 3, row);
+  // The estimate and the exact sponsor figure read 0.0003; the sender bound beside them is rounded up, never below the truth.
+  assert.equal(row.match(/0\.0003 PROS/g)?.length, 2, row);
+  assert.equal(row.match(/0\.000300000001 PROS/g)?.length, 1, row);
+  assert.match(shown, /At most, if every fee limit were reached: user 0\.000300000001 PROS/);
+});
+
+test('an upper bound is rounded up and an estimate is not: the 534770000000001 wei case', () => {
+  const wei = 534_770_000_000_001n;
+  assert.equal(formatRounded(wei), '0.00053477 PROS');
+  assert.equal(formatRoundedUp(wei), '0.000534770001 PROS');
+  // The truth, printed exactly, is what the rounded bound must not fall below.
+  assert.equal(formatAmount(wei), '0.000534770000000001 PROS');
+  // An exact value, and one of nine digits or fewer, are not moved.
+  assert.equal(formatRoundedUp(53_477n * 10_000_000_000n), '0.00053477 PROS');
+  assert.equal(formatRoundedUp(1n), '0.000000000000000001 PROS');
+  assert.equal(formatRoundedUp(0n), '0 PROS');
+  // Over many values, the rounded bound never falls below the value, and the estimate stays near it.
+  const parse = (shown: string) => {
+    const [whole = '0', frac = ''] = shown.replace(' PROS', '').split('.');
+    return BigInt(whole) * 10n ** 18n + BigInt(frac.padEnd(18, '0'));
+  };
+  for (let n = 1n; n < 40n; n += 1n) {
+    const value = 7_919n ** n + n;
+    assert.ok(parse(formatRoundedUp(value)) >= value, `${value}`);
+    assert.ok(parse(formatRoundedUp(value)) - value < value / 10n ** 8n + 1n, `${value}`);
+  }
+  // A negative bound moves towards zero: up is towards the larger number.
+  assert.equal(formatRoundedUp(-534_770_000_000_001n), '-0.00053477 PROS');
 });

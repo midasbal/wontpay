@@ -291,7 +291,8 @@ reported as the five minute one.
 | HTTP 5xx, timeout | transport | retry reads up to 3 times with backoff |
 | anything else | unknown | `undetermined`, show the raw message |
 
-An unknown error is never reported as a refusal. `eth_sendRawTransaction` is never retried
+An unknown error is never reported as a refusal. What each error means, and whether we saw it
+ourselves or comes from the specification, is in [PREFLIGHT.md](PREFLIGHT.md#when-the-node-answers-with-an-error). `eth_sendRawTransaction` is never retried
 automatically.
 
 Errcodes 164, 165 and 166 are **about the vault as it is now**, whatever block the call names

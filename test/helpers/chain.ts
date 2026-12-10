@@ -33,6 +33,7 @@ import {
 import { DRIVER_CODE } from '../../src/core/simulate/driver-code.ts';
 import { driverAbi } from '../../src/core/simulate/sequence.ts';
 
+const PAUSED = '0x5c975abb';
 export const SPONSOR: Address = '0x2222222222222222222222222222222222222222';
 const REGISTRY = '0x6971878d08a820dcd2ac83a879752788ade4f6c5';
 const BASE_FEE = 10n;
@@ -101,6 +102,8 @@ export interface Options {
   bodyReverts?: boolean;
   /** The node's eth_gasPrice. Default: the base fee. */
   gasPrice?: bigint;
+  /** What the sponsor's paused() returns. Left out, the sponsor has no such getter. */
+  paused?: boolean;
 }
 
 export function constructedChain(
@@ -116,6 +119,7 @@ export function constructedChain(
   const mined = new Map<number, Mined>();
   const byHash = new Map<string, Mined>();
   const sent: Hex[] = [];
+  let pausedAsked = 0;
   const FIRST = 100;
   const head = () => FIRST + states.length - 1;
   const numberOf = (tag: unknown) =>
@@ -224,7 +228,9 @@ export function constructedChain(
     const tx = parseSponsoredTx(raw);
     const from = await recoverSender(tx);
     if (!exists(state, from)) {
-      return { error: { code: -32000, message: 'constructed: sender account not found' } };
+      return {
+        error: { code: -32600, message: 'errcode: 80004, errmsg: INVALID_ACCOUNT_ADDRESS' },
+      };
     }
     const sender = account(state, from);
     const approved = tx.gas * BASE_FEE <= sender.quota;
@@ -326,6 +332,10 @@ export function constructedChain(
       const approved = authorizes(ctx, request.from as string, account(state, ctx.sender).quota);
       return ok(word(approved ? 1n : 0n));
     }
+    if (request.to === SPONSOR && request.data?.startsWith(PAUSED)) {
+      pausedAsked += 1;
+      return options.paused === undefined ? reverted : ok(word(options.paused ? 1n : 0n));
+    }
     if (request.to === SPONSOR) {
       // Only allowanceOf and the multicall are views of this sponsor; any other getter reverts.
       return request.data?.startsWith(ALLOWANCE_OF)
@@ -408,5 +418,5 @@ export function constructedChain(
   const drain = () => {
     for (const entry of stateAt('latest').accounts.values()) entry.quota = 0n;
   };
-  return { rpc: createRpc({ transport }), sent, drain };
+  return { rpc: createRpc({ transport }), sent, drain, asked: () => ({ paused: pausedAsked }) };
 }

@@ -167,6 +167,20 @@ export function formatRounded(wei: bigint): string {
   return `${wei < 0n ? '-' : ''}${formatUnits(rounded, 18)} ${ATLANTIC.symbol}`;
 }
 
+/**
+ * For an upper bound ("at most", a worst case): the same 9 significant digits, rounded up, so that
+ * what is shown is never below what could be charged. 534770000000001 wei prints as
+ * 0.000534770001 PROS, where `formatRounded` shows the estimate 0.00053477 PROS.
+ */
+export function formatRoundedUp(wei: bigint): string {
+  const size = wei < 0n ? -wei : wei;
+  const drop = Math.max(0, size.toString().length - ROUNDED_DIGITS);
+  const unit = 10n ** BigInt(drop);
+  // Up is towards +infinity: a negative bound loses digits instead.
+  const rounded = wei < 0n ? -((size / unit) * unit) : ((size + unit - 1n) / unit) * unit;
+  return `${formatUnits(rounded, 18)} ${ATLANTIC.symbol}`;
+}
+
 /** The verdict as one plain sentence. */
 export function summarize(story: Explanation): string {
   const amount = formatAmount(story.fee.amount);

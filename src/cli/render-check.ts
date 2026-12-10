@@ -191,6 +191,9 @@ export function renderCheck(report: CheckReport, color: boolean): string {
     bold(report.name, color),
     `${report.source}: sponsor ${report.overlay ? `none deployed, ${report.overlay.contract} overlaid` : report.sponsor}`,
     `block ${report.block.number}, base fee ${gwei(report.block.baseFee)}. Simulation only: nothing is sent.`,
+    ...(report.sponsorState.paused === true
+      ? ['The sponsor says it is paused (paused() returns true): it refuses every request.']
+      : []),
     '',
     ...(report.overlay ? [...overlayLines(report.overlay, color), ''] : []),
     ...table(report.steps, report.overlay !== null),

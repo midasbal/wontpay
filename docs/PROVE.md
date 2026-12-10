@@ -129,7 +129,10 @@ chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
    it for the plan and the evidence, so what the pack records is what was read.
 3. The plan shows, per step, an estimate of what the sender pays and the most it could pay, then
    asks for `yes` (or takes `--yes`). The estimates come from the node's gas estimates, which have
-   run above what was then charged. Only chain 688689 is accepted. An account that cannot pay for its
+   run above what was then charged. An estimate is shown to nine significant digits; an upper bound
+   (the "at most" column and the worst cases under the table) is rounded up to the same nine, never
+   down; what was paid is never rounded. So 534770000000001 wei is an estimate of 0.00053477 PROS and
+   a bound of 0.000534770001 PROS. Only chain 688689 is accepted. An account that cannot pay for its
    step is named, with the faucets, and nothing is signed. Under the table, a step whose gas limit is
    the cause of its prediction, or whose approved call reverts (`app-revert`: the sponsor is charged
    and the quota used anyway), is named with the sentence `check` gives for it, so a refusal
@@ -210,7 +213,8 @@ A step that was not included is judged against the run's own window, up to the b
 final snapshot. A transaction included in that window fails the pack. If the node lists the same
 bytes as pending when you verify, or a later block holds them, that is reported under **After the
 run** and does not change the verdict. What `prove` saved in a step's `notes` is shown apart, under
-**Recorded by prove during the run**, as written: `verify` does not derive it again, and the write-up
+**Recorded by prove during the run**, as written (among them "What the error means:", the node's error
+to a send said in words, see [the table of errors](PREFLIGHT.md#when-the-node-answers-with-an-error)): `verify` does not derive it again, and the write-up
 must still match it, so an edited note fails the pack.
 
 With [`watch`](SCENARIOS.md#watching-other-accounts) the watched quotas are read again at every

@@ -11,7 +11,7 @@
  * For a policy that is not deployed, its setup is run first and the result is laid over a funded
  * sponsor's address for every simulation that follows (core/setup).
  */
-import { type Address, type Hex, numberToHex } from 'viem';
+import { type Address, encodeFunctionData, type Hex, numberToHex, parseAbi } from 'viem';
 import { type AdmissionCheck, admissionChecks, ordinaryChecks } from '../admission/checks.ts';
 import { type AccountState, readAccount, readVault, type VaultState } from '../admission/state.ts';
 import { type PaymentContext, willPayCalldata } from '../context/payment-context.ts';
@@ -22,6 +22,7 @@ import { type CallResult, readCall } from '../rpc/call.ts';
 import { object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
 import { requireSelfTest, type SelfTestReport } from '../rpc/self-test.ts';
+import { gasPriceCause, waterLevelCause, withdrawalCause } from '../rpc/send-error.ts';
 import { overlayRpc } from '../setup/overlay.ts';
 import { runSetup, type SetupResult } from '../setup/run.ts';
 import type { OverlayReport, PolicyArtifact } from '../setup/types.ts';
@@ -113,6 +114,12 @@ export interface CheckReport {
     gasPrice: bigint | null;
   };
   vault: VaultState;
+  /**
+   * What the sponsor itself says about its state. `paused` is read, once per file, with `paused()`,
+   * and only when a step was refused or could not be judged and the sponsor is deployed: null means
+   * it was not asked, or the sponsor has no such getter.
+   */
+  sponsorState: { paused: boolean | null };
   /** The quota view used: the file's, or the one found by asking the sponsor (`quotaFound`). */
   quotaView: QuotaView | null;
   quotaFound: boolean;
@@ -349,6 +356,13 @@ export async function check(
     alone.push(copied);
   }
   const reports = await applyOrder(sim, suite, alone, accounts, block, at);
+  const sponsorState = await readSponsorState(
+    rpc,
+    sponsor,
+    at,
+    setup === null && !suite.policy,
+    reports,
+  );
 
   const count = (result: StepReport['result']) => reports.filter((r) => r.result === result).length;
   return {
@@ -358,6 +372,7 @@ export async function check(
     sponsor,
     block,
     vault,
+    sponsorState,
     quotaView: suite.quota,
     quotaFound,
     previewView,
@@ -384,6 +399,59 @@ export async function check(
     selfTest,
     overlay: setup?.report ?? null,
   };
+}
+
+const pausedAbi = parseAbi(['function paused() view returns (bool)']);
+
+/**
+ * One `paused()` call for the whole file, made only when a step was refused or could not be judged:
+ * a paused sponsor is a cause the node's answer does not name. When the sponsor says it is paused,
+ * the steps it explains say so; no verdict changes. A sponsor without the getter answers null.
+ */
+async function readSponsorState(
+  rpc: Rpc,
+  sponsor: Address,
+  at: Hex,
+  deployed: boolean,
+  reports: StepReport[],
+): Promise<CheckReport['sponsorState']> {
+  const asks = reports.some((r) => r.outcome === 'refused' || r.outcome === 'undetermined');
+  if (!deployed || !asks) return { paused: null };
+  const data = encodeFunctionData({ abi: pausedAbi, functionName: 'paused' });
+  const got = readCall(await rpc.request('eth_call', [{ to: sponsor, data }, at]));
+  const paused =
+    got.kind === 'ok' && /^0x0{63}[01]$/.test(got.data) ? got.data.endsWith('1') : null;
+  if (paused === true) {
+    for (const report of reports) {
+      if (report.outcome === 'refused' || report.outcome === 'undetermined') {
+        report.detail = `${report.detail}; the sponsor is paused (paused() returns true), which refuses every request`;
+      }
+    }
+  }
+  return { paused };
+}
+
+/**
+ * The node rejected a request on the sponsor's vault. Its three errors are generic, and the vault,
+ * already read, says what it is about. A cause the vault does not support keeps the node's words.
+ */
+function fundingDetail(
+  rejected: Extract<CallResult, { kind: 'rejected' }>,
+  vault: VaultState,
+  maxFeePerGas: bigint,
+): string {
+  const cause =
+    rejected.funding === 'max-gas-price'
+      ? gasPriceCause(vault, maxFeePerGas)
+      : rejected.funding === 'water-level'
+        ? waterLevelCause(vault)
+        : rejected.funding === 'withdrawal'
+          ? withdrawalCause(vault)
+          : null;
+  if (cause === null) return rejected.reason;
+  // Where the vault cannot tell the two meanings of 165 apart, the node's words stay first.
+  const undecided = cause.kind === 'gas-price-above-cap-or-no-vault';
+  return undecided ? `${rejected.reason}. ${cause.sentence}` : cause.sentence;
 }
 
 /** Fees resolved against the block, and the context willPay would be given. */
@@ -569,7 +637,7 @@ export async function judgeStep(
     detail = failed.map((c) => c.detail).join('; ');
   } else if (nodeRejected?.kind === 'rejected') {
     outcome = 'rejected';
-    detail = nodeRejected.reason;
+    detail = fundingDetail(nodeRejected, vault, maxFeePerGas);
   } else if (account.exists === null) {
     outcome = 'undetermined';
     method = 'admission';

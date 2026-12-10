@@ -139,7 +139,11 @@ export function admissionChecks(input: AdmissionInput): AdmissionCheck[] {
       `water level (${LEVEL}) unknown at block ${input.pastBlock} without M and G: the node answers it only for the vault as it is now`,
     );
   } else if (input.nodeSaysBelowWaterLevel) {
-    add('water level', false, "the node's simulation says the vault is below the water level");
+    add(
+      'water level',
+      false,
+      `the node's simulation says the vault is below the water level; it holds ${coins(vault.locked)}`,
+    );
   } else {
     add(
       'water level',

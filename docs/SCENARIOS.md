@@ -273,7 +273,8 @@ one is refused without being repeated, in case a key was pasted.
 | `node (gasPrice)` | the node's sponsored simulation, `gasPrice` form |
 | `direct willPay` | `willPay` asked directly with the exact context (see below) |
 | `self-paid call` | the step is a direct call: simulated as the ordinary transaction it is |
-| `vault` | what the sponsor has locked in the SponsorRegistry to pay fees with |
+| `vault` | what the sponsor has locked in the SponsorRegistry to pay fees with. When the node rejects a request on the vault (165, 164, 166), the verdict names what the vault holds, its cap and any withdrawal |
+| the sponsor is paused | `paused()` of the sponsor returned true, read once per file when a step is refused or cannot be judged; said under the header and on the steps it explains ([the sponsor's state](PREFLIGHT.md#the-sponsors-own-state)) |
 | `fee forms` | the same request put to the node with `gasPrice`, or with `maxFeePerGas` |
 | `call alone` | the same call without a sponsor |
 | `app-revert` | the sponsor approves and the call reverts. The transaction is included, the sponsor is charged and the quota is used anyway, because `willPay`'s writes are kept when the call fails. Both node forms read `undetermined` for it: the node's sponsored simulation cannot tell an app revert from a refusal, so `willPay` is asked directly |

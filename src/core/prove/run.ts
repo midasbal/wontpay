@@ -12,6 +12,7 @@ import { missed, observeAbsent, observeDirect, observeIncluded } from '../eviden
 import type { PackStep, PlanStep, Send } from '../evidence/types.ts';
 import { type Json, object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
+import { describeSendError, meaningNote, parseNodeError } from '../rpc/send-error.ts';
 import { judgeStep, predictMoves } from '../suite/check.ts';
 import { type Signer, signPlainTx, signSponsoredTx } from '../tx/signer.ts';
 import { stepCost, stepOf, suiteOf } from './plan.ts';
@@ -48,6 +49,26 @@ async function waitForReceipt(rpc: Rpc, hash: Hex, send: Send, options: RunOptio
     if (receipt !== null) return object(receipt, 'receipt');
   }
   return null;
+}
+
+/**
+ * What the node's error to a send means, as a note, or undefined when the node took the send. The
+ * hash is not looked up here: the run does that itself.
+ */
+async function meaningOf(
+  rpc: Rpc,
+  send: Send,
+  sponsor?: Address,
+  maxFeePerGas?: string,
+): Promise<string | undefined> {
+  if (send.accepted !== false || send.error === null) return undefined;
+  const error = parseNodeError(send.error);
+  if (error === null) return undefined;
+  const story = await describeSendError(rpc, error, {
+    ...(sponsor === undefined ? {} : { sponsor }),
+    ...(maxFeePerGas === undefined ? {} : { maxFeePerGas: BigInt(maxFeePerGas) }),
+  });
+  return meaningNote(story);
 }
 
 const known = async (rpc: Rpc, hash: Hex) =>
@@ -152,8 +173,11 @@ async function commit(rpc: Rpc, state: LedgerState, options: RunOptions): Promis
   const send = entry.send ?? { accepted: null, error: null };
   const receipt = await waitForReceipt(rpc, entry.txHash, send, options);
   if (!receipt) {
+    const meant = send.accepted === false ? await meaningOf(rpc, send) : undefined;
     return send.accepted === false
-      ? refused(`the node rejected the commitment: ${send.error}`)
+      ? refused(
+          `the node rejected the commitment: ${send.error}${meant === undefined ? '' : `. ${meant}`}`,
+        )
       : pending(`the commitment ${entry.txHash} is not included yet; resume later`);
   }
   entry.included = includedAt(receipt);
@@ -388,6 +412,9 @@ export async function continueRun(
     }
     if (note !== undefined && !entry.notes?.includes(note))
       entry.notes = [...(entry.notes ?? []), note];
+    const meant = await meaningOf(rpc, send, state.plan.sponsor, step.maxFeePerGas);
+    if (meant !== undefined && !entry.notes?.includes(meant))
+      entry.notes = [...(entry.notes ?? []), meant];
     entry.differences = missed(step, entry.observed);
     options.ledger.save(state);
     options.report?.({

@@ -43,6 +43,7 @@ export {
   explain,
   formatAmount,
   formatRounded,
+  formatRoundedUp,
   summarize,
 } from './explain.ts';
 export { type Classification, classify } from './outcome/classify.ts';
@@ -82,6 +83,25 @@ export {
   type SelfTestReport,
   selfTest,
 } from './rpc/self-test.ts';
+export {
+  type DescribeOptions,
+  describeSendError,
+  type FundingCause,
+  gasPriceCause,
+  type ListedAfter,
+  lookupNodeError,
+  MEANING_NOTE,
+  meaningNote,
+  NODE_ERRORS,
+  type NodeError,
+  nodeErrorOf,
+  parseNodeError,
+  type Seen,
+  type SendErrorKind,
+  type SendErrorStory,
+  waterLevelCause,
+  withdrawalCause,
+} from './rpc/send-error.ts';
 export { httpTransport, type RpcResponse, type Transport } from './rpc/transport.ts';
 export { type Overlay, overlayRpc } from './setup/overlay.ts';
 export { checkShape, runSetup, type SetupInput, type SetupResult } from './setup/run.ts';

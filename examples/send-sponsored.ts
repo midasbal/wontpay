@@ -14,6 +14,7 @@ import { parseArgs } from 'node:util';
 import {
   ATLANTIC,
   createRpc,
+  describeSendError,
   explain,
   formatAmount,
   preflight,
@@ -86,13 +87,22 @@ async function run(signer: Signer): Promise<number> {
   const { raw, hash } = await signSponsoredTx(predicted.transaction, signer);
   console.log(`sending ${hash}`);
   const sent = await rpc.request('eth_sendRawTransaction', [raw]).catch((error: Error) => error);
-  if (sent instanceof Error) {
-    console.log(`${sent.message.replace(/\.$/, '')}. It may have been sent: do not resend.`);
-    console.log(`look later with: node dist/cli/main.js explain ${hash}`);
-    return 3;
-  }
-  if ('error' in sent) {
-    console.log(`the node did not accept it: ${sent.error.message}`);
+  const refusal = sent instanceof Error ? sent : 'error' in sent ? sent.error : null;
+  if (refusal) {
+    // Whatever the node said, say what it means and look the hash up: a node can answer a send with
+    // an error and still list the transaction as pending, which can hold this account's nonce.
+    const story = await describeSendError(rpc, refusal, {
+      hash,
+      sponsor: predicted.transaction.payer,
+      maxFeePerGas: predicted.transaction.maxFeePerGas,
+    });
+    console.log(`the node said: ${story.message}`);
+    console.log(story.summary);
+    if (story.fix) console.log(`to change it: ${story.fix}`);
+    if (story.whoPays === 'unknown') {
+      console.log(`do not resend. Look later with: node dist/cli/main.js explain ${hash}`);
+      return 3;
+    }
     return 1;
   }
   let receipt: unknown = null;

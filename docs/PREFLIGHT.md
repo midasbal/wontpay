@@ -104,6 +104,70 @@ request again. When the node gives no estimate, the request is asked again at 20
 same for each such step, `probe` only for the request it was given, and `prove` shows the result in
 its plan. Pass `diagnoseGas: false` to `check` to skip it.
 
+## When the node answers with an error
+
+`describeSendError(rpc, error, options)` says what a node error means for this request. The error is
+the node's `{ code, message }` (or the library's own `RateLimitError` and `CapabilityError`); the options
+are the hash of the signed transaction, the sponsor, the request's max fee, the base fee of its block
+and whether it was a send or a simulation. It returns the kind, who pays, a fix with numbers, and what the node says about the hash.
+
+```ts
+const sent = await rpc.request('eth_sendRawTransaction', [raw]);
+if ('error' in sent) {
+  const story = await describeSendError(rpc, sent.error, { hash, sponsor, maxFeePerGas });
+  console.log(story.summary, story.fix);
+  if (story.nonceMayBeHeld) { /* do not send another transaction from this account yet */ }
+}
+```
+
+- **Who pays.** An error at a send means the transaction was not included, so `whoPays` is `nobody`. It
+  is `unknown` when the error does not say (a limit on requests) or when the node lists the hash after
+  all.
+- **The hash is looked up** with `eth_getTransactionByHash` after a send error, when you give it. A node
+  has answered a send with an error and still listed the transaction as pending (pack 07); `listed` says
+  `pending`, `included`, `not-listed` or `unreadable`, and `nonceMayBeHeld` is true for `pending`.
+- **165 has two meanings**, a max fee above the vault's maximum gas price and a payer with no vault (its
+  maximum is 0). Given the sponsor, the vault is read (5 requests) and the answer is `fee-above-vault-cap`
+  with the cap in the fix, or `payer-without-vault`. Where the vault cannot tell, the kind stays
+  `gas-price-above-cap-or-no-vault` and the summary says both. 164 and 166 read the vault the same way.
+- **An error that is not in the table** is `unrecognised`, with the node's words and no cause. A message
+  that merely mentions a code is not that code.
+
+Every code, with what we know of it. **Seen by us** means we saw the error ourselves, with where.
+**From the specification** means the rule is the specification's and the node's own error text for it
+has not been seen by us; the summary says so each time it states that cause.
+
+| Kind | Code and node text | Meaning | Mark |
+|---|---|---|---|
+| `sender-not-found` | -32600, `errcode: 80004`, INVALID_ACCOUNT_ADDRESS | the sender account does not exist on chain | seen by us at a send ([rehearsal pack](../evidence/rehearsal/faucet-sponsor/attribution.md), step 4) |
+| `vault-below-water-level` | -32600, `errcode: 164`, TX_SPONSOR_BELOW_WATER_LEVEL | the sponsor's vault holds less than the water level, which cannot be read from the chain | seen by us in a simulation ([overlay validation](../evidence/overlay-validation/README.md)); not seen at a send |
+| `gas-price-above-cap-or-no-vault`, resolved to `fee-above-vault-cap` or `payer-without-vault` | -32600, `errcode: 165`, TX_SPONSOR_GASPRICE_TOO_HIGH | the max fee is above the vault's maximum gas price, or the payer has no vault | seen by us at a send ([pack 07](../evidence/challenge/07-free-rejection/), 21 gwei against 20) and, for no vault, in a simulation |
+| `withdrawal-pending` | -32600, `errcode: 166`, TX_SPONSOR_WITHDRAW_PENDING | the vault has a withdrawal waiting to be claimed | seen by us in a simulation ([overlay validation](../evidence/overlay-validation/README.md)) |
+| `fee-below-base-fee` | none known: matched on the request, not on a text | the max fee is below the block's base fee, which the specification makes invalid ("`max_fee_per_gas` MUST be at least ... the block base fee", admission rule 5) | from the specification; the node's exact error text not seen by us. Said only when an error the table does not know comes with a max fee and a base fee you give (`baseFee`) and the fee is below it |
+| `rate-limited` | -32011, `cu limit exceeded; Request too fast per second` | the endpoint limits requests per second | seen by us, on a receipt poll of the public endpoint |
+| `out-of-gas` | -32015, `The execution has run out of gas.` | the gas limit ran out | seen by us in a simulation; not at a send |
+| `value-not-covered` | -32029, `The caller does not have enough funds for value transfer.` | the sender cannot cover the value | seen by us in a simulation |
+| `generic-execution-failure` | -32013, `Generic execution failure.` | no reason given; in our runs, a call whose caller could not afford its own gas | the text seen by us in a simulation; the cause is our reading |
+| `method-unavailable` | -32012 | the endpoint does not offer the method (`debug_traceTransaction`) | seen by us |
+| `revert` | 3, `execution reverted` | in a simulation: `willPay` refused, ran out of gas, or the call reverted; the node answers all three alike | seen by us in a simulation; never at a send |
+
+`prove` uses it: when the node refuses a send, the step's `notes` in the pack hold "What the error means:"
+with the summary and the fix, next to the node's own answer. `examples/send-sponsored.ts` uses it for
+a send that fails. In `check` and `preflight`, a request the node rejects on the vault (165, 164 or 166)
+gets a verdict that says what the vault holds, its cap or its withdrawal, and not only the node's
+words.
+
+## The sponsor's own state
+
+`check` and `preflight` read the vault of the sponsor already (locked balance, maximum gas price,
+pending withdrawal). They also ask the sponsor `paused()`, once for the whole file and only when a step is
+refused or cannot be judged, since a paused sponsor refuses every request and the node's answer does not
+say so. A sponsor that says it is paused is named in the header and on each step it explains
+("the sponsor is paused (paused() returns true), which refuses every request"); nothing is judged
+differently. A sponsor without the getter (FaucetSponsor has none) is not named, and a file whose steps
+all succeed costs no extra request. The result is `sponsorState.paused`: `true`, `false` or `null`
+(not asked, or no getter).
+
 ## A send
 
 [examples/send-sponsored.ts](../examples/send-sponsored.ts) is a script to copy: preflight, stop

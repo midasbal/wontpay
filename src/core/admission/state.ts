@@ -15,6 +15,9 @@ const registryAbi = parseAbi([
 export const IMPLEMENTATION_SLOT: Hex =
   '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc';
 
+/** A block number as hex, or `latest`. */
+export type BlockTag = Hex | 'latest';
+
 export interface AccountState {
   address: Address;
   /** null when the endpoint does not say and balance, nonce and code are all empty. */
@@ -45,7 +48,7 @@ export interface VaultState {
   pendingWithdrawal: { amount: bigint; claimableAtBlock: bigint };
 }
 
-async function registryCall(rpc: Rpc, data: Hex, at: Hex): Promise<Hex> {
+async function registryCall(rpc: Rpc, data: Hex, at: BlockTag): Promise<Hex> {
   const got = readCall(await rpc.request('eth_call', [{ to: ATLANTIC.sponsorRegistry, data }, at]));
   if (got.kind !== 'ok') throw new CannotJudgeError('The sponsor vault cannot be read.');
   return got.data;
@@ -56,7 +59,7 @@ async function registryCall(rpc: Rpc, data: Hex, at: Hex): Promise<Hex> {
  * the access list of `lockedBalanceOf` names that slot. The value found there must equal what the
  * getter returns, or the layout has changed and the price is reported as unknown.
  */
-async function readMaxGasPrice(rpc: Rpc, data: Hex, locked: bigint, at: Hex) {
+async function readMaxGasPrice(rpc: Rpc, data: Hex, locked: bigint, at: BlockTag) {
   let list: unknown;
   try {
     list = await rpc.result('eth_createAccessList', [{ to: ATLANTIC.sponsorRegistry, data }, at]);
@@ -81,7 +84,7 @@ async function readMaxGasPrice(rpc: Rpc, data: Hex, locked: bigint, at: Hex) {
   return read(slot + 1n);
 }
 
-export async function readVault(rpc: Rpc, payer: Address, at: Hex): Promise<VaultState> {
+export async function readVault(rpc: Rpc, payer: Address, at: BlockTag): Promise<VaultState> {
   const args = [payer] as const;
   const lockedData = encodeFunctionData({
     abi: registryAbi,

@@ -1412,6 +1412,30 @@
    "response": {
     "result": "0x2540be400"
    }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+     "data": "0x5c975abb"
+    },
+    "0x209ae5e"
+   ],
+   "response": {
+    "error": {
+     "code": 3,
+     "data": "0x",
+     "message": "execution reverted: "
+    }
+   }
+  }
+ ],
+ "addedLater": [
+  {
+   "what": "paused() of the sponsor at the block of the check, asked afterwards because check now reads it once per file when a step is refused or undetermined",
+   "retrievedAt": "2026-12-10",
+   "exchanges": 1
   }
  ]
 }

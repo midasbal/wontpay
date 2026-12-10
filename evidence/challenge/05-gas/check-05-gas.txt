@@ -1,0 +1,47 @@
+M4 5: a gas limit that is too low, then the same call at the kit size
+files/challenge/05-gas.yaml: sponsor 0xfa219F1493D5ee63cEbC266327E40F0A299D431B
+block 34314290, base fee 1 gwei. Simulation only: nothing is sent.
+
+      step                                             expected          verdict           method
+PASS  1. A: run(1) at a gas limit too low for willPay  refused, sender   refused, sender   asked again at a higher limit
+PASS  2. A: the same call at the starter kit size      success, sponsor  success, sponsor  direct willPay
+
+2 of 2 as expected, 0 failed, 0 undetermined.
+
+1. A: run(1) at a gas limit too low for willPay  (line 23, from a)
+   verdict: willPay runs out of gas at 30,000 gas: the sponsor's check fails, so the request is refused, the sender pays, and willPay's writes are rolled back (no quota changes)
+   The gas limit 30,000 covers the transaction itself (21,510) but not the sponsor's willPay: its check runs out of gas, so the request is refused and the sender pays, although the sponsor approves at a higher limit. Asked again at 49,020, the node says the sponsor approves and the call succeeds.
+   The sponsor's own preview says Approved, reserving 0.0003 PROS, but on the node willPay runs out of gas at this limit: the request would be refused and the sender pays.
+   maxFeePerGas form refused; gasPrice form refused; call alone success; willPay asked directly: unknown
+   gas 30,000 (node estimate 44,564); maxFeePerGas 10 gwei, tip 0 gwei; reserves at most 0.0003 PROS
+   quota 0.02 PROS, unchanged
+   watched: b unmoved
+   admission: no rule fails
+   note: maxFeePerGas is above the base fee, so willPay was asked directly with the exact context.
+
+2. A: the same call at the starter kit size  (line 30, from a)
+   verdict: willPay approves when asked directly, and the call succeeds
+   The sponsor's own preview says Approved, reserving 0.00053477 PROS, and the node agrees: the sponsor approves.
+   maxFeePerGas form success; gasPrice form success; call alone success; willPay asked directly: approved
+   gas 53,477 (node estimate 44,564); maxFeePerGas 10 gwei, tip 0 gwei; reserves at most 0.00053477 PROS
+   quota 0.02 PROS to 0.01946523 PROS (-0.00053477 PROS)
+   watched: b unmoved
+   admission: no rule fails
+   note: maxFeePerGas is above the base fee, so willPay was asked directly with the exact context.
+
+Applies to every step
+  - The sponsor's own preview, checkPayment, was found by the shape of its quota getter and is read next to the node's answers.
+  - Node simulation at block 34314290: no receipt exists, and state can change before a real send.
+  - willPay sees that block's number and time; the node's sponsored simulation passes nonce 0.
+  - water level (the least a vault must hold: M, transactions per block, x G, gas per transaction, x its max gas price) not computed without M and G; the node's simulation raised no water level error
+
+Words used here
+  - vault: what the sponsor has locked in the SponsorRegistry to pay fees with.
+  - fee forms: the same request put to the node with gasPrice, or with maxFeePerGas.
+  - call alone: the same call without a sponsor.
+  - app-revert: the sponsor approves and the call reverts. The transaction is included, the sponsor is charged and the quota is used.
+  - intrinsic cost: what a transaction costs before anything in it runs: 21,000 plus its data.
+  - asked again: the same request put to the node at another gas limit, to see whether the limit changes the answer.
+  - the sponsor's own preview: a read-only function of the sponsor that says what it would decide. It is read next to the node's answer, never in place of it.
+
+Endpoint atlantic.dplabs-internal.com passed 5 self-test checks.

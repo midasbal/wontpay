@@ -1,0 +1,59 @@
+{
+  "source": "files/challenge/02-control-b.yaml",
+  "name": "M4 2: the control, B is served",
+  "chainId": "688689",
+  "block": {
+    "number": "34313072",
+    "hash": "0x9b91f60e2432c6c43901206da12c3021b895313dbea657fcf7b4b795ae6277ac",
+    "timestamp": "1796900886",
+    "baseFee": "1000000000"
+  },
+  "sponsor": {
+    "address": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+    "codeHash": "0xf40898d6995c78048444d970196e37b8080898ebb5461f13aebef2f9d552692e",
+    "implementation": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "vault": {
+      "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+      "locked": "409997842133000000000",
+      "maxGasPrice": "20000000000",
+      "pendingWithdrawal": {
+        "amount": "0",
+        "claimableAtBlock": "0"
+      }
+    }
+  },
+  "accounts": {
+    "app": {
+      "address": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "exists": true,
+      "balance": "0",
+      "nonce": "1",
+      "codeHash": "0xf32c3304549d9f735bbe2ba356b77c7abe96343fc10072013d076c3186bf2c21",
+      "quota": "0"
+    },
+    "a": {
+      "address": "0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37",
+      "exists": true,
+      "balance": "19979000000000000",
+      "nonce": "1",
+      "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+      "quota": "20000000000000000"
+    },
+    "b": {
+      "address": "0xB04977D980649AF3Ee1C53171980Bbfa281b3900",
+      "exists": true,
+      "balance": "19979000000000000",
+      "nonce": "1",
+      "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+      "quota": "10000000000000000"
+    },
+    "c": {
+      "address": "0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a",
+      "exists": true,
+      "balance": "19979000000000000",
+      "nonce": "1",
+      "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+      "quota": "0"
+    }
+  }
+}

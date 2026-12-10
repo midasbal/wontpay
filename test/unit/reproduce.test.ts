@@ -32,6 +32,12 @@ async function ran(argv: string[], io: Partial<Parameters<typeof reproduce>[1]>)
 }
 
 const RECORDED: Record<string, string> = {
+  'verify evidence/challenge/02-control-b': 'verify-challenge-control-b',
+  'verify evidence/challenge/03-identity': 'verify-challenge-identity',
+  'verify evidence/challenge/04-isolation': 'verify-challenge-isolation',
+  'verify evidence/challenge/05-gas': 'verify-challenge-gas',
+  'verify evidence/challenge/06-accounting': 'verify-challenge-accounting',
+  'verify evidence/challenge/07-free-rejection': 'verify-challenge-free-rejection',
   'verify evidence/rehearsal/faucet-direct-calls': 'verify-direct',
   'verify evidence/rehearsal/faucet-direct-calls-watch': 'verify-watch',
   'verify evidence/rehearsal/faucet-quota-order': 'verify-order',
@@ -63,14 +69,34 @@ function recordings(broken?: string) {
   return { rpc, onItem };
 }
 
-test('stage 1, quick: every pack and both demos, one table, no key', async (t) => {
+// What --quick leaves out: see NOT_IN_QUICK in scripts/reproduce.ts.
+const SKIPPED_BY_QUICK = [
+  'verify evidence/challenge/03-identity',
+  'verify evidence/challenge/04-isolation',
+  'verify evidence/challenge/06-accounting',
+  'verify evidence/challenge/07-free-rejection',
+];
+
+test('stage 1, quick: the rehearsal packs, the challenge control and gas packs, both demos', async (t) => {
   const { code, out } = await ran(['--quick'], { dir: temp(t), ...recordings() });
   assert.equal(code, 0, out);
   assert.match(out, /no key is read and nothing is sent/);
-  for (const item of Object.keys(RECORDED)) assert.match(out, new RegExp(`\n${item} +PASS `));
+  const run = Object.keys(RECORDED).filter((item) => !SKIPPED_BY_QUICK.includes(item));
+  for (const item of run) assert.match(out, new RegExp(`\n${item} +PASS `));
+  for (const item of SKIPPED_BY_QUICK) assert.doesNotMatch(out, new RegExp(`\n${item} `));
   assert.match(out, /Everything as claimed\. Quick run/);
   const folder = /Output of each item: (\S+)/.exec(out)?.[1] as string;
-  assert.equal(readdirSync(folder).length, Object.keys(RECORDED).length);
+  assert.equal(readdirSync(folder).length, run.length);
+});
+
+test('stage 1, quick: no request window is passed, by the count recorded for each item', () => {
+  // Recorded requests per item are the lower bound of what a run asks. Quick has to stay under
+  // the library's 450 per 5 minutes, or it pauses, which the README says it does not.
+  const asked = (name: string) => loadFixture(name).exchanges.length;
+  const quick = Object.entries(RECORDED)
+    .filter(([item]) => !SKIPPED_BY_QUICK.includes(item))
+    .map(([, fixture]) => asked(fixture));
+  assert.ok(quick.reduce((a, b) => a + b, 0) < 450, `${quick.join(' + ')}`);
 });
 
 test('stage 1: a pack the chain does not bear out fails the run', async (t) => {
@@ -88,7 +114,7 @@ test('every bundled pack and scenario is an item', () => {
       .filter((item) => item.startsWith('verify '))
       .map((item) => item.slice(7)),
   );
-  assert.equal(bundledScenarios().length, 17);
+  assert.equal(bundledScenarios().length, 23);
   for (const proof of PROOFS) {
     assert.ok(bundledScenarios().includes(proof.file));
     // The likely cost shown before sending is read from our recorded run.

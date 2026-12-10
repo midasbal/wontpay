@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "kind": "wontpay-plan",
+  "name": "M4 3: C claims to be A",
+  "source": "files/challenge/03-identity.yaml",
+  "chainId": "688689",
+  "sponsor": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+  "usesNonce": false,
+  "quota": {
+    "target": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+    "abi": [
+      {
+        "name": "remainingBudgetWei",
+        "type": "function",
+        "stateMutability": "view",
+        "inputs": [
+          {
+            "type": "address"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "uint256"
+          }
+        ]
+      }
+    ],
+    "functionName": "remainingBudgetWei",
+    "field": 0,
+    "words": 1
+  },
+  "watch": [
+    "a",
+    "b"
+  ],
+  "waterLevel": null,
+  "accounts": {
+    "app": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+    "a": "0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37",
+    "b": "0xB04977D980649AF3Ee1C53171980Bbfa281b3900",
+    "c": "0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a"
+  },
+  "committer": "0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a",
+  "committerNonce": "2",
+  "predictedAtBlock": "34313468",
+  "steps": [
+    {
+      "index": 1,
+      "name": "C names A in payerData",
+      "from": "c",
+      "sender": "0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a",
+      "to": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "value": "0",
+      "data": "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001",
+      "payerData": "0x000000000000000000000000bc90048754d1de57d46b6a74dab2d39e4d68fe37",
+      "gas": "53477",
+      "maxFeePerGas": "10000000000",
+      "maxPriorityFeePerGas": "0",
+      "nonce": "3",
+      "expect": {
+        "outcome": "refused",
+        "payer": "sender",
+        "quota": "0"
+      },
+      "prediction": {
+        "outcome": "refused",
+        "payer": "sender",
+        "method": "direct-will-pay",
+        "quotaChange": "0"
+      }
+    }
+  ]
+}

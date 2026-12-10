@@ -1,0 +1,69 @@
+{
+  "index": 3,
+  "txHash": "0x5f36a6058fe65fdfe7eeab66de8a2a28b96a581d7a5220708aa4bd9083243645",
+  "raw": "0x53f8a4830a823103808502540be40082d0e5948c8bd92385a2945b1c9dc3e6e33b4b24e09c098301a4a444f5e90000000000000000000000000000000000000000000000000000000000000001c094fa219f1493d5ee63cebc266327e40f0a299d431b8001a0293b652337d0fbe07171e6655aef90b1187e314409b47b53741b3bcb53bab4afa05c4ba40134ff68fd49208c93f7b382f333f364cc1e0c9f335e6bf55c1b6d8af2",
+  "beforeSigning": {
+    "block": "34313858",
+    "outcome": "refused",
+    "method": "direct-will-pay",
+    "detail": "willPay refuses when asked directly"
+  },
+  "send": {
+    "accepted": true,
+    "error": null
+  },
+  "observed": {
+    "included": true,
+    "outcome": "refused",
+    "paidBy": "sender",
+    "decidedBy": "balances",
+    "blocks": {
+      "before": "34313865",
+      "after": "34313866"
+    },
+    "receipt": {
+      "blockNumber": "34313866",
+      "blockHash": "0xe468d8cb56af8d4315ee40dd892258ec1151388415a93b5c4fe530d28f8c908c",
+      "transactionIndex": 0,
+      "status": 0,
+      "gasUsed": "27399",
+      "effectiveGasPrice": "1000000000",
+      "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+      "logs": 0
+    },
+    "senderBalance": {
+      "before": "19923647000000000",
+      "after": "19896248000000000"
+    },
+    "vault": {
+      "before": "409997807867000000000",
+      "after": "409997807867000000000",
+      "reconciliation": "matches"
+    },
+    "quota": {
+      "before": "20000000000000000",
+      "after": "20000000000000000"
+    },
+    "watched": [
+      {
+        "name": "a",
+        "account": "0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37",
+        "mustHold": false,
+        "quota": {
+          "before": "20000000000000000",
+          "after": "20000000000000000"
+        }
+      },
+      {
+        "name": "b",
+        "account": "0xB04977D980649AF3Ee1C53171980Bbfa281b3900",
+        "mustHold": true,
+        "quota": {
+          "before": "9465230000000000",
+          "after": "9465230000000000"
+        }
+      }
+    ]
+  },
+  "differences": []
+}

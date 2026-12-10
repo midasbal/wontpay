@@ -33,6 +33,7 @@
     "examples",
     "docs",
     "evidence",
+    "SUBMISSION_PROOF.md",
     "!dist/**/.tsbuildinfo*"
   ],
   "scripts": {

@@ -9,10 +9,13 @@ import { readPack } from '../../src/node/index.ts';
 import { loadFixture, replayRpc, root } from '../helpers/fixtures.ts';
 
 const PACKS = [
-  ['faucet-sponsor', 'verify-faucet'],
-  ['faucet-quota-order', 'verify-order'],
-  ['faucet-direct-calls', 'verify-direct'],
-  ['faucet-direct-calls-watch', 'verify-watch'],
+  ['rehearsal', 'faucet-sponsor', 'verify-faucet'],
+  ['rehearsal', 'faucet-quota-order', 'verify-order'],
+  ['rehearsal', 'faucet-direct-calls', 'verify-direct'],
+  ['rehearsal', 'faucet-direct-calls-watch', 'verify-watch'],
+  ['challenge', '02-control-b', 'verify-challenge-control-b'],
+  ['challenge', '05-gas', 'verify-challenge-gas'],
+  ['challenge', '07-free-rejection', 'verify-challenge-free-rejection'],
 ] as const;
 
 const converted = (files: PackFiles): PackFiles =>
@@ -23,9 +26,9 @@ const converted = (files: PackFiles): PackFiles =>
     ]),
   );
 
-for (const [pack, fixture] of PACKS) {
+for (const [folder, pack, fixture] of PACKS) {
   test(`${pack} verifies whatever its line endings`, async () => {
-    const onDisk = readPack(join(root, 'evidence', 'rehearsal', pack));
+    const onDisk = readPack(join(root, 'evidence', folder, pack));
     if (process.env.WONTPAY_EXPECT_CRLF) {
       assert.ok(onDisk['attribution.md']?.includes('\r\n'), 'the checkout was not converted');
     }

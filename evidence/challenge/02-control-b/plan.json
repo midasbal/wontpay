@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "kind": "wontpay-plan",
+  "name": "M4 2: the control, B is served",
+  "source": "files/challenge/02-control-b.yaml",
+  "chainId": "688689",
+  "sponsor": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+  "usesNonce": false,
+  "quota": {
+    "target": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+    "abi": [
+      {
+        "name": "remainingBudgetWei",
+        "type": "function",
+        "stateMutability": "view",
+        "inputs": [
+          {
+            "type": "address"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "uint256"
+          }
+        ]
+      }
+    ],
+    "functionName": "remainingBudgetWei",
+    "field": 0,
+    "words": 1
+  },
+  "watch": [
+    "a",
+    "b"
+  ],
+  "waterLevel": null,
+  "accounts": {
+    "app": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+    "a": "0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37",
+    "b": "0xB04977D980649AF3Ee1C53171980Bbfa281b3900",
+    "c": "0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a"
+  },
+  "committer": "0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a",
+  "committerNonce": "1",
+  "predictedAtBlock": "34313072",
+  "steps": [
+    {
+      "index": 1,
+      "name": "B: a successful call at the starter kit size",
+      "from": "b",
+      "sender": "0xB04977D980649AF3Ee1C53171980Bbfa281b3900",
+      "to": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "value": "0",
+      "data": "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001",
+      "payerData": "0x",
+      "gas": "53477",
+      "maxFeePerGas": "10000000000",
+      "maxPriorityFeePerGas": "0",
+      "nonce": "1",
+      "expect": {
+        "outcome": "success",
+        "payer": "sponsor",
+        "quota": "-534770000000000"
+      },
+      "prediction": {
+        "outcome": "success",
+        "payer": "sponsor",
+        "method": "direct-will-pay",
+        "quotaChange": "-534770000000000"
+      }
+    }
+  ]
+}

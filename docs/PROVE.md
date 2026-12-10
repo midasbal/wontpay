@@ -223,4 +223,6 @@ or a step missed its prediction; 3 not every planned step was run, or it cannot 
 A direct call is checked the same way: the signed bytes against the plan (including whose request it
 claims), status, logs, quota, and the simulation of its answer on the previous block, repeated.
 
-The packs in [evidence/rehearsal](../evidence/rehearsal/) are real runs.
+The packs in [evidence/rehearsal](../evidence/rehearsal/) and [evidence/challenge](../evidence/challenge/) are
+real runs. The second holds our run on the organizers' ChallengeSponsor, one pack per question, and
+[SUBMISSION_PROOF.md](../SUBMISSION_PROOF.md) tabulates it.

@@ -11,6 +11,10 @@ and command line tool that asks the node what would happen, and for a funded spo
 answer on chain, sends, and keeps evidence that anyone can check again without a key. It runs against
 Pharos Atlantic testnet (chain 688689).
 
+**Submission, Track 2 (Preflight Guard):** [SUBMISSION_PROOF.md](SUBMISSION_PROOF.md) holds the
+on-chain proofs on the organizers' ChallengeSponsor with our accounts A, B and C: B's control, the
+boundaries, and the preflight decision, each with its transaction and how to check it without a key.
+
 **Work in progress.** The package is not published yet: everything here is run from a clone.
 
 **Units.** The chain's native token is called PROS by the organizers; PHRS was its former name, and
@@ -64,8 +68,10 @@ demos, checks the bundled scenarios and the contract checks, and ends with one t
 and what each item shows. The exit code is non-zero if anything did not hold. One row reads
 `PASS (fails as designed)`: a deliberately flawed policy has to fail there.
 
-A full run takes about 7 minutes and 800 requests, with one announced pause of about 2 minutes for the
-public endpoint's limit. For the evidence packs and demos only, without a pause:
+A full run takes about 12 minutes and 1,200 requests, with two announced pauses of about 2 minutes
+each for the public endpoint's limit. For the rehearsal packs, packs 02 and 05 of the
+[challenge evidence](evidence/challenge/) and the demos only, about 3 minutes and 400 requests,
+without a pause:
 
 ```
 npm run reproduce -- --quick
@@ -111,9 +117,22 @@ its transactions were sent.
 | A sender that never received anything is rejected, and nobody pays | same pack, step 4 |
 | Two equal requests, each fine alone: the second is refused | [faucet-quota-order](evidence/rehearsal/faucet-quota-order/attribution.md) |
 | Calling `willPay` yourself spends your allowance and sponsors nothing; claiming another account's request changes nothing | [faucet-direct-calls](evidence/rehearsal/faucet-direct-calls/attribution.md), and [watched](evidence/rehearsal/faucet-direct-calls-watch/attribution.md) |
+| B, who has a quota, is served: the sponsor pays, B's balance does not move, B's quota falls by gas limit x max fee (ChallengeSponsor) | [challenge pack 02](evidence/challenge/02-control-b/attribution.md) |
+| An account that names another in `payerData` is refused, and the sender pays; the named account's quota does not move | [pack 03](evidence/challenge/03-identity/attribution.md) |
+| A target, a function, a value or a gas limit outside the sponsor's grant (300,001 gas against its cap of 300,000) is refused, the sender pays, and no quota is used | [pack 04](evidence/challenge/04-isolation/attribution.md) |
+| At 30,000 gas the sponsor's own preview says `Approved`, the node says `willPay` runs out of gas, and the chain refuses and charges the sender; the same call at 53,477 gas is sponsored | [pack 05](evidence/challenge/05-gas/attribution.md), and [the case in detail](SUBMISSION_PROOF.md#the-30000-gas-case) |
+| An app revert is paid by the sponsor and still uses the quota; a direct `willPay` call costs the caller gas and uses the quota | [pack 06](evidence/challenge/06-accounting/attribution.md) |
+| A request above the sponsor's maximum gas price is turned away by the node (error 165) and costs nobody anything | [pack 07](evidence/challenge/07-free-rejection/attribution.md) |
 | Our reference policy deploys and is configured, and its funds can be locked and withdrawn | transactions listed in [overlay-validation](evidence/overlay-validation/README.md#the-funds-path-on-the-deployment) |
 
-The runs used a public sponsor and our own test accounts: [evidence/rehearsal](evidence/rehearsal/).
+The rehearsal runs used a public sponsor and our own test accounts: [evidence/rehearsal](evidence/rehearsal/).
+The challenge runs used the organizers' ChallengeSponsor and its ReferenceApp with three accounts of
+ours: [evidence/challenge](evidence/challenge/), tabulated with every transaction in
+[SUBMISSION_PROOF.md](SUBMISSION_PROOF.md). Each pack is checked without a key:
+
+```
+node dist/cli/main.js verify evidence/challenge/05-gas
+```
 
 ### Node simulations
 
@@ -195,6 +214,9 @@ quota view, and says what a request reserves at its own fee and at the node's ga
 node dist/cli/main.js check scenarios/challenge-sponsor.yaml
 node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 ```
+
+The same sandbox, run on chain with our accounts, is in [evidence/challenge](evidence/challenge/):
+see [SUBMISSION_PROOF.md](SUBMISSION_PROOF.md).
 
 An approved call that reverts is called `app-revert`: the sponsor is charged and the quota used anyway.
 See [docs/PREFLIGHT.md](docs/PREFLIGHT.md#the-gas-limit).

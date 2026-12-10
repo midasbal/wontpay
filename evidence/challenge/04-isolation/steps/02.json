@@ -1,0 +1,69 @@
+{
+  "index": 2,
+  "txHash": "0x0b424635f03ec6341a6ae356f3a25b2fad237295d1c3bdb75eafda24c4c998db",
+  "raw": "0x53f884830a823102808502540be40082d0e5948c8bd92385a2945b1c9dc3e6e33b4b24e09c098380845c36b186c094fa219f1493d5ee63cebc266327e40f0a299d431b8080a0387c1bdba3de9165245af36f72b4260dec22379678a70545ffeb9d732b557a9aa034b4034343888a54aa508da97ae4425f8a5e7cb908a55d4e0aa4da8101e7f45e",
+  "beforeSigning": {
+    "block": "34313845",
+    "outcome": "refused",
+    "method": "direct-will-pay",
+    "detail": "willPay refuses when asked directly"
+  },
+  "send": {
+    "accepted": true,
+    "error": null
+  },
+  "observed": {
+    "included": true,
+    "outcome": "refused",
+    "paidBy": "sender",
+    "decidedBy": "balances",
+    "blocks": {
+      "before": "34313849",
+      "after": "34313850"
+    },
+    "receipt": {
+      "blockNumber": "34313850",
+      "blockHash": "0x77ed3a4508c430aedecfe5eb582de4f18f8c0a37cd7bb86d29cae58fe66d703a",
+      "transactionIndex": 1,
+      "status": 0,
+      "gasUsed": "27983",
+      "effectiveGasPrice": "1000000000",
+      "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+      "logs": 0
+    },
+    "senderBalance": {
+      "before": "19951630000000000",
+      "after": "19923647000000000"
+    },
+    "vault": {
+      "before": "409997807867000000000",
+      "after": "409997807867000000000",
+      "reconciliation": "matches"
+    },
+    "quota": {
+      "before": "20000000000000000",
+      "after": "20000000000000000"
+    },
+    "watched": [
+      {
+        "name": "a",
+        "account": "0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37",
+        "mustHold": false,
+        "quota": {
+          "before": "20000000000000000",
+          "after": "20000000000000000"
+        }
+      },
+      {
+        "name": "b",
+        "account": "0xB04977D980649AF3Ee1C53171980Bbfa281b3900",
+        "mustHold": true,
+        "quota": {
+          "before": "9465230000000000",
+          "after": "9465230000000000"
+        }
+      }
+    ]
+  },
+  "differences": []
+}

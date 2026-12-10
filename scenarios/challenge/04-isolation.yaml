@@ -1,0 +1,51 @@
+version: 1
+name: "M4 4: call isolation, no quota is to be used"
+order: sequential
+
+sponsor:
+  address: 0xfa219F1493D5ee63cEbC266327E40F0A299D431B
+
+quota:
+  view: remainingBudgetWei(address) returns (uint256)
+
+# No step may move the quota of an account that is not its own: A and B are both watched.
+watch: [a, b]
+
+# Written out on purpose: with `prove --pin` these are the only addresses, and a key that is not
+# the account's own is refused before anything is signed. Account C sends each commitment (`prove --committer c`).
+accounts:
+  app: 0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983
+  a: 0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37
+  b: 0xB04977D980649AF3Ee1C53171980Bbfa281b3900
+  c: 0xc4A8bd7E88F27C4d1DF214BDC3464e2dDf00A56a
+
+steps:
+  - name: "A: a target that is not allowed"
+    from: a
+    to: a
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 53477
+    maxFeePerGas: "10 gwei"
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+  - name: "A: another function of the app, ping()"
+    from: a
+    to: app
+    data: "0x5c36b186"
+    gas: 53477
+    maxFeePerGas: "10 gwei"
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+  - name: "A: attaches 1 wei"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 53477
+    maxFeePerGas: "10 gwei"
+    value: 1
+    expect: { outcome: refused, payer: sender, quota: unchanged }
+  - name: "A: a gas limit one above the cap"
+    from: a
+    to: app
+    data: "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001"
+    gas: 300001
+    maxFeePerGas: "10 gwei"
+    expect: { outcome: refused, payer: sender, quota: unchanged }

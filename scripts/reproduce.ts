@@ -65,7 +65,35 @@ const MUST_FAIL = new Set(['scenarios/probe/field-order.yaml']);
 /** The demos run these two, and check more than their exit code. */
 const IN_DEMOS = new Set(['scenarios/field-order/mutant.yaml', 'scenarios/identity/mutant.yaml']);
 
+/**
+ * Packs that `--quick` leaves out. The quick run has to stay inside one request window (450) so
+ * that it never pauses: the rehearsal packs and demos use about 290, and the control and the gas
+ * pack of the challenge evidence, the two that carry the control and the preflight decision, about
+ * 115 more. Each other challenge pack costs 50 to 90, so any one of them would push it over.
+ */
+const NOT_IN_QUICK = new Set(
+  ['03-identity', '04-isolation', '06-accounting', '07-free-rejection'].map(
+    (name) => `evidence/challenge/${name}`,
+  ),
+);
+/**
+ * The files the challenge packs were run from. Each ran once and its pack is the evidence: a check
+ * now would test today's chain, not that run, and `challenge-sponsor.yaml` and `challenge-sponsor-gas.yaml` already do that.
+ */
+const RUN_ONCE = 'scenarios/challenge/';
+
 const SHOWS: Record<string, string> = {
+  'evidence/challenge/02-control-b':
+    "our run on the organizers' sponsor: B, the control, is served",
+  'evidence/challenge/03-identity': 'our run: C names A in payerData and is refused',
+  'evidence/challenge/04-isolation':
+    'our run: a target, function, value and gas limit outside the grant are refused',
+  'evidence/challenge/05-gas':
+    'our run: 30,000 gas is refused although the sponsor previews Approved; the kit size is approved',
+  'evidence/challenge/06-accounting':
+    "our run: an app revert and a direct willPay call use A's quota; who paid each",
+  'evidence/challenge/07-free-rejection':
+    'our run: a 21 gwei bid is turned away by the node and costs nobody anything',
   'evidence/rehearsal/faucet-sponsor': 'our run: approval, paid refusals, no account',
   'evidence/rehearsal/faucet-quota-order': 'our run: the second equal request is refused',
   'evidence/rehearsal/faucet-direct-calls': 'our run: calling willPay spends your quota',
@@ -132,18 +160,20 @@ function items(context: Context, quick: boolean): Item[] {
       }
     },
   });
-  const packs: Item[] = bundledPacks().map((dir) => ({
-    item: `verify ${dir}`,
-    shows: SHOWS[dir] ?? 'the pack is what the chain says',
-    want: 0,
-    run: (out) => cli(['verify', dir], out),
-  }));
+  const packs: Item[] = bundledPacks()
+    .filter((dir) => !(quick && NOT_IN_QUICK.has(dir)))
+    .map((dir) => ({
+      item: `verify ${dir}`,
+      shows: SHOWS[dir] ?? 'the pack is what the chain says',
+      want: 0,
+      run: (out) => cli(['verify', dir], out),
+    }));
   const demos = [
     demo('demo:field-order', 'a unit test passes what the node refuses', fieldOrder),
     demo('demo:identity', "a flaw lets a stranger spend a user's quota", identity),
   ];
   const checks: Item[] = bundledScenarios()
-    .filter((file) => !IN_DEMOS.has(file))
+    .filter((file) => !IN_DEMOS.has(file) && !file.startsWith(RUN_ONCE))
     .map((file) => ({
       item: `check ${file}`,
       shows: SHOWS[file] ?? 'the node answers as the file expects',
@@ -260,7 +290,8 @@ const HELP = `Reproduce what this repository claims. Run it from the repository 
   npm run reproduce [-- options]        read only: no key, no funds, nothing is sent
   npm run reproduce:send [-- options]   your own testnet account sends the bundled proofs
 
-  --quick                 evidence packs and demos only
+  --quick                 evidence packs and demos only, and of the challenge packs only the
+                          control and the gas pack
   --rpc <url>             endpoint; or set WONTPAY_RPC_URL, which keeps a URL holding an API key
                           out of your shell history. Default: the public Pharos Atlantic RPC
   --help
@@ -358,7 +389,7 @@ export async function reproduce(argv: string[], io: ReproduceIo): Promise<number
   io.out(
     values.send
       ? '\n'
-      : ` Output of each item: ${folder}\n${closing(rows, code, rpc.host)}${code === 0 && values.quick ? ' Quick run: the scenario files were not checked.' : ''}${code === 0 ? ' To send the proofs with your own account: npm run reproduce:send' : ''}\n`,
+      : ` Output of each item: ${folder}\n${closing(rows, code, rpc.host)}${code === 0 && values.quick ? ' Quick run: the scenario files, and four of the six challenge packs, were not checked.' : ''}${code === 0 ? ' To send the proofs with your own account: npm run reproduce:send' : ''}\n`,
   );
   return code;
 }

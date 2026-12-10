@@ -1,0 +1,56 @@
+{
+  "index": 1,
+  "txHash": "0x9a28bf1d2919a163384be036f6dd32db44c5798a2e6aab880c894071d8af74e0",
+  "raw": null,
+  "beforeSigning": {
+    "block": "34315242",
+    "outcome": "rejected",
+    "method": "admission",
+    "detail": "maxFeePerGas 21 gwei, vault maximum 20 gwei"
+  },
+  "send": {
+    "accepted": false,
+    "error": "{\"code\":-32600,\"message\":\"errcode: 165, errmsg: TX_SPONSOR_GASPRICE_TOO_HIGH\"}"
+  },
+  "observed": {
+    "included": false,
+    "outcome": "rejected",
+    "paidBy": "nobody",
+    "decidedBy": "not-included",
+    "blocks": {
+      "before": "34315242",
+      "after": "34315259"
+    },
+    "receipt": null,
+    "senderBalance": {
+      "before": "19816370000000000",
+      "after": "19816370000000000"
+    },
+    "vault": null,
+    "quota": {
+      "before": "0",
+      "after": "0"
+    },
+    "watched": [
+      {
+        "name": "a",
+        "account": "0xbC90048754D1De57D46b6A74dab2D39E4d68Fe37",
+        "mustHold": true,
+        "quota": {
+          "before": "16895690000000000",
+          "after": "16895690000000000"
+        }
+      },
+      {
+        "name": "b",
+        "account": "0xB04977D980649AF3Ee1C53171980Bbfa281b3900",
+        "mustHold": true,
+        "quota": {
+          "before": "9465230000000000",
+          "after": "9465230000000000"
+        }
+      }
+    ]
+  },
+  "differences": []
+}

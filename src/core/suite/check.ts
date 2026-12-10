@@ -16,6 +16,7 @@ import { type AdmissionCheck, admissionChecks, ordinaryChecks } from '../admissi
 import { type AccountState, readAccount, readVault, type VaultState } from '../admission/state.ts';
 import { type PaymentContext, willPayCalldata } from '../context/payment-context.ts';
 import { CannotJudgeError, InputError } from '../errors.ts';
+import { formatAmount } from '../explain.ts';
 import type { Outcome, Payer } from '../outcome/types.ts';
 import { type CallResult, readCall } from '../rpc/call.ts';
 import { object, quantity } from '../rpc/parse.ts';
@@ -33,6 +34,7 @@ import {
   estimateSponsoredGas,
   type SimRequest,
 } from '../simulate/calls.ts';
+import { diagnoseGas, type GasFinding, intrinsicGas } from '../simulate/gas.ts';
 import { judge } from '../simulate/judge.ts';
 import { bodyLine, type ReplayLine } from '../simulate/replay.ts';
 import { runSequence, type SequenceOutcome, type SequenceStep } from '../simulate/sequence.ts';
@@ -76,6 +78,8 @@ export interface StepReport {
     maxPriorityFeePerGas: bigint;
     /** gas x maxFeePerGas: the most a policy that reserves quota would set aside. */
     reservation: bigint;
+    /** Set when asking the node again at another limit showed the gas limit to be the cause. */
+    finding: GasFinding | null;
   };
   quota: { before: bigint; after: bigint; change: bigint } | 'unreadable' | null;
   /**
@@ -113,6 +117,11 @@ export interface CheckOptions {
   policy?: PolicyArtifact;
   /** Names of accounts to read besides the ones that take part in a step. */
   alsoRead?: readonly string[];
+  /**
+   * Whether a step that is not a clean success is asked about again at a sufficient gas limit, to
+   * see if the limit is the cause. Costs 1 to 3 requests per such step. Default: true.
+   */
+  diagnoseGas?: boolean;
 }
 
 export const OVERLAY_LABEL =
@@ -136,6 +145,7 @@ export interface Alone {
   returns: boolean | null;
   admission: AdmissionCheck[];
   estimate: bigint | null;
+  finding: GasFinding | null;
 }
 
 /** Who the claimed request of a direct call is about. */
@@ -238,7 +248,16 @@ export async function check(
   for (const [i, step] of suite.steps.entries()) {
     const account = accounts[step.from] as AccountState;
     const claimed = step.willPay ? (accounts[step.willPay.sender] as AccountState) : account;
-    const judged = await judgeStep(sim, suite, step, account, vault, block, claimed);
+    const judged = await judgeStep(
+      sim,
+      suite,
+      step,
+      account,
+      vault,
+      block,
+      claimed,
+      options.diagnoseGas !== false,
+    );
     alone.push(setup ? confirmCopy(judged, setup.approved[i] === true) : judged);
   }
   const reports = await applyOrder(sim, suite, alone, accounts, block, at);
@@ -313,6 +332,17 @@ function confirmCopy(judged: Alone, approvedAtSetup: boolean): Alone {
   if (outcome === 'rejected' || outcome === 'undetermined') return judged;
   const approved = step.willPay ? judged.returns === true : outcome !== 'refused';
   if (approved === approvedAtSetup) return judged;
+  // Gas first: the setup run asks willPay inside one call, on storage it has just touched, so it
+  // can need less gas than the node's own simulation. Asking again at a higher limit tells.
+  if (approvedAtSetup && judged.finding?.cause === 'sponsor-check') {
+    return {
+      ...judged,
+      caveats: [
+        ...judged.caveats,
+        'The setup run approved: it asks willPay inside one call and needs less gas than the node does here. Asked again at the higher limit, the node agrees, so the copy is not missing storage.',
+      ],
+    };
+  }
   const there = approvedAtSetup ? 'approved' : 'refused';
   return {
     ...judged,
@@ -322,6 +352,11 @@ function confirmCopy(judged: Alone, approvedAtSetup: boolean): Alone {
   };
 }
 
+/** Said whenever the sponsor approves and the call reverts. */
+const APP_REVERT =
+  "app-revert: the sponsor approves, the call reverts, the transaction is included, the sponsor is charged and the quota is used anyway, because willPay's writes are kept when the call fails.";
+const APP_REVERT_FORMS =
+  "Both node forms read undetermined because the node's sponsored simulation cannot tell an app revert from a refusal: either comes back as a revert, so willPay was asked directly to tell them apart.";
 const NOT_AT_THIS_BLOCK =
   "not simulated: the node judges the sponsor's funds as they are now, not at this block";
 const VAULT_RULES = new Set([
@@ -340,6 +375,7 @@ export async function judgeStep(
   vault: VaultState,
   block: CheckReport['block'],
   claimed: Claimed = account,
+  diagnose = false,
 ): Promise<Alone> {
   const at = numberToHex(block.number);
   const resolved = requestOf(suite, step, account, block, claimed);
@@ -347,6 +383,7 @@ export async function judgeStep(
   const past = block.past === true;
   const { request, context, effectivePrice, maxFeePerGas, maxPriorityFeePerGas } = resolved;
 
+  const intrinsic = intrinsicGas(step.data, step.payerData);
   const maxFee = await callMaxFee(rpc, request, { maxFeePerGas, maxPriorityFeePerGas }, at);
   const gasPrice = await callGasPrice(rpc, request, effectivePrice, at);
   const body = await callBody(rpc, request, at);
@@ -365,6 +402,7 @@ export async function judgeStep(
     maxPriorityFeePerGas,
     waterLevel: suite.waterLevel,
     nodeSaysBelowWaterLevel: belowLevel,
+    gas: { limit: step.gas, intrinsic: intrinsic.required },
     ...(past ? { pastBlock: block.number } : {}),
   });
   const failed = admission.filter((c) => c.status === 'fail');
@@ -461,11 +499,36 @@ export async function judgeStep(
     caveats.push('Fee form lines below pass nonce 0, which this policy is declared to depend on.');
   }
 
-  const estimate =
-    outcome === 'success' ? await estimateSponsoredGas(rpc, request, effectivePrice, at) : null;
-  if (estimate !== null && step.gas < estimate) {
+  // A clean success needs only the estimate. Anything else asks the node again at a limit that
+  // should be enough: if the answer changes, the gas limit was the cause.
+  let estimate: bigint | null = null;
+  let finding: GasFinding | null = null;
+  if (outcome === 'success') {
+    estimate = await estimateSponsoredGas(rpc, request, effectivePrice, at);
+  } else if (
+    diagnose &&
+    (outcome !== 'rejected' || failed.some((c) => c.name === 'gas covers the intrinsic cost'))
+  ) {
+    const diagnosis = await diagnoseGas(rpc, {
+      request,
+      context,
+      payer: suite.sponsor.address,
+      effectivePrice,
+      maxFeePerGas,
+      senderBalance: account.balance,
+      at,
+      intrinsic,
+      sponsored: gasPrice,
+      body,
+      direct,
+      directDecides,
+    });
+    ({ estimate, finding } = diagnosis);
+  }
+  if (finding === null && estimate !== null && step.gas < estimate) {
     caveats.push(`The gas limit is below the node's sponsored estimate of ${estimate}.`);
   }
+  if (finding !== null) caveats.push(finding.summary);
   return {
     step,
     request,
@@ -481,6 +544,7 @@ export async function judgeStep(
     returns: null,
     admission,
     estimate,
+    finding,
   };
 }
 
@@ -553,6 +617,7 @@ async function judgeDirectCall(
     returns,
     admission,
     estimate,
+    finding: null,
   };
 }
 
@@ -807,6 +872,28 @@ async function applyOrder(
     if (claim && claim.events !== null) {
       caveats.push('Events are not simulated: that expectation is checked on chain only.');
     }
+    if (outcome === 'app-revert' && claim === null) {
+      caveats.push(APP_REVERT);
+      if (
+        a.forms &&
+        (a.forms.maxFee.outcome === 'undetermined' || a.forms.gasPrice.outcome === 'undetermined')
+      ) {
+        caveats.push(APP_REVERT_FORMS);
+      }
+    }
+    const limitQuota = typeof quota === 'object' && quota !== null && quota.change === -reservation;
+    if (
+      outcome === 'success' &&
+      claim === null &&
+      limitQuota &&
+      a.estimate !== null &&
+      step.gas > 2n * a.estimate
+    ) {
+      const needed = a.estimate * a.fees.maxFeePerGas;
+      caveats.push(
+        `The gas limit ${step.gas.toLocaleString('en-US')} is more than twice the node's estimate of ${a.estimate.toLocaleString('en-US')}. This sponsor's quota falls by the limit times maxFeePerGas, ${formatAmount(reservation)} here against ${formatAmount(needed)} at the estimate, and the unused part is not given back: willPay runs before the call, and nothing in the transaction runs after it for the sponsor.`,
+      );
+    }
     const moved =
       watched.length === 0
         ? {}
@@ -837,6 +924,7 @@ async function applyOrder(
       gas: {
         limit: step.gas,
         estimate: a.estimate,
+        finding: a.finding,
         maxFeePerGas: a.fees.maxFeePerGas,
         maxPriorityFeePerGas: a.fees.maxPriorityFeePerGas,
         reservation,

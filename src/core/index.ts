@@ -92,6 +92,7 @@ export type {
   StorageLayout,
 } from './setup/types.ts';
 export { type Authorization, directWillPay, type SimRequest } from './simulate/calls.ts';
+export { type GasCause, type GasFinding, intrinsicGas } from './simulate/gas.ts';
 export { type Judgement, judge } from './simulate/judge.ts';
 export { type Replay, type ReplayLine, replay } from './simulate/replay.ts';
 export { parseAmount } from './suite/amount.ts';

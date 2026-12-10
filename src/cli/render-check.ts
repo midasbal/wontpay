@@ -57,6 +57,14 @@ function details(step: StepReport, index: number, shared: Set<string>, baseFee: 
   const add = (text: string) => lines.push(`   ${text}`);
   for (const mismatch of step.mismatches) add(`mismatch: ${mismatch}`);
   add(`verdict: ${step.detail}`);
+  // What a person must not miss, said right under the verdict instead of among the notes.
+  const said = new Set<string>();
+  for (const caveat of step.caveats) {
+    if (caveat === gas.finding?.summary || caveat.startsWith('app-revert:')) {
+      add(caveat);
+      said.add(caveat);
+    }
+  }
   if (forms) {
     add(
       `${step.order === 'unaffected' ? '' : 'on its own: '}maxFeePerGas form ${forms.maxFee.outcome}; gasPrice form ${forms.gasPrice.outcome}; call alone ${forms.bodyOnly.outcome}` +
@@ -106,7 +114,7 @@ function details(step: StepReport, index: number, shared: Set<string>, baseFee: 
   for (const c of open) {
     add(`admission ${c.status === 'fail' ? 'FAILS' : 'unknown'} (${c.name}): ${c.detail}`);
   }
-  for (const caveat of step.caveats) add(`note: ${caveat}`);
+  for (const caveat of step.caveats) if (!said.has(caveat)) add(`note: ${caveat}`);
   return lines;
 }
 
@@ -115,6 +123,9 @@ const WORDS = [
   '  - vault: what the sponsor has locked in the SponsorRegistry to pay fees with.',
   '  - fee forms: the same request put to the node with gasPrice, or with maxFeePerGas.',
   '  - call alone: the same call without a sponsor.',
+  '  - app-revert: the sponsor approves and the call reverts. The transaction is included, the sponsor is charged and the quota is used.',
+  '  - intrinsic cost: what a transaction costs before anything in it runs: 21,000 plus its data.',
+  '  - asked again: the same request put to the node at another gas limit, to see whether the limit changes the answer.',
 ];
 
 /** What is unknown in the same way for every step is said once. */

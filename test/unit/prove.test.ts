@@ -330,7 +330,11 @@ test('without .env, the key file reproduce:send made is read, and this is said',
 test('the check command a plan points to names the file and the accounts, so it runs as printed', () => {
   const summary = {
     plan: { name: 'x', accounts: { user: USER }, steps: [], committer: 'user' },
-    report: { source: 'scenarios/x.yaml', steps: [{ feeFormsDisagree: true }], accounts: {} },
+    report: {
+      source: 'scenarios/x.yaml',
+      steps: [{ feeFormsDisagree: true, gas: { finding: null }, caveats: [] }],
+      accounts: {},
+    },
     steps: [],
     commitment: { expected: 0n },
     expected: 0n,
@@ -342,4 +346,35 @@ test('the check command a plan points to names the file and the accounts, so it 
     shown.includes(`\n  node dist/cli/main.js check scenarios/x.yaml --account user=${USER}\n`),
     shown,
   );
+});
+
+test('the plan says where a step fails on its gas limit or on an approved call that reverts', () => {
+  const summary = {
+    plan: { name: 'x', accounts: { user: USER }, steps: [], committer: 'user' },
+    report: {
+      source: 'scenarios/x.yaml',
+      accounts: {},
+      steps: [
+        {
+          feeFormsDisagree: false,
+          gas: { finding: { summary: 'The gas limit 30,000 is short.' } },
+          caveats: [],
+        },
+        {
+          feeFormsDisagree: false,
+          gas: { finding: null },
+          caveats: ['app-revert: the sponsor approves, the call reverts.', 'other'],
+        },
+      ],
+    },
+    steps: [],
+    commitment: { expected: 0n },
+    expected: 0n,
+    worst: {},
+    sponsorWorst: 0n,
+  } as unknown as PlanSummary;
+  const shown = renderPlan(summary, undefined, false);
+  assert.match(shown, /\nStep 1: The gas limit 30,000 is short\.\n/);
+  assert.match(shown, /\nStep 2: app-revert: the sponsor approves, the call reverts\.\n/);
+  assert.doesNotMatch(shown, /other/);
 });

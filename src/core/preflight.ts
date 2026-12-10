@@ -12,6 +12,7 @@ import type { Outcome, Payer } from './outcome/types.ts';
 import type { Rpc } from './rpc/rpc.ts';
 import type { SelfTestReport } from './rpc/self-test.ts';
 import type { Authorization } from './simulate/calls.ts';
+import type { GasFinding } from './simulate/gas.ts';
 import { type CheckMethod, type CheckReport, check, type StepReport } from './suite/check.ts';
 import { quotaView } from './suite/quota.ts';
 import type { Suite } from './suite/types.ts';
@@ -54,8 +55,17 @@ export interface Preflight {
   block: CheckReport['block'];
   /** Exactly what was judged: sign these fields, or judge again. */
   transaction: SponsoredTx;
-  /** `eth_estimateGas` with the payer; only asked when the prediction is success. */
+  /**
+   * `eth_estimateGas` with the payer. When the prediction is not a success it is asked at a limit
+   * that lets the request run, and null means the node gave none.
+   */
   gasEstimate: bigint | null;
+  /**
+   * Set when asking the node again at another gas limit showed the limit to be the cause of what
+   * is predicted: what is wrong, and `suggestedGas`, a limit at which the node approves. Null
+   * means gas was not shown to be the cause, not that it is sound.
+   */
+  gasFinding: GasFinding | null;
   /** gas x maxFeePerGas: the most a policy that reserves quota would set aside. */
   reservation: bigint;
   /** The node's simulation by fee form, and the call without a sponsor. */
@@ -171,6 +181,7 @@ export async function preflight(
       payerData: step.payerData,
     },
     gasEstimate: judged.gas.estimate,
+    gasFinding: judged.gas.finding,
     reservation: judged.gas.reservation,
     forms,
     feeFormsDisagree: judged.feeFormsDisagree,

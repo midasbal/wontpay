@@ -73,9 +73,13 @@ const SHOWS: Record<string, string> = {
   'scenarios/faucet-sponsor.yaml': 'approval, refusals, a missing account predicted',
   'scenarios/faucet-quota-order.yaml': 'request order changes the verdict',
   'scenarios/faucet-direct-calls.yaml': 'direct willPay calls on a live sponsor',
+  'scenarios/faucet-gas-limits.yaml':
+    'a gas limit that is too low is caught, and the limit that works named',
   'scenarios/reference-policy/rules.yaml': 'the reference policy keeps its rules',
   'scenarios/reference-policy/shared-quota.yaml': "one account's use leaves the other's quota",
   'scenarios/reference-policy/direct-calls.yaml': 'what direct calls leave in the policy',
+  'scenarios/reference-policy/gas-limits.yaml':
+    'a too-low gas limit and an app revert, on the reference policy',
   'scenarios/reference-policy/spent-today.yaml': 'a mostly used quota refuses a large request',
   'scenarios/reference-policy/spent-yesterday.yaml': "last period's use no longer counts",
   'scenarios/reference-policy/unconfigured.yaml': 'an unconfigured policy sponsors nothing',

@@ -68,6 +68,14 @@ export function renderPlan(
         `  ${check}`,
       ]
     : [];
+  // What the check found about the gas limit or an approved call that reverts, step by step.
+  for (const [i, checked] of report.steps.entries()) {
+    const said = [
+      checked.gas.finding?.summary,
+      checked.caveats.find((caveat) => caveat.startsWith('app-revert:')),
+    ];
+    for (const text of said) if (text) marks.push(`Step ${i + 1}: ${text}`);
+  }
   const direct = plan.steps.filter((s) => s.willPay).map((s) => s.index);
   if (direct.length > 0) {
     marks.push(

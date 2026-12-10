@@ -217,7 +217,9 @@ export async function probe(
       ...(expected ? { expected } : {}),
     });
   const parsed = (text: string) => parseSuite(text, { source: suite.source });
-  const judge = (text: string) => check(reads, parsed(text), checkOptions);
+  // Variants are judged without asking about gas again: the search itself moves the gas limit.
+  const judge = (text: string, diagnoseGas = false) =>
+    check(reads, parsed(text), { ...checkOptions, diagnoseGas });
 
   const request: Spec = {
     label: 'unchanged',
@@ -232,7 +234,7 @@ export async function probe(
   };
 
   // The request alone first: nothing else is asked if it cannot even be included.
-  const alone = await judge(draft([request], 'independent'));
+  const alone = await judge(draft([request], 'independent'), true);
   const first = alone.steps[0] as StepReport;
   const { block } = alone;
   heading = comment(block.number, block.baseFee);
@@ -265,6 +267,10 @@ export async function probe(
     scenario: null,
     claimScenario: null,
   };
+  if (first.gas.finding !== null) {
+    report.reason = `The request itself fails because of its gas limit, so probing its other fields would say nothing: ${first.gas.finding.summary}`;
+    return report;
+  }
   if (first.outcome === 'rejected' || first.outcome === 'undetermined') {
     report.reason = `The request itself gets no answer from the policy: ${first.outcome}, ${first.detail}.`;
     return report;

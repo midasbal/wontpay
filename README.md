@@ -60,7 +60,7 @@ demos, checks the bundled scenarios and the contract checks, and ends with one t
 and what each item shows. The exit code is non-zero if anything did not hold. One row reads
 `PASS (fails as designed)`: a deliberately flawed policy has to fail there.
 
-A full run takes about 6 minutes and 600 requests, with one announced pause of about 2 minutes for the
+A full run takes about 7 minutes and 700 requests, with one announced pause of about 2 minutes for the
 public endpoint's limit. For the evidence packs and demos only, without a pause:
 
 ```
@@ -168,6 +168,19 @@ node dist/cli/main.js snapshot scenarios/faucet-sponsor.yaml    # starting state
 node dist/cli/main.js verify evidence/rehearsal/faucet-sponsor  # re-derive a real run from the chain
 ```
 
+**Is the gas limit the problem?** A request that does not come out as a clean success is asked again
+at a limit that should be enough. If the answer changes, `check` says so under the verdict, and which
+limit worked: below the intrinsic cost, too little for the sponsor's `willPay`, too little for the
+call, or so high that the sponsor refuses it. The same is returned by `preflight`, and printed
+in the `prove` plan. This file shows each case against the live FaucetSponsor:
+
+```
+node dist/cli/main.js check scenarios/faucet-gas-limits.yaml
+```
+
+An approved call that reverts is called `app-revert`: the sponsor is charged and the quota used anyway.
+See [docs/PREFLIGHT.md](docs/PREFLIGHT.md#the-gas-limit).
+
 **Test a policy before you deploy it.** Give the contract and its setup calls; the node judges it:
 
 ```
@@ -232,12 +245,13 @@ const answer = await preflight(createRpc(), {
   gas: 100_000n,
 });
 console.log(answer.outcome, answer.payer, answer.detail);
+// answer.gasFinding: when the gas limit is the cause, what is wrong and a limit that works
 ```
 
 `wontpay` is the library, with no Node imports; `wontpay/node` adds keys, files and the compiler.
 `preflight` answers for one request: [docs/PREFLIGHT.md](docs/PREFLIGHT.md).
 [examples/send-sponsored.ts](examples/send-sponsored.ts) sends only what the node predicts the
-sponsor will pay for.
+sponsor will pay for, and says which gas limit to try when the limit is what stopped it.
 
 ## Keys
 

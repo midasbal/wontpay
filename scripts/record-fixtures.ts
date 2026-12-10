@@ -14,7 +14,8 @@
  * Extending keeps what was recorded and asks the endpoint only for what is missing. Probes recorded
  * in one invocation also share answers, so they see one block and ask for common things once.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { numberToHex } from 'viem';
 import { run } from '../src/cli/run.ts';
@@ -97,13 +98,26 @@ async function perform(subject: Subject, transport: Transport): Promise<string> 
     const file = subject.scenario as string;
     if (subject.name.startsWith('probe-')) {
       const step = subject.step ? ['--step', subject.step] : [];
-      const code = await run(['probe', join(root, file), ...step, '--no-color'], {
-        out: (text) => process.stdout.write(text),
-        err: (text) => process.stderr.write(text),
+      const io = {
+        out: (text: string) => process.stdout.write(text),
+        err: (text: string) => process.stderr.write(text),
         env: {},
         color: false,
         rpc,
-      });
+      };
+      const code = await run(['probe', join(root, file), ...step, '--no-color'], io);
+      // The tests also judge each file the probe writes, so what that asks is recorded too.
+      const dir = mkdtempSync(join(tmpdir(), 'wontpay-record-'));
+      try {
+        const quiet = { ...io, out: () => undefined };
+        const out = join(dir, 'probe.yaml');
+        await run(['probe', join(root, file), ...step, '--out', out, '--json'], quiet);
+        for (const written of [out, join(dir, 'probe.claim.yaml')].filter((f) => existsSync(f))) {
+          await run(['check', written, '--no-color'], quiet);
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
       return `probe exit ${code}`;
     }
     const suite = parseSuite(readFileSync(join(root, file), 'utf8'), { source: file });

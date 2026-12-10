@@ -46,7 +46,8 @@ Options: `quota: { view, field?, to? }` as in a [scenario](SCENARIOS.md), `usesN
 | `method`, `detail` | how the answer was reached, in words |
 | `block` | number, base fee, timestamp |
 | `transaction` | the fields that were judged, ready for `signSponsoredTx` |
-| `gasEstimate` | `eth_estimateGas` with the payer; `null` unless the outcome is success |
+| `gasEstimate` | `eth_estimateGas` with the payer. After a success it is asked at your limit. Otherwise it is asked at a limit that lets the request run (200,000, then 2,000,000), and `null` means the node gave none |
+| `gasFinding` | set when asking the node again at another gas limit showed the limit to be the cause: `cause`, `summary` in words, `limit`, `intrinsic`, and `suggestedGas`, a limit at which the node approves. `null` means gas was not shown to be the cause, not that it is sound |
 | `reservation` | gas x `maxFeePerGas`: the most a policy that reserves quota would set aside |
 | `forms`, `feeFormsDisagree` | the node's answer for each way of writing the fee, and the call alone |
 | `direct` | `willPay` asked directly, when the forms cannot decide; else `null` |
@@ -57,14 +58,55 @@ Options: `quota: { view, field?, to? }` as in a [scenario](SCENARIOS.md), `usesN
 | `selfTest` | the checks the endpoint passed first |
 
 An endpoint that fails the self-test, or cannot be read, gives an error, not an answer. A call costs
-about 17 requests. With `block`, the node's funding answers are about the vault as it is now, and are
+about 17 requests, and 1 to 3 more when the outcome is not a clean success (see the next section).
+With `block`, the node's funding answers are about the vault as it is now, and are
 treated as in [`check --block`](SCENARIOS.md#a-past-block).
+
+## The gas limit
+
+A request that is not a clean success is asked about again, at a limit that should be enough: the
+node's estimate, found at 200,000 or else 2,000,000, plus a tenth. If the answer changes, the gas
+limit was the cause, `gasFinding` says which of four, and `suggestedGas` is a limit at which the node
+approved it. The least limit was not searched for: the node's estimate has run well above it (59,500
+passed where it said 75,542).
+
+| `cause` | What happens | What wontpay says |
+|---|---|---|
+| `below-intrinsic` | The limit is under what the request costs before anything runs: 21,000 plus its data. | `outcome` is `rejected`, payer `nobody`. The specification makes such a transaction invalid, so it cannot be included and nobody is charged. How the node answers a real send was **not observed**: wontpay sends nothing. |
+| `sponsor-check` | Enough for that, not for the sponsor's `willPay`. Its check runs out of gas, the node's simulation reverts, and the call alone succeeds. | `outcome` is `refused`: the sender pays, although the sponsor approves at a higher limit. That is the prediction; no such transaction was sent. |
+| `call` | Enough for `willPay`, not for the call. The node answers "out of gas", where a failing `willPay` makes it answer with a revert. | `outcome` stays `undetermined`: the sponsor approves, the call runs out of gas, the transaction is included, the sponsor is charged and the quota is used. By the specification, a body that runs out of gas leaves the payer charged; not observed on chain. |
+| `too-high` | The sponsor refuses the limit itself and approves a lower one. | `outcome` is `refused`, with the quota each limit would set aside at gas times `maxFeePerGas`. |
+
+**What counts as the intrinsic cost** was read from the node, one limit below and at the value: 21,000;
+plus 4 gas per zero byte and 16 per nonzero byte of `data` and of `payerData`; and the data counts
+against a floor of 21,000 plus 10 gas per token too, a zero byte being 1 token and a nonzero byte 4.
+The larger of the two applies, and `payerData` is not part of the floor. So a call to
+`getEthBalance(address)` fails at 21,500, though the usual rates alone (21,216) would allow it.
+
+**A high limit** (`too-high`, and the note on a success whose limit is more than twice the estimate):
+what was established is this. The sponsor's vault is charged for the gas used, not for the limit
+(specification, "Gas accounting"; on chain, FaucetSponsor's vault paid 0.00004163 PHRS for a request
+of 100,000 gas that used 41,630, in [the first rehearsal pack](../evidence/rehearsal/faucet-sponsor/attribution.md)).
+The same request took 0.0001 PHRS from the sender's quota, the limit times 1 gwei, and nothing in the
+transaction gives it back. The reference policy does the same, and also refuses any limit above
+its cap ([QuotaSponsor.sol](../contracts/QuotaSponsor.sol)). The water level is `M * G * P` with the chain's
+`G`, not your limit, and funding checks reserve nothing per transaction, so a high limit changes
+neither. wontpay therefore warns about a high limit only where the check shows the quota falling by
+the limit, and says nothing of the vault.
+
+**Cost.** A success asks nothing more. For anything else: 0 requests when the call alone reverts
+(more gas will not fix a revert), 1 when `willPay` refuses at full gas and the node cannot run the
+request at any limit, otherwise 2 or 3: an estimate (a second one only if the first failed) and the
+request again. When the node gives no estimate, the request is asked again at 200,000. `check` does the
+same for each such step, `probe` only for the request it was given, and `prove` shows the result in
+its plan. Pass `diagnoseGas: false` to `check` to skip it.
 
 ## A send
 
 [examples/send-sponsored.ts](../examples/send-sponsored.ts) is a script to copy: preflight, stop
 unless the prediction is a success the sponsor pays for, sign what was judged, send once, wait, and
-work out from the chain who paid.
+work out from the chain who paid. It also stops, with the reason, when `gasFinding` is set (and prints
+`suggestedGas` as a `--gas` to try) and when the outcome is `app-revert`.
 
 ```
 npm ci
@@ -72,7 +114,8 @@ npm run build
 node dist/cli/main.js key new                       # writes .env; skip if you have one
 # send the address it prints testnet PHRS: see docs/PROVE.md, "Funds"
 node examples/send-sponsored.ts --key-file .env
-node examples/send-sponsored.ts --key-file .env --gas 12000000    # over the allowance: not sent
+node examples/send-sponsored.ts --key-file .env --gas 12000000    # over the allowance: not sent, a lower limit named
+node examples/send-sponsored.ts --key-file .env --gas 30000       # too little for willPay: not sent, a limit named
 ```
 
 It uses FaucetSponsor by default (`--sponsor` for another) and sends a call from your account to

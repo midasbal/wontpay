@@ -34,9 +34,14 @@ async function serve(t: TestContext, chain: ReturnType<typeof constructedChain>,
   return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 }
 
-async function example(t: TestContext, gas: string, drop?: string) {
+async function example(
+  t: TestContext,
+  gas: string,
+  drop?: string,
+  options: Parameters<typeof constructedChain>[1] = {},
+) {
   const { envFile } = workspace(t);
-  const chain = constructedChain(funded);
+  const chain = constructedChain(funded, options);
   const url = await serve(t, chain, drop);
   const args = [
     join(root, 'examples', 'send-sponsored.ts'),
@@ -79,6 +84,28 @@ test('the example stops before signing when the prediction is a refusal', async 
   assert.match(out, /predicted: refused, paid by sender/);
   assert.match(out, /NOT SENT\. Nothing was signed\./);
   assert.doesNotMatch(out, /sending 0x/);
+});
+
+test('the example stops on a gas limit that is too low and says which limit works', async (t) => {
+  // Constructed: willPay needs 40,000 gas, so 30,000 is refused and 71,500 is approved.
+  const { code, out, sent } = await example(t, '30000', undefined, { willPayGas: 40_000n });
+  assert.equal(code, 1, out);
+  assert.equal(sent.length, 0);
+  assert.match(out, /gas limit problem \(sponsor-check\)/);
+  assert.match(out, /Suggested gas limit: 71500\. Run it again with --gas 71500\./);
+  assert.match(out, /NOT SENT\. Nothing was signed\./);
+  assert.doesNotMatch(out, /sending 0x/);
+  // The finding is said once, not again among the notes.
+  assert.equal(out.match(/covers the transaction itself/g)?.length, 1);
+});
+
+test('the example stops when the sponsor approves and the call reverts', async (t) => {
+  const { code, out, sent } = await example(t, '60000', undefined, { bodyReverts: true });
+  assert.equal(code, 1, out);
+  assert.equal(sent.length, 0);
+  assert.match(out, /predicted: app-revert, paid by sponsor/);
+  assert.match(out, /The sponsor approves, but the call reverts/);
+  assert.match(out, /NOT SENT\. Nothing was signed\./);
 });
 
 test('a send that breaks off is reported as possibly sent, with its hash', async (t) => {

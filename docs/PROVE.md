@@ -121,7 +121,10 @@ chain is in [SCENARIOS.md](SCENARIOS.md#a-direct-call-to-willpay).
 3. The plan shows, per step, an estimate of what the sender pays and the most it could pay, then
    asks for `yes` (or takes `--yes`). The estimates come from the node's gas estimates, which have
    run above what was then charged. Only chain 688689 is accepted. An account that cannot pay for its
-   step is named, with the faucets, and nothing is signed.
+   step is named, with the faucets, and nothing is signed. Under the table, a step whose gas limit is
+   the cause of its prediction, or whose approved call reverts (`app-revert`: the sponsor is charged
+   and the quota used anyway), is named with the sentence `check` gives for it, so a refusal
+   that is only a gas limit is not sent by mistake.
 4. **Commitment.** One account sends itself a plain transaction whose data is the hash of the plan
    (every request with its expectation and prediction) and of the state at the block it was made.
    The sender is the first one able to, or `--committer <account>`: any account of the file with a

@@ -247,8 +247,12 @@ one is refused without being repeated, in case a key was pasted.
 | `vault` | what the sponsor has locked in the SponsorRegistry to pay fees with |
 | `fee forms` | the same request put to the node with `gasPrice`, or with `maxFeePerGas` |
 | `call alone` | the same call without a sponsor |
+| `app-revert` | the sponsor approves and the call reverts. The transaction is included, the sponsor is charged and the quota is used anyway, because `willPay`'s writes are kept when the call fails. Both node forms read `undetermined` for it: the node's sponsored simulation cannot tell an app revert from a refusal, so `willPay` is asked directly |
+| `intrinsic cost` | what a transaction costs before anything in it runs: 21,000 plus its data ([how it is counted](PREFLIGHT.md#the-gas-limit)) |
+| `asked again` | the same request put to the node at another gas limit, to see whether the limit changes the answer |
 | `ordered willPay` | the answer depends on earlier steps and comes from replaying the order |
 | `admission rules` | the request would never be included |
+| a line under the verdict about the gas limit | asked again at a limit that should be enough, the node answered differently: [what it says, in four cases](PREFLIGHT.md#the-gas-limit) |
 | `fee forms disagree` | the node says different things for the two ways of writing the fee |
 | `depends on earlier steps` | sent on its own, this step would get another answer |
 | `order unknown` | earlier steps may change the answer and it could not be established |
@@ -261,6 +265,25 @@ Which endpoints work is in the [README](../README.md#endpoints).
 
 Exit codes: 0 all as expected, 1 at least one failed, 3 none failed but something is undetermined,
 2 bad file or arguments, 4 RPC failure.
+
+## Gas limits
+
+A step that is not a clean success is asked again at a limit that should be enough (2 or 3 more
+requests, see [the cost](PREFLIGHT.md#the-gas-limit)). Two bundled files show what comes of it,
+read only and keyless:
+
+```
+node dist/cli/main.js check scenarios/faucet-gas-limits.yaml
+node dist/cli/main.js check scenarios/reference-policy/gas-limits.yaml
+```
+
+The first runs against the live FaucetSponsor: a limit below the intrinsic cost, one that covers the
+transaction and not `willPay`, one that covers `willPay` and not the call, the same call with enough
+gas, a limit far above what the call needs, and one the allowance cannot cover. The second lays the
+reference policy over a funded address: the same `willPay` shortfall, where the setup run approves and
+the copy is checked for gas before it is blamed for missing storage, an approved call that reverts,
+and a limit above the policy's cap. Their expectations are what the node answers, so both pass: the
+point is the line each step gets under its verdict.
 
 ## Order of steps
 
@@ -280,6 +303,7 @@ every step involved, taken alone. Otherwise the step is `undetermined`.
 | no pending withdrawal | specification | yes: `errcode: 166` |
 | something locked | specification | yes |
 | vault at or above the water level | specification | yes |
+| the gas limit covers the intrinsic cost | specification; the amount was read from the node | yes, as "out of gas" |
 | the sender holds gas x `maxFeePerGas` (direct calls only) | the rule of an ordinary transaction | no |
 
 The **water level** is the least a vault must hold: `M x G x max_gasprice`, where `M` is the most

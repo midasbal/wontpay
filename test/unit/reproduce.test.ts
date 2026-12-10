@@ -88,7 +88,7 @@ test('every bundled pack and scenario is an item', () => {
       .filter((item) => item.startsWith('verify '))
       .map((item) => item.slice(7)),
   );
-  assert.equal(bundledScenarios().length, 13);
+  assert.equal(bundledScenarios().length, 15);
   for (const proof of PROOFS) {
     assert.ok(bundledScenarios().includes(proof.file));
     // The likely cost shown before sending is read from our recorded run.

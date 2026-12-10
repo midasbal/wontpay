@@ -90,6 +90,13 @@ export interface Options {
   noIsExist?: boolean;
   /** The node's funding check of the sponsor fails with this errcode, whatever block is asked. */
   nodeFunding?: 164 | 165 | 166;
+  /**
+   * Gas the constructed willPay uses. A sponsored request with less than 21,000 and this reverts,
+   * as the node's simulation does when willPay runs out of gas.
+   */
+  willPayGas?: bigint;
+  /** The call itself always reverts, whoever sends it. */
+  bodyReverts?: boolean;
 }
 
 export function constructedChain(
@@ -299,6 +306,8 @@ export function constructedChain(
         return { error: { code: -32600, message } };
       }
       const gas = BigInt(request.gas as Hex);
+      if (options.willPayGas !== undefined && gas < 21_000n + options.willPayGas) return reverted;
+      if (options.bodyReverts) return reverted;
       // The maxFeePerGas form with no tip runs at price zero, like the real node.
       const price = request.gasPrice ? BASE_FEE : 0n;
       return gas * price <= account(state, request.from as string).quota ? ok('0x') : reverted;
@@ -316,7 +325,7 @@ export function constructedChain(
     if (request.to === SPONSOR) {
       return ok(view(state, SPONSOR, request.data as Hex));
     }
-    return ok('0x');
+    return options.bodyReverts ? reverted : ok('0x');
   }
 
   const transport: Transport = {
@@ -353,7 +362,9 @@ export function constructedChain(
         case 'eth_estimateGas': {
           // A large figure for willPay, so that a spend cap can fall between the two.
           const to = (params[0] as { to?: string }).to;
-          return ok(numberToHex(to === SPONSOR ? 100_000 : 30_000));
+          const sponsored =
+            options.willPayGas === undefined ? 30_000n : options.willPayGas + 25_000n;
+          return ok(numberToHex(to === SPONSOR ? 100_000n : sponsored));
         }
         case 'eth_call':
           return call(params);

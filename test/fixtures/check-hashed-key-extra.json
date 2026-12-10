@@ -3,8 +3,7 @@
  "chainId": 688689,
  "endpointHost": "atlantic.dplabs-internal.com",
  "retrievedAt": "2026-12-08T10:30:37.370Z",
- "extendedAt": "2026-12-08T12:14:27.791Z",
- "extendedFrom": "pharos-atlantic.g.alchemy.com",
+ "extendedAt": "2026-12-10T00:22:52.261Z",
  "blocks": [
   {
    "number": "34183005",

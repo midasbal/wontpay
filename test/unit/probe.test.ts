@@ -156,6 +156,20 @@ test('an account the policy does not serve leads to no conclusion and no file', 
   assert.equal(existsSync(out), false);
 });
 
+test('a request that fails on its own gas limit is said so, not probed', async (t) => {
+  // Constructed: willPay needs 40,000 gas, and the request has 30,000.
+  const { scenario: path, out, cli, chain } = setup(t, { willPayGas: 40_000n });
+  writeFileSync(path, scenario().replace('gas: 60000', 'gas: 30000'));
+  const ran = await cli(['probe', path, '--out', out], chain.rpc);
+  assert.equal(ran.code, 3, ran.out + ran.err);
+  assert.match(
+    ran.out,
+    /fails because of its gas limit, so probing its other fields would say nothing/,
+  );
+  assert.match(ran.out, /covers the transaction itself \(21,000\) but not the sponsor's willPay/);
+  assert.equal(existsSync(out), false);
+});
+
 test('the request to probe must be named when the file has several', async (t) => {
   const { scenario: path, cli, chain } = setup(t);
   writeFileSync(

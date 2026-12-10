@@ -155,14 +155,24 @@ and evidence in [PROVE.md](PROVE.md).
    found through `eth_createAccessList`, and used only if the first slot equals the locked balance.
 3. Per step: sponsored call in the `maxFee` form and the `gasPrice` form (authoritative for
    base-fee, zero-tip sends), and a body-only call. Disagreement between the forms is a finding.
-4. Admission rules: sender exists, fee floor, vault `max_gasprice`, pending withdrawal, locked
-   balance, water level. Any failure means `rejected`, whatever the simulation said.
+4. Admission rules: sender exists, fee floor, the gas limit covers the intrinsic cost, vault
+   `max_gasprice`, pending withdrawal, locked balance, water level. Any failure means `rejected`,
+   whatever the simulation said.
 5. `willPay` asked directly, with the exact context including the nonce, when a sponsored form
    reverts, when `maxFee` exceeds the base fee, or when the policy is declared to use the nonce. In
    the last two cases the direct answer rules. With `gasPrice` set the node reports the real base
    fee in such a call (**observed**); the sender balance is raised by `gas x gasPrice` so that the
    policy sees the real balance.
-6. Order (below), gas estimate with `payer` for steps that succeed, compare with expectations.
+6. Gas (`core/simulate/gas.ts`). A success gets the node's estimate with `payer`. A step that is not
+   a clean success, and could be mended by gas (not a revert of the call alone), is asked again at the
+   node's estimate plus a tenth, the estimate being taken at 200,000 or else 2,000,000 because the
+   node estimates only what already runs. If it then succeeds, gas is the cause, and which of four
+   comes from where it failed: below the intrinsic cost (computed here, observed against the node),
+   a sponsored revert (`willPay` out of gas), a sponsored "out of gas" (the call), or a refusal at a
+   limit that is approved lower. A copy that disagrees with the setup run is checked this way before
+   storage is blamed. 2 or 3 requests, and none for a success.
+7. Order (below), compare with expectations. A step the sponsor approves whose call reverts says,
+   in one sentence, what that costs: included, sponsor charged, quota used.
 
 With `watch` (`core/suite/watch.ts`) the quota view the ordering driver reads is a Multicall3
 `aggregate3` of the claimed account and the watched ones, so the driver is unchanged and a file
@@ -212,7 +222,7 @@ is `undetermined`. A step that differs from its stand-alone answer is marked as 
    path.
 
 **preflight** (details in [PREFLIGHT.md](PREFLIGHT.md)): `check` on a one step scenario built in
-memory, its report reshaped. The ordering driver is not asked for a single step without a quota view.
+memory, its report reshaped; the gas finding is returned as data (`gasFinding`). The ordering driver is not asked for a single step without a quota view.
 
 **prove** (details in [PROVE.md](PROVE.md))
 
@@ -258,7 +268,8 @@ reported as the five minute one.
 
 | Response | Meaning | Handling |
 |---|---|---|
-| code 3, empty revert | refusal, out of gas, or body revert | data; disambiguate |
+| code 3, empty revert | refusal, `willPay` out of gas, or body revert | data; disambiguate, then ask again at a higher gas limit |
+| code -32015, out of gas | below the intrinsic cost, or the call out of gas after `willPay` approved | `undetermined`, unless the intrinsic cost decides; then ask again |
 | code -32600, `errcode: 165` | gas price above the vault maximum, or unfunded payer | data: `rejected` |
 | code -32600, `errcode: 164` | vault below the water level | data: `rejected` |
 | code -32600, `errcode: 166` | the vault has a pending withdrawal | data: `rejected` |

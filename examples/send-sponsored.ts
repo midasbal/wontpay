@@ -54,9 +54,29 @@ async function run(signer: Signer): Promise<number> {
   console.log(`  ${predicted.detail}`);
   console.log(`  gas estimate with the sponsor: ${predicted.gasEstimate ?? 'not asked'}`);
   console.log(`  quota reserved at most: ${formatAmount(predicted.reservation)}`);
-  for (const caveat of predicted.caveats) console.log(`  - ${caveat}`);
+  for (const caveat of predicted.caveats) {
+    if (caveat !== predicted.gasFinding?.summary) console.log(`  - ${caveat}`);
+  }
 
-  // 2. Anything but a success paid by the sponsor stops here, before anything is signed.
+  // 2. Anything but a success paid by the sponsor stops here, before anything is signed. Two
+  //    causes are named, because the fix is in the request: the gas limit, and a call that reverts.
+  const finding = predicted.gasFinding;
+  if (finding) {
+    console.log(`gas limit problem (${finding.cause}): ${finding.summary}`);
+    console.log('NOT SENT. Nothing was signed.');
+    if (finding.suggestedGas !== null) {
+      console.log(
+        `Suggested gas limit: ${finding.suggestedGas}. Run it again with --gas ${finding.suggestedGas}.`,
+      );
+    }
+    return 1;
+  }
+  if (predicted.outcome === 'app-revert') {
+    console.log('The sponsor approves, but the call reverts: it would be included, the sponsor');
+    console.log('charged and the quota used anyway. Fix the call first.');
+    console.log('NOT SENT. Nothing was signed.');
+    return 1;
+  }
   if (predicted.outcome !== 'success' || predicted.payer !== 'sponsor') {
     console.log('NOT SENT. Nothing was signed.');
     return 1;

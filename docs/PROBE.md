@@ -23,7 +23,9 @@ Exit codes: 0 something was found, 3 nothing can be concluded, 2 bad file or arg
 failure. A probe of a bundled file takes 30 to 90 requests.
 
 **Use an account your policy serves.** If it gets nothing approved, `probe` says "nothing can be
-concluded" and stops: refusing every variant of a request it would refuse anyway shows nothing.
+concluded" and stops: refusing every variant of a request it would refuse anyway shows nothing. It
+does the same, and says why, when the request as written fails on its gas limit: the search moves the
+limit itself, so it asks about gas only for the request it was given, and not for the variants.
 
 ## An example
 

@@ -11,6 +11,7 @@ import type { AccountState, VaultState } from './state.ts';
 export type CheckName =
   | 'sender account exists'
   | 'fee floor'
+  | 'gas covers the intrinsic cost'
   | 'vault max gas price'
   | 'no pending withdrawal'
   | 'locked balance'
@@ -41,6 +42,8 @@ export interface AdmissionInput {
   nodeSaysBelowWaterLevel: boolean;
   /** Set when a past block is judged: then the node's answer is about another vault state. */
   pastBlock?: bigint;
+  /** The gas limit, and what the request costs before anything runs. Left out: not checked. */
+  gas?: { limit: bigint; intrinsic: bigint };
 }
 
 /** What the water level is, said wherever it is reported. */
@@ -98,6 +101,16 @@ export function admissionChecks(input: AdmissionInput): AdmissionCheck[] {
         ? 'maxPriorityFeePerGas is above maxFeePerGas'
         : `maxFeePerGas ${gwei(maxFeePerGas)}, base fee ${gwei(baseFee)}`,
   );
+  if (input.gas) {
+    const { limit, intrinsic } = input.gas;
+    add(
+      'gas covers the intrinsic cost',
+      limit >= intrinsic,
+      limit < intrinsic
+        ? `the gas limit ${limit} is below ${intrinsic}, what the request costs before anything runs: the specification makes such a transaction invalid`
+        : `the gas limit ${limit}, the request costs ${intrinsic} before anything runs`,
+    );
+  }
   const price = vault.maxGasPrice;
   add(
     'vault max gas price',

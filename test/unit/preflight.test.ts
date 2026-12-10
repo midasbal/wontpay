@@ -55,7 +55,8 @@ test('a request the maxFee form approves and the node refuses is not a success',
   assert.deepEqual([got.outcome, got.payer], ['refused', 'sender']);
   assert.equal(got.feeFormsDisagree, true);
   assert.deepEqual([got.forms.maxFee.outcome, got.forms.gasPrice.outcome], ['success', 'refused']);
-  assert.equal(got.gasEstimate, null);
+  // 12,000,000 gas is refused; at a limit the node can run the request at, it approves.
+  assert.equal(got.gasEstimate, 75_542n);
   assert.match(got.caveats.join('\n'), /depends on how the fee is written: success/);
 });
 

@@ -91,6 +91,11 @@ export interface Options {
   listsRefused?: boolean;
   /** An endpoint whose eth_getProof does not say whether an account exists. */
   noIsExist?: boolean;
+  /**
+   * A node that takes a send into its pool and includes nothing until `include()` is called, so
+   * that several requests of one sender can be in flight at once. Only the guard's tests use it.
+   */
+  queue?: boolean;
   /** The node's funding check of the sponsor fails with this errcode, whatever block is asked. */
   nodeFunding?: 164 | 165 | 166;
   /**
@@ -116,10 +121,19 @@ export function constructedChain(
   }
   /** State after block n, and the transaction in it. Block 100 is the first. */
   const states: State[] = [start];
-  const mined = new Map<number, Mined>();
+  const mined = new Map<number, Mined[]>();
   const byHash = new Map<string, Mined>();
   const sent: Hex[] = [];
+  /** The pool of a `queue` node: raw bytes and who sent them, in the order they arrived. */
+  const pool: { raw: Hex; hash: Hex; from: string }[] = [];
+  /** Transactions of an account that sit in the pool and that nobody here sent. */
+  const strangers = new Map<string, number>();
+  /** The next send answers with this error and, if `listed`, goes on listing the hash as pending. */
+  let failure: { code: number; message: string; listed: boolean } | null = null;
   let pausedAsked = 0;
+  /** Set while `includeTogether` mines the pool into one block, and once that block has a transaction. */
+  let together = false;
+  let opened = false;
   const FIRST = 100;
   const head = () => FIRST + states.length - 1;
   const numberOf = (tag: unknown) =>
@@ -132,26 +146,33 @@ export function constructedChain(
   const blockHash = (n: number) => keccak256(stringToHex(`block ${n}`));
 
   function block(n: number, full: boolean) {
-    const entry = mined.get(n);
+    const list = mined.get(n) ?? [];
     return {
       number: numberToHex(n),
       hash: blockHash(n),
       timestamp: numberToHex(n),
       baseFeePerGas: numberToHex(BASE_FEE),
-      transactions: entry ? [full ? entry.tx : entry.tx.hash] : [],
+      transactions: list.map((entry) => (full ? entry.tx : entry.tx.hash)),
     };
   }
 
   function mine(hash: Hex, from: Address, state: State, tx: object, receipt: object) {
-    const n = head() + 1;
-    const common = { blockNumber: numberToHex(n), transactionIndex: '0x0' };
+    // While `includeTogether` mines the pool, every transaction after the first joins the block
+    // that is open, and the state after the block is the state after the last of them.
+    const joined = together && opened;
+    const n = joined ? head() : head() + 1;
+    const list = mined.get(n) ?? [];
+    const common = { blockNumber: numberToHex(n), transactionIndex: numberToHex(list.length) };
     const entry = {
       tx: { ...tx, ...common, hash, from: from.toLowerCase() },
       receipt: { ...receipt, ...common, transactionHash: hash, blockHash: blockHash(n) },
     };
-    states.push(state);
-    mined.set(n, entry);
+    if (joined) states[states.length - 1] = state;
+    else states.push(state);
+    list.push(entry);
+    mined.set(n, list);
     byHash.set(hash, entry);
+    opened = true;
   }
 
   /** Takes 1,000 wei of the bystander's quota, if this chain leaks there. */
@@ -370,8 +391,14 @@ export function constructedChain(
         }
         case 'eth_getBalance':
           return ok(numberToHex(account(stateAt(second), first).balance));
-        case 'eth_getTransactionCount':
-          return ok(numberToHex(account(stateAt(second), first).nonce));
+        case 'eth_getTransactionCount': {
+          const mined = account(stateAt(second), first).nonce;
+          if (second !== 'pending') return ok(numberToHex(mined));
+          const queued = pool.filter((p) => p.from === first.toLowerCase()).length;
+          return ok(
+            numberToHex(mined + BigInt(queued + (strangers.get(first.toLowerCase()) ?? 0))),
+          );
+        }
         case 'eth_getCode':
           return ok('0x');
         case 'eth_getStorageAt':
@@ -392,6 +419,37 @@ export function constructedChain(
           const lost = options.onSend?.(raw);
           if (lost === 'lost-before') throw new Error('constructed interruption');
           sent.push(raw);
+          if (failure) {
+            const { code, message, listed } = failure;
+            failure = null;
+            if (listed) {
+              // As observed on Atlantic: the node answers with an error and lists the transaction
+              // as pending anyway, and it may be included later.
+              const sender = raw.startsWith('0x53')
+                ? await recoverSender(parseSponsoredTx(raw))
+                : await recoverTransactionAddress({
+                    serializedTransaction: raw as TransactionSerialized,
+                  });
+              pool.push({ raw, hash: keccak256(raw), from: sender.toLowerCase() });
+              byHash.set(keccak256(raw), {
+                tx: { hash: keccak256(raw), blockNumber: null },
+              } as unknown as Mined);
+            }
+            return { error: { code, message } };
+          }
+          if (options.queue) {
+            const sender = raw.startsWith('0x53')
+              ? await recoverSender(parseSponsoredTx(raw))
+              : await recoverTransactionAddress({
+                  serializedTransaction: raw as TransactionSerialized,
+                });
+            pool.push({ raw, hash: keccak256(raw), from: sender.toLowerCase() });
+            byHash.set(keccak256(raw), {
+              tx: { hash: keccak256(raw), blockNumber: null },
+            } as unknown as Mined);
+            if (lost === 'lost-after') throw new Error('constructed interruption');
+            return ok(keccak256(raw));
+          }
           const response = await send(raw);
           if (options.listsRefused && 'error' in response) {
             byHash.set(keccak256(raw), {
@@ -406,8 +464,7 @@ export function constructedChain(
         case 'eth_getTransactionReceipt':
           return ok(byHash.get(first)?.receipt ?? null);
         case 'eth_getBlockReceipts': {
-          const entry = mined.get(numberOf(first));
-          return ok(entry ? [entry.receipt] : []);
+          return ok((mined.get(numberOf(first)) ?? []).map((entry) => entry.receipt));
         }
         default:
           throw new Error(`constructed chain has no ${method}`);
@@ -418,5 +475,56 @@ export function constructedChain(
   const drain = () => {
     for (const entry of stateAt('latest').accounts.values()) entry.quota = 0n;
   };
-  return { rpc: createRpc({ transport }), sent, drain, asked: () => ({ paused: pausedAsked }) };
+  /** Includes what the pool holds, one block per transaction, in the order sent. */
+  const include = async (count = pool.length) => {
+    for (const { raw, hash } of pool.splice(0, count)) {
+      byHash.delete(hash);
+      await send(raw);
+    }
+  };
+  /** Includes what the pool holds in ONE block, in the order sent: the transactions share their block. */
+  const includeTogether = async (count = pool.length) => {
+    together = true;
+    opened = false;
+    try {
+      await include(count);
+    } finally {
+      together = false;
+      opened = false;
+    }
+  };
+  return {
+    rpc: createRpc({ transport }),
+    sent,
+    includeTogether,
+    drain,
+    asked: () => ({ paused: pausedAsked }),
+    include,
+    /** The next send is answered with this node error. */
+    failNext: (error: { code: number; message: string; listed: boolean }) => {
+      failure = error;
+    },
+    /** Sets the quota of an account in the latest state, as another sender's transaction might. */
+    setQuota: (address: string, quota: bigint) => {
+      const found = stateAt('latest').accounts.get(address.toLowerCase());
+      if (found) found.quota = quota;
+    },
+    /** The node stops listing a hash it listed as pending. */
+    forget: (hash: Hex) => {
+      byHash.delete(hash);
+      const at = pool.findIndex((p) => p.hash === hash);
+      if (at >= 0) pool.splice(at, 1);
+    },
+    /** Pending transactions of an account that this test's guard did not send. */
+    strangers: (address: string, count: number) => {
+      strangers.set(address.toLowerCase(), count);
+    },
+    /** Mines `count` blocks with nothing in them. */
+    mineEmpty: (count: number) => {
+      for (let i = 0; i < count; i += 1) states.push(copy(stateAt('latest')));
+    },
+    /** The block the next transaction would be mined in minus one. */
+    head: () => head(),
+    pool: () => pool.map((p) => p.hash),
+  };
 }

@@ -237,8 +237,12 @@ export async function observeAbsent(
   return { observed, listed };
 }
 
-/** Where the chain disagrees with the committed prediction. */
-export function missed(step: PlanStep, observed: Observation): string[] {
+/**
+ * Where the chain disagrees with the committed prediction. With `shared`, the step was included in
+ * the same block as another step of the run: the quota readings over that block hold both, so they
+ * are judged for the whole block (`blockGroups`) and not here. Outcome, payer and events still are.
+ */
+export function missed(step: PlanStep, observed: Observation, shared = false): string[] {
   const { prediction } = step;
   const out: string[] = [];
   const compare = (what: string, predicted: string, got: string) => {
@@ -250,7 +254,7 @@ export function missed(step: PlanStep, observed: Observation): string[] {
   if (events !== undefined && events !== null) {
     compare('sponsor events', `${events}`, `${observed.willPay?.events ?? 0}`);
   }
-  if (prediction.quotaChange !== null) {
+  if (prediction.quotaChange !== null && !shared) {
     const { quota } = observed;
     compare(
       'quota change in wei',
@@ -261,7 +265,7 @@ export function missed(step: PlanStep, observed: Observation): string[] {
     );
   }
   for (const { name, mustHold: held, quota } of observed.watched ?? []) {
-    if (!held) continue;
+    if (!held || shared) continue;
     const moved = quota === 'unreadable' ? null : BigInt(quota.after) - BigInt(quota.before);
     const declared = step.expect.moves?.[name];
     if (moved === BigInt(declared ?? 0)) continue;

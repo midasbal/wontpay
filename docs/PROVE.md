@@ -204,6 +204,80 @@ chain does not have it, `--rebroadcast` sends the stored bytes again, after nami
 and asking once more (`--yes` answers both questions). The bytes are not simulated again first. While a run has a transaction
 of unknown fate, a new run for the same account is refused.
 
+## The guard and requests sent together
+
+Two keys in a scenario file turn one run into the race of [the guard](GUARD.md), with the same
+requests:
+
+```yaml
+guard: true            # top level: judge every step with the guard before sending
+steps:
+  - name: the same request again
+    together: true     # send right after the step before, without waiting for its inclusion
+    expect: { outcome: held, payer: sender, quota: unchanged }   # with guard: the guard holds it
+```
+
+- `together: true` signs and sends the step right after the one before, then waits for both. The
+  plan says so ("sent right after the step before"), and the chain decides the order.
+- `guard: true` puts the guard in front of every step. A step it sends is signed by `prove` with its
+  own key, as always; a step it holds is judged and **never signed or sent**. `outcome: held` is
+  written for such a step with the payer and quota **the chain would have shown**, and the plan
+  table says "held by the guard, nothing sent". A held step costs nothing and is not counted among
+  the transactions. If the guard says send where the file says held, the run stops before sending
+  it, after observing what was already sent.
+- `together` and `guard` do not mix, `held` needs `guard: true`, and a direct call cannot be held.
+- Without these keys nothing changes: the plan, the pack and every committed pack are byte for byte
+  what they were, and a test regenerates each of them.
+
+A guarded pack adds `guard.json` (the decisions with the inputs they were made from) and its
+`pack.json` says `held` for the step. `verify` reads the decision again: the allowance at the
+recorded block, that each request in flight is a step of the pack with no receipt by then and a nonce
+still unused, the bound, and then the decision itself, which must come out the same. For a held step
+it also checks that the sender's nonce did not move, that the allowance at the end of the run was
+still below what the step needed, and that the sender's balance is the balance before the commitment
+less what the commitment and the sender-paid steps cost. A held step sent later by someone is a note,
+not a failure. A pack with a `guard` plan and no `guard.json`, or the reverse, differs.
+
+The guarded hold depends on the first step not being included at the head the guard reads: a hold is
+a statement about that block.
+
+### Steps included in one block
+
+Steps sent together may be included in one block, or in consecutive blocks; the chain decides. A
+step's quota, its sender's balance and the vault are read at the block before its own and at its own
+block. For two steps in one block those two readings are the same for both, so what one step changed
+cannot be told from what the other did. `prove` and `verify` therefore judge such steps **together**:
+
+- The quota change of an account over the block is compared with the **sum** of the changes the
+  steps naming that account committed to (the same for a watched account, when no step takes part in
+  it). The sender's balance change over the block is compared with what the receipts of its steps
+  account for: the fees of the steps whose sender paid, and the value of the ones that succeeded.
+- Each step's own outcome, payer and sponsor events still come from its own receipt and are compared
+  one step at a time, and a mismatch there names the step.
+- The order of two transactions from one sender is fixed by their nonces. It is checked from the
+  receipts' transaction positions in the block, and a pack that says otherwise differs.
+- It is said in the output of `prove` and `verify`, and in `attribution.md`: "Steps 1 and 2 were
+  included in one block: their quota and balance were checked together." The write-up then adds a
+  section with the combined figures, and marks each shared reading in the step's own section.
+  `verify --json` has them under `sameBlock`.
+
+Steps in consecutive blocks are judged step by step as always, and so is a pack in which no two steps
+share a block: its `verify` output, JSON and write-up are what they were. The bundled packs have no
+such steps.
+
+### The second send while the first is pending
+
+A step sent `together` is sent while the one before it is not yet included. What the node answers to
+that send is **not known**: this has not been run on the real chain (UNVERIFIED). `prove` records
+whatever it answers, in the step's `send` field and as the write-up says it: either accepted, or
+the node's error as it was, with the reading of [`describeSendError`](PREFLIGHT.md#when-the-node-answers-with-an-error)
+as a note ("What the error means:"). If the node lists the transaction as pending after an error, the
+step may still be included, and is looked up by its hash as for any step; if it does not, the step
+is `rejected`, nothing of it is on chain, and the run stops as for any step that did not match its
+prediction. `verify` reads either case from the chain and from the pack's own record of the answer.
+The offline tests run all three on a constructed chain (accepted, an error that is not listed, an
+error that is listed and included in the block of the first), and they are marked as constructed.
+
 ## The evidence pack (schema version 1)
 
 | File | Content |
@@ -214,6 +288,7 @@ of unknown fate, a new run for the same account is refused.
 | `commitment.json` | the hash and the transaction that published it |
 | `steps/NN.json` | transaction, signed bytes, receipt, sender balance and vault before and after, quota, verdict; for a direct call also the sponsor's log count and the simulated answer; with `watch`, each watched quota at both blocks; optionally `notes`, what `prove` noticed about the step and saved as it said it (the node listing refused bytes as pending, and what it listed at the end of the run). Packs made before this lack the field |
 | `snapshot-after.json` | the same state after the run |
+| `guard.json` | only for a [guarded](GUARD.md) run: the guard's decisions, their inputs, and its settings |
 | `attribution.md` | who paid and how we know, generated from the files above |
 
 Signed bytes are included only for transactions that are on chain. Integers are decimal strings.

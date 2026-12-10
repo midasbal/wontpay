@@ -275,6 +275,17 @@ node dist/cli/main.js probe scenarios/faucet-sponsor.yaml --step 1 --out limits.
 describe [a direct call to willPay](docs/SCENARIOS.md#a-direct-call-to-willpay), which spends quota
 without sponsoring anything ([example](scenarios/faucet-direct-calls.yaml)).
 
+**Hold a request that would be refused.** An application or agent that signs sponsored requests for
+itself can send two that are each approved alone and are refused together: the second is included
+behind the first, finds the allowance spent, and its sender pays. `createGuard` judges every request
+against the ones it has in flight, assuming the worst order, and holds the one that would not fit. It
+holds no key, writes a ledger before each effect and says what it cannot see. It is for the program
+that owns the account, not for relayers: [docs/GUARD.md](docs/GUARD.md) says why. A ledger is read with
+
+```
+node dist/cli/main.js guard status .wontpay/guard/<sponsor>-688689.json
+```
+
 **Send, and keep the evidence.** `prove` publishes on chain what it expects, then sends, with your own
 testnet key:
 

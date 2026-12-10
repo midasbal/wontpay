@@ -7,6 +7,7 @@ import {
   decodeFunctionData,
   type Hex,
   keccak256,
+  numberToHex,
   parseTransaction,
   recoverTransactionAddress,
   type TransactionSerialized,
@@ -14,16 +15,26 @@ import {
 import { ATLANTIC } from '../chain.ts';
 import { sponsorAbi } from '../context/payment-context.ts';
 import { CannotJudgeError, InputError } from '../errors.ts';
+import { decide } from '../guard/decide.ts';
+import {
+  decidedFields,
+  decidedFieldsOf,
+  type GuardFile,
+  type GuardRecord,
+  inputsOf,
+} from '../guard/record.ts';
 import { suiteOf } from '../prove/plan.ts';
 import { memoRpc } from '../rpc/memo.ts';
 import { object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
 import { checkHistory } from '../rpc/self-test.ts';
+import { readQuota } from '../suite/quota.ts';
 import { snapshot } from '../suite/snapshot.ts';
 import { parseSponsoredTx, recoverSender, SPONSORED_TX_TYPE } from '../tx/sponsored.ts';
 import { guardedBy, missed, observeAbsent, observeDirect, observeIncluded } from './observe.ts';
 import { indexOf, type PackContent, type PackFiles, stepFile } from './pack.ts';
 import { commitmentHash, differences, toPlain } from './plain.ts';
+import { blockGroups, groupSentences, indicesOf, sharedSteps } from './together.ts';
 import type {
   CommitmentRecord,
   Observation,
@@ -60,6 +71,8 @@ export interface VerifyReport {
   later: string[];
   /** What `prove` saved about its steps. Shown as it was written: nothing here is derived again. */
   recorded: string[];
+  /** Present when steps were included in one block: they were checked together, and this says so. */
+  sameBlock?: string[];
 }
 
 function parse<T>(files: PackFiles, path: string): T {
@@ -93,6 +106,9 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
   const before = parse<PlainSnapshot>(files, 'snapshot-before.json');
   const after = parse<PlainSnapshot | null>(files, 'snapshot-after.json');
   const commitment = parse<CommitmentRecord>(files, 'commitment.json');
+  // Only a guarded run has one. A pack without it is read exactly as before.
+  const guardFile =
+    files['guard.json'] === undefined ? null : parse<GuardFile>(files, 'guard.json');
   const found: string[] = [];
   const notes: string[] = [
     'A pack shows that its plan existed before its transactions, not that no other run was made.',
@@ -123,6 +139,12 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
   const later: string[] = [];
   const end = runEnd(files, plan, after);
   let lastBlock = committedAt.block;
+  // Steps the pack records in one block are judged together, from what is read again below. A pack
+  // with none is judged step by step, exactly as before.
+  const together = recordedGroups(plan, files);
+  const derived = new Map<number, Observation>();
+  const waiting = new Map<number, { step: PackStep; planned: PlanStep; row: VerifiedStep }>();
+  const sentences: string[] = [];
   for (const planned of plan.steps) {
     const path = stepFile(planned.index);
     const events = planned.willPay?.expectEvents;
@@ -133,6 +155,17 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
       watchedText(guardedBy(plan, planned).length - moving.length, moving);
     const row = { index: planned.index, name: planned.name, predicted };
     if (files[path] === undefined) {
+      const hold = heldDecision(planned, guardFile);
+      if (hold) {
+        verified.push({
+          ...row,
+          predicted: `held by the guard, nothing sent (the chain would say ${planned.prediction.outcome}, ${planned.prediction.payer} pays)`,
+          txHash: null,
+          observed: 'held by the guard, nothing sent',
+          asPredicted: true,
+        });
+        continue;
+      }
       verified.push({ ...row, txHash: null, observed: null, asPredicted: null });
       continue;
     }
@@ -140,18 +173,46 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
     steps.push(step);
     const run = { committedAt, end, found, later };
     const observed = await verifyStep(rpc, plan, planned, step, run);
-    const mismatches = missed(planned, observed);
-    found.push(...differences(step.differences, mismatches, `${path} differences`));
     lastBlock = BigInt(observed.blocks.after);
-    verified.push({
+    const result: VerifiedStep = {
       ...row,
       txHash: step.txHash,
       observed:
         `${observed.outcome}, ${observed.paidBy} pays` +
         (observed.willPay ? `, ${observed.willPay.events} sponsor event(s)` : '') +
         watchedSummary(planned, observed),
-      asPredicted: mismatches.length === 0,
-    });
+      asPredicted: true,
+    };
+    verified.push(result);
+    const group = together.find((g) => g.includes(planned.index));
+    if (!group) {
+      const mismatches = missed(planned, observed);
+      found.push(...differences(step.differences, mismatches, `${path} differences`));
+      result.asPredicted = mismatches.length === 0;
+      continue;
+    }
+    // A step in a shared block waits for the others of its block: they are judged together.
+    derived.set(planned.index, observed);
+    waiting.set(planned.index, { step, planned, row: result });
+    if (!group.every((index) => derived.has(index))) continue;
+    const checked = blockGroups(
+      plan,
+      new Map(group.map((index) => [index, derived.get(index) as Observation])),
+    );
+    const shared = sharedSteps(checked);
+    for (const index of group) {
+      const own = waiting.get(index);
+      if (!own) continue;
+      const seen = derived.get(index) as Observation;
+      const extra =
+        checked.find((g) => g.members.some((m) => m.index === index))?.differences ?? [];
+      const mismatches = [...missed(own.planned, seen, shared.has(index)), ...extra];
+      found.push(
+        ...differences(own.step.differences, mismatches, `${stepFile(index)} differences`),
+      );
+      own.row.asPredicted = mismatches.length === 0;
+    }
+    for (const g of checked) sentences.push(...groupSentences(g));
   }
 
   for (const path of Object.keys(files)) {
@@ -159,6 +220,16 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
     if (path.startsWith('steps/') && !known) found.push(`${path} is not a step of the plan`);
   }
   await noteUsedNonces(rpc, plan, verified, notes);
+  if (plan.guard && guardFile === null)
+    found.push('the plan says the run was guarded, but the pack has no guard.json');
+  if (!plan.guard && guardFile !== null)
+    found.push('the pack has a guard.json, but its plan was not guarded');
+  const heldSteps = plan.steps.filter(
+    (s) => files[stepFile(s.index)] === undefined && heldDecision(s, guardFile),
+  );
+  if (plan.guard && guardFile !== null) {
+    await verifyGuard(rpc, plan, steps, guardFile, { committedAt, commitment, end, found, notes });
+  }
 
   if (after === null) notes.push('The pack has no snapshot taken after the run.');
   else if ((await readSnapshot(after, 'snapshot-after')) < lastBlock) {
@@ -174,9 +245,13 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
     commitment,
     steps,
     stoppedBecause: index.stoppedBecause,
+    ...(heldSteps.length > 0 ? { held: heldSteps.map((s) => s.index) } : {}),
+    ...(guardFile ? { guard: guardFile } : {}),
   };
   found.push(...differences(index, indexOf(content), 'pack.json'));
-  const complete = steps.length === plan.steps.length && steps.every((s) => !s.differences.length);
+  const complete =
+    steps.length + heldSteps.length === plan.steps.length &&
+    steps.every((s) => !s.differences.length);
   if (index.status === 'complete' && !complete) {
     found.push('pack.json says complete, but not every step is there and matched');
   }
@@ -217,7 +292,23 @@ async function verifyPack(rpc: Rpc, files: PackFiles, index: PackIndex): Promise
     recorded: steps.flatMap((s) =>
       (s.notes ?? []).map((n) => `Step ${s.index}, ${s.txHash}: ${n}`),
     ),
+    ...(sentences.length > 0 ? { sameBlock: sentences } : {}),
   };
+}
+
+/** The steps a pack records as included in one block, as lists of plan indices. */
+function recordedGroups(plan: Plan, files: PackFiles): number[][] {
+  const seen = new Map<number, Observation>();
+  try {
+    for (const planned of plan.steps) {
+      const text = files[stepFile(planned.index)];
+      if (text !== undefined) seen.set(planned.index, (JSON.parse(text) as PackStep).observed);
+    }
+    return blockGroups(plan, seen).map((g) => indicesOf(g));
+  } catch {
+    // A step file that cannot be read is reported where it is read, in the loop.
+    return [];
+  }
 }
 
 /** The last block the pack speaks about: its final snapshot, or the last step's. */
@@ -523,5 +614,223 @@ async function noteUsedNonces(
         `Step ${row.index} (${leftOut ? 'not in the pack' : 'rejected'}): ${planned.from} has since used nonce ${planned.nonce} on chain.`,
       );
     }
+  }
+}
+
+/** The recorded decision to hold this step, if the plan expects a hold and the guard made it. */
+function heldDecision(planned: PlanStep, file: GuardFile | null): GuardRecord | null {
+  if (!planned.held || file === null) return null;
+  return file.decisions.find((d) => d.step === planned.index && d.action === 'hold') ?? null;
+}
+
+/**
+ * A guarded run's decisions, read again. For each: the quota at the block it was made at, the
+ * requests it counted as in flight (each must be a step of this pack with no receipt at or before
+ * that block and its nonce unused there), the reservation, and then `decide` on those inputs. For
+ * each step it held: nothing of it reached the chain, and the quota left would have refused it.
+ */
+async function verifyGuard(
+  rpc: Rpc,
+  plan: Plan,
+  steps: PackStep[],
+  file: GuardFile,
+  run: {
+    committedAt: Position;
+    commitment: CommitmentRecord;
+    end: bigint;
+    found: string[];
+    notes: string[];
+  },
+): Promise<void> {
+  const { committedAt, commitment, end, found, notes } = run;
+  if (file.kind !== 'wontpay-guard-decisions' || file.schemaVersion !== 1) {
+    found.push('guard.json is not a wontpay guard decision file of version 1');
+    return;
+  }
+  const view = plan.quota;
+  if (view === null) {
+    found.push(
+      'guard.json: the plan has no quota view, so what the guard read cannot be read again',
+    );
+    return;
+  }
+  const same = (a: string | null | undefined, b: string | null | undefined) =>
+    (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
+  const reservationOf = (planned: PlanStep): bigint | null => {
+    // A step of this pack that asked the same thing and was included shows what it reserved.
+    for (const step of steps) {
+      const other = plan.steps[step.index - 1];
+      const { quota } = step.observed;
+      if (
+        other &&
+        other.sender === planned.sender &&
+        other.to === planned.to &&
+        other.data === planned.data &&
+        other.value === planned.value &&
+        other.gas === planned.gas &&
+        other.maxFeePerGas === planned.maxFeePerGas &&
+        quota &&
+        quota !== 'unreadable' &&
+        BigInt(quota.after) < BigInt(quota.before)
+      ) {
+        return BigInt(quota.before) - BigInt(quota.after);
+      }
+    }
+    return null;
+  };
+  for (const record of file.decisions) {
+    const planned = plan.steps.find((s) => s.index === record.step);
+    const label = `guard.json, step ${record.step}`;
+    if (!planned) {
+      found.push(`${label}: the plan has no such step`);
+      continue;
+    }
+    const block = BigInt(record.block);
+    const at = numberToHex(block);
+    if (block < committedAt.block)
+      found.push(`${label}: decided at block ${block}, before the commitment`);
+    const quota = await readQuota(rpc, view, planned.sender, at);
+    if (quota === null) {
+      found.push(`${label}: the quota cannot be read at block ${block}`);
+      continue;
+    }
+    found.push(
+      ...differences(record.inputs.quota, `${quota}`, `${label}, quota at block ${block}`),
+    );
+
+    const sentBefore = steps.filter(
+      (s) => s.index < planned.index && plan.steps[s.index - 1]?.sender === planned.sender,
+    );
+    const listed = new Set(record.inputs.inFlight.map((e) => e.hash?.toLowerCase()));
+    for (const earlier of sentBefore) {
+      const included = earlier.observed.receipt
+        ? BigInt(earlier.observed.receipt.blockNumber)
+        : null;
+      if ((included === null || included > block) && !listed.has(earlier.txHash.toLowerCase())) {
+        found.push(
+          `${label}: step ${earlier.index} was in flight at block ${block}, and the decision does not count it`,
+        );
+      }
+    }
+    for (const entry of record.inputs.inFlight) {
+      const origin = steps.find((s) => same(s.txHash, entry.hash));
+      const base = origin ? plan.steps[origin.index - 1] : undefined;
+      if (!origin || !base) {
+        found.push(`${label}: ${entry.id} (${entry.hash}) is not a step of this pack`);
+        continue;
+      }
+      const included = origin.observed.receipt ? BigInt(origin.observed.receipt.blockNumber) : null;
+      if (included !== null && included <= block) {
+        found.push(
+          `${label}: ${entry.id} was included at block ${included}, at or before block ${block}, so it was not in flight`,
+        );
+      }
+      const used = quantity(
+        await rpc.result('eth_getTransactionCount', [planned.sender, at]),
+        'nonce',
+      );
+      if (used > BigInt(entry.nonce)) {
+        found.push(
+          `${label}: the nonce ${entry.nonce} of ${entry.id} was already used at block ${block}`,
+        );
+      }
+      if (entry.nonce !== base.nonce)
+        found.push(`${label}: ${entry.id} has nonce ${entry.nonce}, the plan says ${base.nonce}`);
+      const limit = BigInt(base.gas) * BigInt(base.maxFeePerGas);
+      const reserved = reservationOf(base);
+      const bound = reserved !== null && reserved > limit ? reserved : limit;
+      found.push(...differences(`${bound}`, entry.bound, `${label}, bound of ${entry.id}`));
+    }
+
+    const gasBound = BigInt(planned.gas) * BigInt(planned.maxFeePerGas);
+    found.push(...differences(`${gasBound}`, record.inputs.gasBound, `${label}, gas x max fee`));
+    const reservation = reservationOf(planned);
+    if (reservation !== null) {
+      found.push(
+        ...differences(
+          `${reservation}`,
+          record.inputs.thisReservation,
+          `${label}, this request's reservation, read from an identical step of the pack`,
+        ),
+      );
+    }
+    if (record.inputs.held !== null || record.inputs.foreignPending !== '0') {
+      notes.push(
+        `${label}: the decision rests on a held send or on transactions the guard did not send, which a chain read cannot show.`,
+      );
+    }
+    const again = decide(inputsOf(record));
+    found.push(
+      ...differences(decidedFields(record), decidedFieldsOf(again), `${label}, decided again`),
+    );
+
+    if (planned.held) {
+      if (record.action !== 'hold')
+        found.push(`${label}: the plan expects a hold, the guard said ${record.action}`);
+      const sender = planned.sender;
+      const used = quantity(
+        await rpc.result('eth_getTransactionCount', [sender, numberToHex(end)]),
+        'nonce',
+      );
+      if (used !== BigInt(planned.nonce)) {
+        found.push(
+          `${label}: the nonce of ${planned.from} at block ${end} is ${used}, so ${used > BigInt(planned.nonce) ? `its nonce ${planned.nonce} was used` : 'it is behind the plan'}; a held step leaves it unused (${planned.nonce})`,
+        );
+      }
+      const left = await readQuota(rpc, view, sender, numberToHex(end));
+      const needs = reservation ?? gasBound;
+      if (left === null || left >= needs) {
+        found.push(
+          `${label}: the quota at block ${end} is ${left === null ? 'unreadable' : left}, which would cover the ${needs} wei this step needs: the hold is not shown to matter`,
+        );
+      }
+      await checkBalance(rpc, plan, steps, commitment, sender, end, label, found);
+      const now = quantity(
+        await rpc.result('eth_getTransactionCount', [sender, 'latest']),
+        'nonce',
+      );
+      if (now > BigInt(planned.nonce)) {
+        notes.push(
+          `${label}: ${planned.from} has used nonce ${planned.nonce} on chain since the run ended (block ${end}). That is after what this pack covers.`,
+        );
+      }
+    }
+  }
+  notes.push(
+    'The guard decisions are read again from the chain (quota, receipts, nonces) and decided again. What the node simulated for the request alone, and for the replay behind the ones in flight, cannot be read from a past block.',
+  );
+}
+
+/** The sender's balance at the end is what its own transactions of this pack account for, nothing else. */
+async function checkBalance(
+  rpc: Rpc,
+  plan: Plan,
+  steps: PackStep[],
+  commitment: CommitmentRecord,
+  sender: string,
+  end: bigint,
+  label: string,
+  found: string[],
+): Promise<void> {
+  const balance = async (block: bigint) =>
+    quantity(await rpc.result('eth_getBalance', [sender, numberToHex(block)]), 'balance');
+  let expected = await balance(BigInt(commitment.blockNumber) - 1n);
+  if (plan.committer === sender) {
+    expected -= BigInt(commitment.gasUsed) * BigInt(commitment.effectiveGasPrice);
+  }
+  for (const step of steps) {
+    const planned = plan.steps[step.index - 1];
+    const { observed } = step;
+    if (!planned || planned.sender !== sender || !observed.receipt) continue;
+    if (observed.paidBy === 'sender') {
+      expected -= BigInt(observed.receipt.gasUsed) * BigInt(observed.receipt.effectiveGasPrice);
+    }
+    if (observed.outcome === 'success' && planned.to !== sender) expected -= BigInt(planned.value);
+  }
+  const actual = await balance(end);
+  if (actual !== expected) {
+    found.push(
+      `${label}: the balance of the sender at block ${end} is ${actual} wei; the commitment and the steps of this pack account for ${expected} wei. Something else moved it.`,
+    );
   }
 }

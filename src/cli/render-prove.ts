@@ -50,7 +50,9 @@ export function renderPlan(
       `${step.index}`,
       step.name,
       step.from,
-      `${step.prediction.outcome}, ${step.prediction.payer}`,
+      step.held
+        ? `held by the guard, nothing sent (the chain would say ${step.prediction.outcome}, ${step.prediction.payer})`
+        : `${step.prediction.outcome}, ${step.prediction.payer}`,
       formatRounded(cost?.expected ?? 0n),
       formatRoundedUp(cost?.senderWorst ?? 0n),
       formatRoundedUp(cost?.sponsorWorst ?? 0n),
@@ -91,6 +93,17 @@ export function renderPlan(
   if (plan.watch) {
     marks.push(`Watched, their quota must not move on others' steps: ${plan.watch.join(', ')}.`);
   }
+  const together = plan.steps.filter((s) => s.together).map((s) => s.index);
+  if (together.length > 0) {
+    marks.push(
+      `Step(s) ${together.join(', ')}: sent right after the step before, without waiting for it to be included.`,
+    );
+  }
+  if (plan.guard) {
+    marks.push(
+      'Guarded: each step is judged by the guard before it is sent, assuming the worst order. A step marked held is judged and never signed or sent.',
+    );
+  }
   const lines = [
     bold(`${plan.name}: what would be sent`, color),
     `sponsor ${plan.sponsor}, chain ${plan.chainId}, predicted at block ${plan.predictedAtBlock}`,
@@ -99,7 +112,7 @@ export function renderPlan(
     ...table([header, ...rows]),
     '',
     `First, a commitment: ${plan.committer} sends itself one plain transaction carrying the hash of this plan, estimated at ${formatRounded(summary.commitment.expected)}.`,
-    `Transactions: ${plan.steps.length + 1}. Estimated cost to the senders in all: ${formatRounded(summary.expected)}${cap === undefined ? '' : `, spend cap ${formatAmount(cap)}`}.`,
+    `Transactions: ${plan.steps.filter((s) => !s.held).length + 1}. Estimated cost to the senders in all: ${formatRounded(summary.expected)}${cap === undefined ? '' : `, spend cap ${formatAmount(cap)}`}.`,
     "Estimates come from the node's gas estimates, which have run above what was then charged.",
     `At most, if every fee limit were reached: ${Object.entries(summary.worst)
       .map(([name, amount]) => `${name} ${formatRoundedUp(amount)}`)
@@ -152,7 +165,7 @@ export function renderResume(state: LedgerState, paid: bigint, runDir: string): 
     if (entry?.observed) return [];
     const estimate = refusedGas[i];
     const cost = stepCost(step, estimate ? BigInt(estimate) : null);
-    if (!entry) toSign += 1;
+    if (!entry && !step.held) toSign += 1;
     most += cost.senderWorst;
     return [
       [
@@ -160,7 +173,7 @@ export function renderResume(state: LedgerState, paid: bigint, runDir: string): 
         step.name,
         step.from,
         `${step.prediction.outcome}, ${step.prediction.payer}`,
-        entry ? 'signed, looked up' : 'to sign',
+        entry ? 'signed, looked up' : step.held ? 'to be judged, never sent' : 'to sign',
         formatRounded(cost.expected),
         formatRoundedUp(cost.senderWorst),
       ],
@@ -188,6 +201,12 @@ export function renderResume(state: LedgerState, paid: bigint, runDir: string): 
 export function renderEvent(event: ProveEvent): string {
   if (event.kind === 'commitment') {
     return `commitment  block ${event.block}  ${event.txHash}\n`;
+  }
+  if (event.kind === 'block') {
+    return `${event.text.map((line) => `   ${line}`).join('\n')}\n`;
+  }
+  if (event.kind === 'held') {
+    return `${[`${event.index}. ${event.name}: held by the guard, nothing was signed or sent`, ...event.text.map((line) => `   ${line}`)].join('\n')}\n`;
   }
   const { observed, differences } = event;
   const where = observed.receipt ? `block ${observed.receipt.blockNumber}` : 'not included';

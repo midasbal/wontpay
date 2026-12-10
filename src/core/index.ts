@@ -27,6 +27,7 @@ export {
 } from './errors.ts';
 export { type PackContent, type PackFiles, packFiles } from './evidence/pack.ts';
 export { canonical, commitmentHash } from './evidence/plain.ts';
+export { type BlockGroup, blockGroups } from './evidence/together.ts';
 export type {
   CommitmentRecord,
   Observation,
@@ -47,6 +48,46 @@ export {
   formatRoundedUp,
   summarize,
 } from './explain.ts';
+export {
+  blockText,
+  type ChainView as GuardChainView,
+  checkGuardLedger,
+  createGuard,
+  type DecideInputs as GuardInputs,
+  type Decision as GuardDecision,
+  decide as decideGuard,
+  decidedFields as guardDecidedFields,
+  decidedFieldsOf as guardDecidedFieldsOf,
+  type EntryState as GuardEntryState,
+  emptyGuardLedger,
+  GUARD_DEFAULTS,
+  type Guard,
+  type GuardEntry,
+  type GuardFile,
+  type GuardLedger,
+  type GuardLedgerState,
+  type GuardOptions,
+  type GuardRecord,
+  type GuardRequest,
+  guardStatus,
+  guardWording,
+  type HoldReason as GuardHoldReason,
+  IN_FLIGHT as GUARD_IN_FLIGHT,
+  inFlightOf as guardInFlightOf,
+  inputsOf as guardInputsOf,
+  memoryGuardLedger,
+  NOT_SEEN as GUARD_NOT_SEEN,
+  type RecoverReport as GuardRecoverReport,
+  type RefuseReason as GuardRefuseReason,
+  recordOf as guardRecordOf,
+  type SettleReport as GuardSettleReport,
+  type Signed as GuardSigned,
+  type SubmitResult as GuardSubmitResult,
+  settleEntry,
+  type WaitOptions as GuardWaitOptions,
+  WORST_ORDER as GUARD_WORST_ORDER,
+  type WordingFacts as GuardWordingFacts,
+} from './guard/index.ts';
 export {
   type Admission,
   admissionOf,

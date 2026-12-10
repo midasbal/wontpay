@@ -31,6 +31,8 @@ export interface Fixture {
     why?: boolean;
     /** `monitor`: the command line, with {root} and {tmp}. */
     argv?: string[];
+    /** `guard`: see scripts/record-fixtures.ts. */
+    guard?: { from: string; gas: string; now: string; nonce: string; inFlight: number };
   };
   exchanges: { method: string; params: unknown[]; response: RpcResponse }[];
 }
@@ -46,7 +48,9 @@ export function loadFixture(name: string): Fixture {
 
 export const transactionFixtures: string[] = fixtureNames.filter(
   (name) =>
-    !/^(check|snapshot|verify|contract|demo|probe|size|why|monitor)-|^ordinary-tx$/.test(name),
+    !/^(check|snapshot|verify|contract|demo|probe|size|why|monitor|guard)-|^ordinary-tx$/.test(
+      name,
+    ),
 );
 
 export function loadSuite(path: string): Suite {

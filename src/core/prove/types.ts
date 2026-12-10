@@ -1,5 +1,7 @@
 import type { Hex } from 'viem';
 import type { Dec, Observation, PackStep, PlainSnapshot, Plan, Send } from '../evidence/types.ts';
+import type { GuardRecord } from '../guard/record.ts';
+import type { GuardLedgerState } from '../guard/types.ts';
 import type { Signer } from '../tx/signer.ts';
 
 /** A signed transaction, stored before it is broadcast. */
@@ -41,6 +43,10 @@ export interface LedgerState {
   refusedGas: (Dec | null)[];
   commitment: LedgerCommitment | null;
   steps: (LedgerStep | null)[];
+  /** Only for a guarded run: the guard's own ledger, kept in this one so that one lock covers both. */
+  guard?: GuardLedgerState;
+  /** Only for a guarded run: what the guard decided for each step, in the order it decided. */
+  decisions?: GuardRecord[];
 }
 
 /** Durable storage of one run. `save` must not return before the data would survive a crash. */
@@ -60,6 +66,10 @@ export interface Stop {
 
 export type ProveEvent =
   | { kind: 'commitment'; txHash: Hex; block: Dec }
+  /** The guard held a step, as the plan expected: nothing was signed or sent for it. */
+  | { kind: 'held'; index: number; name: string; text: string[] }
+  /** Steps the chain included in one block, which were checked together. */
+  | { kind: 'block'; text: string[] }
   | {
       kind: 'step';
       index: number;

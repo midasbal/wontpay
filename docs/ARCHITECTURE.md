@@ -17,7 +17,7 @@ yet confirmed is marked **unverified**.
 
 ```
 src/core/       library, browser safe
-src/node/       Node adapters: files, keys, ledger, compiler
+src/node/       Node adapters: files, keys, ledgers (prove's and the guard's), compiler
 src/cli/        argument parsing, rendering, exit codes
 test/unit/      offline
 test/live/      read-only calls to a real endpoint, opt in
@@ -89,6 +89,7 @@ const before = await snapshot(rpc, suite);
 // One request, no file (docs/PREFLIGHT.md): preflight(rpc, { from, to, payer, gas })
 // The lowest limit that succeeds, with margin and max fee (docs/SIZING.md): sizeGas(rpc, request, options)
 // A sponsor and its vault, read only (docs/MONITOR.md): monitor(rpc, { sponsor, baseline, accounts, floor, size, history })
+// Hold what would be refused behind what is in flight (docs/GUARD.md): createGuard({ rpc, sponsor, ledger }).judge / submit / settle / recover
 
 // Node only
 import { envSigners, fileLedger, loadPolicy, readPack, writePack } from 'wontpay/node';
@@ -130,6 +131,7 @@ node dist/cli/main.js prove <suite>... [--key <name=VARIABLE>]... [--key-file <p
     [--pack <dir>] [--yes]
 node dist/cli/main.js prove --resume <runDir> [--rebroadcast]
 node dist/cli/main.js verify <packDir>
+node dist/cli/main.js guard status <ledger file>
 node dist/cli/main.js key new [--key-file <path>] [--name <VARIABLE>]
 ```
 
@@ -347,6 +349,22 @@ code `prove` ran, and the same snapshot code, at the same blocks; regenerate the
 every difference. Where the endpoint cannot answer something the pack records, there is no verdict
 rather than a difference. Needs no key. Because the write-up is compared character for character (line
 endings aside), changing it needs a new pack schema version.
+
+## The guard
+
+`src/core/guard/` is browser safe: `decide.ts` is a pure function of its inputs (the request alone,
+the allowance at one block, the bounds in flight, the ordered replay), `settle.ts` is the pure
+transition of one ledger entry given what the chain says, `ledger.ts` holds the state, its checks and
+an in-memory ledger, `wording.ts` writes the answer from the decision, and `guard.ts` reads the chain
+at one head block (through the same memoised `Rpc`, so the reads `preflight` and `check` share are
+asked once) and calls them. `src/node/guard-ledger.ts` is the file ledger (mode 600, lock, temporary
+file and rename, written before each effect). Signing is never in core: `submit` calls the caller's
+`sign`. `prove` can run a scenario through the guard (`guard: true`), keeping the guard's ledger
+inside its own run ledger, so a resumed run does not judge a step again; the pack gains `guard.json`
+and `verify` decides again from it. See [GUARD.md](GUARD.md).
+
+Steps of one run that the chain includes in one block are judged together by `evidence/together.ts`
+(`blockGroups`), used by `prove`, `verify` and the write-up alike; see [PROVE.md](PROVE.md#steps-included-in-one-block).
 
 ## RPC: pacing and errors
 

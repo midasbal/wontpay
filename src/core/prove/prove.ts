@@ -8,10 +8,11 @@ import { ATLANTIC } from '../chain.ts';
 import { willPayCalldata } from '../context/payment-context.ts';
 import { InputError, RefusedError } from '../errors.ts';
 import { listingOf } from '../evidence/observe.ts';
-import { type PackFiles, packFiles } from '../evidence/pack.ts';
+import { type PackContent, type PackFiles, packFiles } from '../evidence/pack.ts';
 import { commitmentHash, toPlain } from '../evidence/plain.ts';
 import type { PackStep, PlainSnapshot, Plan } from '../evidence/types.ts';
 import { formatAmount } from '../explain.ts';
+import { GUARD_DEFAULTS } from '../guard/guard.ts';
 import { attempt } from '../outcome/attribute.ts';
 import { memoRpc } from '../rpc/memo.ts';
 import { quantity } from '../rpc/parse.ts';
@@ -115,6 +116,7 @@ function requireFunds(report: CheckReport): void {
 function requireSendable(
   report: CheckReport,
   options: Pick<ProveOptions, 'allowCharged' | 'allowMoves'>,
+  suite: Suite,
 ): void {
   requireFunds(report);
   const wrong = report.steps.filter(
@@ -126,7 +128,8 @@ function requireSendable(
     );
     throw new RefusedError(`check does not pass, so nothing is sent.\n  ${list.join('\n  ')}`);
   }
-  const charged = report.steps.filter((s) => s.outcome === 'refused');
+  // A step the guard is expected to hold is never sent, so nobody is charged for it.
+  const charged = report.steps.filter((s, i) => s.outcome === 'refused' && !suite.steps[i]?.held);
   if (charged.length > 0 && options.allowCharged !== true) {
     throw new RefusedError(
       `${charged.length} step(s) are expected to be refused, and a refused sender pays: ${charged.map((s) => `"${s.name}"`).join(', ')}. Add --allow-charged to send them.`,
@@ -182,7 +185,7 @@ async function likelyGas(rpc: Rpc, plan: Plan, report: CheckReport): Promise<(st
       estimates.push(estimate === null ? null : `${estimate}`);
       continue;
     }
-    if (step.prediction.outcome !== 'refused') {
+    if (step.prediction.outcome !== 'refused' || step.held) {
       estimates.push(null);
       continue;
     }
@@ -272,7 +275,7 @@ async function planRun(
     // The committer need not take part in any step.
     ...(named !== undefined && suite.accounts[named] !== undefined ? { alsoRead: [named] } : {}),
   });
-  requireSendable(report, options);
+  requireSendable(report, options, suite);
   // A quota getter the sponsor was asked for belongs to the plan, so it is read the same way later.
   const proven = report.quotaView === suite.quota ? suite : { ...suite, quota: report.quotaView };
   const before = toPlain<PlainSnapshot>(
@@ -423,6 +426,30 @@ async function listedAfterRun(
   return notes;
 }
 
+/** For a guarded run: the steps the guard held and its decisions. Nothing at all otherwise. */
+function guardContent(state: LedgerState): Pick<PackContent, 'held' | 'guard'> {
+  const { plan, decisions } = state;
+  if (!plan.guard) return {};
+  const held = plan.steps
+    .filter(
+      (s) =>
+        s.held &&
+        !state.steps[s.index - 1] &&
+        decisions?.some((d) => d.step === s.index && d.action === 'hold'),
+    )
+    .map((s) => s.index);
+  return {
+    ...(held.length > 0 ? { held } : {}),
+    guard: {
+      kind: 'wontpay-guard-decisions',
+      schemaVersion: 1,
+      assumed: 'worst-order',
+      settings: { ...GUARD_DEFAULTS },
+      decisions: decisions ?? [],
+    },
+  };
+}
+
 async function finish(rpc: Rpc, state: LedgerState, stopped: Stop | null): Promise<ProveResult> {
   const { commitment, plan } = state;
   if (!commitment?.included) return { stopped, files: null, state };
@@ -463,6 +490,7 @@ async function finish(rpc: Rpc, state: LedgerState, stopped: Stop | null): Promi
     },
     steps,
     stoppedBecause: stopped?.reason ?? null,
+    ...guardContent(state),
   });
   return { stopped, files, state };
 }

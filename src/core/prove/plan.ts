@@ -53,6 +53,8 @@ export function buildPlan(suite: Suite, report: CheckReport, committer: Address)
       maxFeePerGas: `${checked.gas.maxFeePerGas}`,
       maxPriorityFeePerGas: `${checked.gas.maxPriorityFeePerGas}`,
       nonce: `${nonce}`,
+      ...(step.together ? { together: true as const } : {}),
+      ...(step.held ? { held: true as const } : {}),
       expect: {
         outcome: step.expect.outcome,
         payer: step.expect.payer,
@@ -83,6 +85,7 @@ export function buildPlan(suite: Suite, report: CheckReport, committer: Address)
   return {
     schemaVersion: 1,
     kind: 'wontpay-plan',
+    ...(suite.guard ? { guard: true as const } : {}),
     name: suite.name,
     source: suite.source,
     chainId: `${suite.chainId}`,
@@ -113,6 +116,7 @@ export function suiteOf(plan: Plan): Suite {
     sponsor: { address: plan.sponsor, usesNonce: plan.usesNonce },
     policy: null,
     order: 'sequential',
+    ...(plan.guard ? { guard: true } : {}),
     waterLevel: plan.waterLevel
       ? {
           maxTxPerBlock: BigInt(plan.waterLevel.maxTxPerBlock),
@@ -139,6 +143,8 @@ export function stepOf(plan: Plan, step: PlanStep): SuiteStep {
     maxFeePerGas: BigInt(step.maxFeePerGas),
     maxPriorityFeePerGas: BigInt(step.maxPriorityFeePerGas),
     willPay: null,
+    ...(step.together ? { together: true } : {}),
+    ...(step.held ? { held: true } : {}),
     expect: {
       outcome: step.expect.outcome,
       payer: step.expect.payer,
@@ -193,6 +199,8 @@ export interface StepCost {
 
 /** `likelyGas`: an estimate of the gas a sender pays for, in a refusal or a direct call. */
 export function stepCost(step: PlanStep, likelyGas: bigint | null): StepCost {
+  // A step the guard is expected to hold is never signed: it costs nobody anything.
+  if (step.held) return { expected: 0n, senderWorst: 0n, sponsorWorst: 0n };
   const gas = BigInt(step.gas);
   const price = BigInt(step.maxFeePerGas);
   const value = step.to === step.sender ? 0n : BigInt(step.value);

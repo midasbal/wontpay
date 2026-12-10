@@ -38,6 +38,10 @@ export interface PlanStep {
     moves?: Record<string, Dec>;
   };
   prediction: Prediction;
+  /** Present only if the step is sent right after the previous one, without waiting for it. */
+  together?: true;
+  /** Present only if the guard is expected to hold this step: it is never signed or sent. */
+  held?: true;
   /**
    * Present only for a direct call: an ordinary transaction to the sponsor whose `data` is a
    * `willPay` call claiming a request of `sender`. `to` is then the sponsor.
@@ -56,6 +60,8 @@ export interface PlanStep {
 export interface Plan {
   schemaVersion: 1;
   kind: 'wontpay-plan';
+  /** Present only for a run whose steps were judged by the guard before they were sent. */
+  guard?: true;
   name: string;
   source: string;
   chainId: Dec;
@@ -159,5 +165,9 @@ export interface PackIndex {
   endpointHost: string;
   status: 'complete' | 'stopped';
   stoppedBecause: string | null;
-  steps: { index: number; file: string | null; result: 'confirmed' | 'mismatch' | 'not-run' }[];
+  steps: {
+    index: number;
+    file: string | null;
+    result: 'confirmed' | 'mismatch' | 'not-run' | 'held';
+  }[];
 }

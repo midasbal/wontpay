@@ -7,6 +7,8 @@ import {
   baselineText,
   type CheckReport,
   check,
+  checkGuardLedger,
+  createGuard,
   createRpc,
   DEFAULT_MAX_REQUESTS,
   declaredQuota,
@@ -14,10 +16,12 @@ import {
   dryRun,
   type ErrorKind,
   explain,
+  guardStatus,
   InputError,
   jsonLines,
   type MonitorAccount,
   type MonitorSize,
+  memoryGuardLedger,
   monitor,
   monitorWindow,
   type ProveResult,
@@ -53,6 +57,7 @@ import {
   newRunId,
   openRuns,
   RUNS_DIR,
+  readGuardLedger,
   readPack,
   readText,
   recordedTransactions,
@@ -107,6 +112,8 @@ Usage
   wontpay monitor <sponsor|file>  read-only checks of a sponsor and its vault: settings against a
                                   pinned baseline, what the node admits, the vault against your
                                   floor, quota and runway, and a forecast (sends nothing, no key)
+  wontpay guard status <ledger>   what a guard ledger holds, and what the chain says of it now
+                                  (read only, no key)
   wontpay snapshot <file>...      record the starting state of the accounts and the sponsor
   wontpay prove <file>...         commit to the predictions on chain, send, and keep the evidence
   wontpay verify <packDir>        re-derive an evidence pack from the chain (no key)
@@ -284,6 +291,7 @@ type Values = ReturnType<typeof parse>['values'];
 
 const FLAGS_FOR = {
   explain: ['payer', 'why'],
+  guard: [],
   check: ['payer', 'account', 'block'],
   size: [
     'payer',
@@ -1291,8 +1299,46 @@ async function runMonitor(args: string[], values: Values, io: Io): Promise<numbe
   return report.exit;
 }
 
+/** `guard status <ledger>`: the ledger in words, with what the chain says now. Writes nothing. */
+async function runGuard(args: string[], values: Values, io: Io): Promise<number> {
+  const [what, file, ...extra] = args;
+  if (what !== 'status' || file === undefined || extra.length > 0) {
+    throw new InputError('Usage: wontpay guard status <ledger file>');
+  }
+  const saved = readGuardLedger(file);
+  if (saved === null) throw new InputError(`${file} does not exist.`);
+  checkGuardLedger(saved, {}, file);
+  // Settled in memory only: the file is not locked, not written and not changed.
+  const guard = createGuard({
+    rpc: endpoint(values, io),
+    sponsor: saved.sponsor,
+    chainId: BigInt(saved.chainId),
+    ledger: memoryGuardLedger(saved),
+  });
+  const report = await guard.settle();
+  const lines = [
+    ...guardStatus(guard.state(), Date.now()),
+    `Read at block ${report.block} (${report.requests} requests); nothing was written to ${file}.`,
+    ...report.changes.map((change) => `Now: ${change}`),
+  ];
+  io.out(
+    values.json
+      ? toJson({
+          schemaVersion: 1,
+          command: 'guard status',
+          block: `${report.block}`,
+          requests: report.requests,
+          changes: report.changes,
+          ledger: guard.state(),
+        })
+      : `${lines.join('\n')}\n`,
+  );
+  return EXIT.ok;
+}
+
 const COMMANDS = {
   explain: runExplain,
+  guard: runGuard,
   check: runCheck,
   probe: runProbe,
   size: runSize,

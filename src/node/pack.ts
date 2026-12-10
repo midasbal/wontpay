@@ -12,6 +12,8 @@ const FILES = [
   'commitment.json',
   'snapshot-after.json',
   'attribution.md',
+  // Only a guarded run has it.
+  'guard.json',
 ];
 
 export function readPack(dir: string): PackFiles {

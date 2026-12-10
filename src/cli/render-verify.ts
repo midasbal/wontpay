@@ -32,6 +32,10 @@ export function renderVerify(report: VerifyReport, color: boolean): string {
     ...table([['#', 'step', 'committed', 'on chain', ''], ...rows]),
     '',
   ];
+  if (report.sameBlock && report.sameBlock.length > 0) {
+    lines.push('Steps included in one block');
+    lines.push(...report.sameBlock.map((l) => `  - ${l}`), '');
+  }
   if (report.differences.length > 0) {
     lines.push(`Differences (${report.differences.length})`);
     lines.push(...report.differences.map((d) => `  - ${d}`), '');

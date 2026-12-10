@@ -372,8 +372,12 @@ function readExpect(
   node: Node | null,
   hasQuota: boolean,
   claim: ClaimedRequest | null,
-): SuiteStep['expect'] {
-  const expect: SuiteStep['expect'] = { outcome: 'undetermined', payer: null, quota: null };
+): SuiteStep['expect'] & { held?: true } {
+  const expect: SuiteStep['expect'] & { held?: true } = {
+    outcome: 'undetermined',
+    payer: null,
+    quota: null,
+  };
   if (!node) return expect;
   const fields = reader.map(node, 'expect', [
     'outcome',
@@ -384,7 +388,13 @@ function readExpect(
     'moves',
   ]);
   const outcome = reader.require(fields, 'outcome', node, 'expect');
-  expect.outcome = reader.oneOf(outcome, 'expect.outcome', OUTCOMES) ?? 'undetermined';
+  if (outcome && reader.text(outcome, 'expect.outcome') === 'held') {
+    // The guard holds the step, so nothing is sent; the outcome is what the chain would do if it were.
+    expect.outcome = 'refused';
+    expect.held = true;
+  } else {
+    expect.outcome = reader.oneOf(outcome, 'expect.outcome', OUTCOMES) ?? 'undetermined';
+  }
   expect.payer = reader.oneOf(fields.get('payer'), 'expect.payer', PAYERS) ?? null;
 
   for (const key of ['returns', 'events']) {
@@ -447,6 +457,7 @@ function readStep(
     'maxFeePerGas',
     'maxPriorityFeePerGas',
     'willPay',
+    'together',
     'expect',
   ]);
   const direct = fields.get('willPay');
@@ -553,6 +564,8 @@ function readStep(
     };
   }
 
+  // Read in the order the fields are written, so that a file with several mistakes reports them as before.
+  let held = false;
   return {
     name,
     line: reader.line(node),
@@ -565,7 +578,15 @@ function readStep(
     maxFeePerGas,
     maxPriorityFeePerGas,
     willPay,
-    expect: readExpect(reader, need('expect'), hasQuota, willPay),
+    ...(reader.oneOf(fields.get('together'), 'step.together', ['true', 'false']) === 'true'
+      ? { together: true }
+      : {}),
+    expect: (() => {
+      const { held: asked, ...stated } = readExpect(reader, need('expect'), hasQuota, willPay);
+      held = asked === true;
+      return stated;
+    })(),
+    ...(held ? { held: true } : {}),
   };
 }
 
@@ -634,6 +655,7 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
     'quota',
     'preview',
     'watch',
+    'guard',
     'accounts',
     'steps',
   ]);
@@ -719,6 +741,9 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
   const order =
     reader.oneOf(top.get('order'), 'order', ['sequential', 'independent']) ?? 'sequential';
 
+  const guardNode = top.get('guard');
+  const guard = reader.oneOf(guardNode, 'guard', ['true', 'false']) === 'true';
+
   const stepsNode = need('steps');
   let steps: SuiteStep[] = [];
   if (stepsNode && (!isSeq(stepsNode) || stepsNode.items.length === 0)) {
@@ -733,6 +758,30 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
       readMoves(reader, stepsNode.items[i] as Node, step, watch, accounts);
     }
   }
+  if (isSeq(stepsNode)) {
+    for (const [i, step] of steps.entries()) {
+      const at = stepsNode.items[i] as Node;
+      const held = step.held === true;
+      if (held && !guard) {
+        reader.fail(
+          at,
+          '"outcome: held" needs "guard: true" in the file: only the guard holds a step',
+        );
+      }
+      if (held && step.willPay) {
+        reader.fail(at, 'a direct call cannot be held: it is an ordinary transaction');
+      }
+      if (step.together && i === 0) {
+        reader.fail(at, '"together" needs a step before it: it is sent right after that one');
+      }
+      if (step.together && guard) {
+        reader.fail(
+          at,
+          '"together" and "guard: true" do not go in one file: a guarded step is sent only when the guard says send',
+        );
+      }
+    }
+  }
   stop();
   return {
     source,
@@ -745,6 +794,7 @@ export function parseSuite(text: string, options: ParseOptions = {}): Suite {
     quota,
     ...(preview ? { preview } : {}),
     watch,
+    ...(guard ? { guard: true } : {}),
     accounts,
     steps,
   };

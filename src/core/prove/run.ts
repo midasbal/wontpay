@@ -9,7 +9,10 @@ import { type Address, type Hex, numberToHex } from 'viem';
 import { readAccount, readVault } from '../admission/state.ts';
 import { CannotJudgeError, WontpayError } from '../errors.ts';
 import { missed, observeAbsent, observeDirect, observeIncluded } from '../evidence/observe.ts';
-import type { PackStep, PlanStep, Send } from '../evidence/types.ts';
+import { blockGroups, groupSentences, sharedSteps } from '../evidence/together.ts';
+import type { Observation, PackStep, PlanStep, Send } from '../evidence/types.ts';
+import { createGuard, type Decision, type Guard } from '../guard/guard.ts';
+import type { GuardRequest } from '../guard/types.ts';
 import { type Json, object, quantity } from '../rpc/parse.ts';
 import type { Rpc } from '../rpc/rpc.ts';
 import { describeSendError, meaningNote, parseNodeError } from '../rpc/send-error.ts';
@@ -307,20 +310,28 @@ async function reusesEvidence(state: LedgerState, options: RunOptions): Promise<
   return null;
 }
 
-/** Signs and sends a new step, or says why nothing was signed. */
-async function signStep(
+/**
+ * Everything checked before a step is signed: the node's answer now, the watched accounts, the nonce
+ * and the spend cap. `behind`: an earlier request of this run is still in flight, so the node's
+ * simulation (which does not see it) is recorded and not compared with the committed prediction.
+ */
+async function checkBeforeSigning(
   rpc: Rpc,
   state: LedgerState,
   step: PlanStep,
   notBefore: bigint,
   options: RunOptions,
-): Promise<LedgerStep | Stop> {
-  const signer = options.signers[step.from];
-  if (signer?.address !== step.sender) return refused(`no key for ${step.from} (${step.sender})`);
+  behind: boolean,
+): Promise<{ beforeSigning: PackStep['beforeSigning'] } | Stop> {
   const now = await simulateNow(rpc, state, step, notBefore, options);
-  const beforeSigning = now.recorded;
+  const beforeSigning = behind
+    ? {
+        ...now.recorded,
+        detail: `${now.recorded.detail}; sent while an earlier step is in flight, which this answer does not include`,
+      }
+    : now.recorded;
   const answerChanged = step.willPay && now.answer !== step.willPay.predictedReturns;
-  if (beforeSigning.outcome !== step.prediction.outcome || answerChanged) {
+  if (!behind && (beforeSigning.outcome !== step.prediction.outcome || answerChanged)) {
     return refused(
       `step ${step.index}: the node now says ${beforeSigning.outcome} (${beforeSigning.detail}), not what was committed. Nothing was signed.`,
     );
@@ -338,6 +349,29 @@ async function signStep(
   const cost = stepCost(step, refusedGas ? BigInt(refusedGas) : null);
   const capped = overCap(state, cost.expected, options);
   if (capped) return capped;
+  return { beforeSigning };
+}
+
+/** Signs and sends a new step, or says why nothing was signed. */
+async function signStep(
+  rpc: Rpc,
+  state: LedgerState,
+  step: PlanStep,
+  notBefore: bigint,
+  options: RunOptions,
+): Promise<LedgerStep | Stop> {
+  const signer = options.signers[step.from];
+  if (signer?.address !== step.sender) return refused(`no key for ${step.from} (${step.sender})`);
+  const checked = await checkBeforeSigning(
+    rpc,
+    state,
+    step,
+    notBefore,
+    options,
+    step.together === true,
+  );
+  if ('reason' in checked) return checked;
+  const { beforeSigning } = checked;
 
   // The nonce was just compared with the plan's.
   const signed = await signRequest(state, step, signer);
@@ -356,6 +390,119 @@ async function signStep(
   return entry;
 }
 
+/** Thrown inside the guard's `sign` callback to end a send with a reason. */
+class StopSend extends Error {
+  readonly stop: Stop;
+  constructor(stop: Stop) {
+    super(stop.reason);
+    this.stop = stop;
+  }
+}
+
+/** The guard of a guarded run. Its ledger lives in the run's own, so one lock and one write-ahead cover both. */
+function guardOf(rpc: Rpc, state: LedgerState, options: RunOptions): Guard {
+  return createGuard({
+    rpc,
+    sponsor: state.plan.sponsor,
+    chainId: BigInt(state.plan.chainId),
+    ledger: {
+      load: () => state.guard ?? null,
+      save(next) {
+        state.guard = next;
+        options.ledger.save(state);
+      },
+    },
+    ...(options.sleep ? { sleep: options.sleep } : {}),
+  });
+}
+
+const requestOf = (step: PlanStep): GuardRequest => ({
+  from: step.sender,
+  to: step.to,
+  gas: BigInt(step.gas),
+  data: step.data,
+  value: BigInt(step.value),
+  payerData: step.payerData,
+  maxFeePerGas: BigInt(step.maxFeePerGas),
+  maxPriorityFeePerGas: BigInt(step.maxPriorityFeePerGas),
+});
+
+function decided(state: LedgerState, step: PlanStep, decision: Decision, options: RunOptions) {
+  state.decisions = [...(state.decisions ?? []), { ...decision.record, step: step.index }];
+  options.ledger.save(state);
+}
+
+/**
+ * A step of a guarded run: the guard judges it, and only a "send" is signed and sent. A step the plan
+ * expects held is judged and never submitted. Returns the step's entry, 'held', or why nothing was sent.
+ */
+async function guardStep(
+  rpc: Rpc,
+  state: LedgerState,
+  step: PlanStep,
+  notBefore: bigint,
+  options: RunOptions,
+): Promise<LedgerStep | 'held' | Stop> {
+  const guard = guardOf(rpc, state, options);
+  const request = requestOf(step);
+  if (step.held) {
+    const decision = await guard.judge(request);
+    decided(state, step, decision, options);
+    if (decision.action !== 'hold') {
+      return {
+        kind: 'mismatch',
+        reason: `step ${step.index}: the guard says ${decision.action}, not hold as the plan expects. ${decision.text.join(' ')} Nothing was signed.`,
+      };
+    }
+    options.report?.({ kind: 'held', index: step.index, name: step.name, text: decision.text });
+    return 'held';
+  }
+  const signer = options.signers[step.from];
+  if (signer?.address !== step.sender) return refused(`no key for ${step.from} (${step.sender})`);
+  const behind = state.steps.some((entry, i) => i < step.index - 1 && entry && !entry.observed);
+  let entry: LedgerStep | null = null;
+  try {
+    const result = await guard.submit(request, {
+      async sign(transaction) {
+        const checked = await checkBeforeSigning(rpc, state, step, notBefore, options, behind);
+        if ('reason' in checked) throw new StopSend(checked);
+        if (transaction.nonce !== BigInt(step.nonce)) {
+          throw new StopSend(
+            refused(
+              `step ${step.index}: the guard would use nonce ${transaction.nonce}, the plan was made for ${step.nonce}. Nothing was signed.`,
+            ),
+          );
+        }
+        const signed = await signRequest(state, step, signer);
+        entry = {
+          txHash: signed.hash,
+          raw: signed.raw,
+          send: null,
+          beforeSigning: checked.beforeSigning,
+          observed: null,
+          differences: [],
+        };
+        state.steps[step.index - 1] = entry;
+        options.ledger.save(state);
+        return { raw: signed.raw };
+      },
+    });
+    decided(state, step, result.decision, options);
+    if (result.entry === null || entry === null) {
+      return refused(
+        `step ${step.index}: the guard says ${result.decision.action}. ${result.decision.text.join(' ')} Nothing was signed.`,
+      );
+    }
+    const sent = result.entry.send;
+    (entry as LedgerStep).send = sent ? { accepted: sent.accepted, error: sent.error } : null;
+    options.ledger.save(state);
+    return entry;
+  } catch (error) {
+    if (error instanceof StopSend) return error.stop;
+    throw error;
+  }
+}
+
 /** Returns why the run stopped, or null when every step matched its prediction. */
 export async function continueRun(
   rpc: Rpc,
@@ -368,68 +515,154 @@ export async function continueRun(
   if (uncommitted) return uncommitted;
   let notBefore = BigInt(state.commitment?.included?.blockNumber ?? 0);
 
-  for (const step of state.plan.steps) {
-    let entry = state.steps[step.index - 1] ?? null;
-    if (entry?.observed) {
-      if (entry.differences.length > 0) return mismatch(step, entry);
-      notBefore = BigInt(entry.observed.blocks.after);
-      continue;
-    }
-    if (!entry) {
-      const signed = await signStep(rpc, state, step, notBefore, options);
-      if ('reason' in signed) return signed;
-      entry = signed;
-    } else if (!(await known(rpc, entry.txHash))) {
-      if (options.rebroadcast) {
-        const stopped = await resend(rpc, state, entry, `step ${step.index}`, options);
-        if (stopped) return stopped;
-      } else if (entry.send?.accepted !== false) {
-        return pending(`step ${step.index}: ${signedElsewhere(entry.txHash)}`);
+  // A group is sent before any of it is waited for: one step, or a step and the steps marked
+  // `together` after it. A guarded run is one group, so that the guard judges each step while the
+  // earlier ones are still in flight.
+  const steps = state.plan.steps;
+  for (let first = 0; first < steps.length; ) {
+    let end = first + 1;
+    while (end < steps.length && (state.plan.guard || steps[end]?.together)) end += 1;
+    const group = steps.slice(first, end);
+    first = end;
+    const fresh = new Set<number>();
+    const held = new Set<number>();
+
+    // What stopped the sending of this group. What was already sent is still looked at below, so that
+    // it is in the evidence: a stop here never leaves a signed step unobserved.
+    let stopped: Stop | null = null;
+    for (const step of group) {
+      const entry = state.steps[step.index - 1] ?? null;
+      if (entry) continue;
+      if (state.plan.guard) {
+        const before = state.decisions?.find((d) => d.step === step.index);
+        if (step.held && before?.action === 'hold') {
+          held.add(step.index);
+          continue;
+        }
+        const sent = await guardStep(rpc, state, step, notBefore, options);
+        if (sent === 'held') held.add(step.index);
+        else if ('reason' in sent) {
+          stopped = sent;
+          break;
+        } else fresh.add(step.index);
+        continue;
       }
+      const signed = await signStep(rpc, state, step, notBefore, options);
+      if ('reason' in signed) {
+        stopped = signed;
+        break;
+      }
+      fresh.add(step.index);
     }
 
-    // A run interrupted around the broadcast has no stored answer. The chain decides from here.
-    entry.send ??= { accepted: null, error: 'no answer to the broadcast was recorded' };
-    const send = entry.send;
-    const receipt = await waitForReceipt(rpc, entry.txHash, send, options);
-    if (!receipt && send.accepted !== false) {
-      return pending(
-        `step ${step.index}: ${entry.txHash} is not included after a minute; resume later`,
-      );
-    }
-    let note: string | undefined;
-    if (receipt) {
-      const observe = step.willPay ? observeDirect : observeIncluded;
-      entry.observed = await observe(rpc, state.plan, step, entry.txHash);
-    } else {
-      const head = quantity(await rpc.result('eth_blockNumber', []), 'block number');
-      const blocks = { before: BigInt(entry.beforeSigning.block), after: head };
-      const absent = await observeAbsent(rpc, state.plan, step, entry.txHash, blocks);
-      entry.observed = absent.observed;
-      if (absent.listed?.block === null) {
-        note = `the node refused it but still lists it as pending. No block up to ${head} holds it.`;
+    // Phase B: look at what was sent. Every step of the group is observed first, so that steps the
+    // chain included in one block are judged together (`blockGroups`) and not one by one.
+    const noted = new Map<number, string | undefined>();
+    const early = (stop: Stop): Stop => judgeGroup(state, group, held, noted, options) ?? stop;
+    for (const step of group) {
+      const entry = state.steps[step.index - 1] ?? null;
+      if (held.has(step.index) || !entry || entry.observed) continue;
+      if (!fresh.has(step.index) && !(await known(rpc, entry.txHash))) {
+        if (options.rebroadcast) {
+          const stoppedHere = await resend(rpc, state, entry, `step ${step.index}`, options);
+          if (stoppedHere) return early(stoppedHere);
+        } else if (entry.send?.accepted !== false) {
+          return early(pending(`step ${step.index}: ${signedElsewhere(entry.txHash)}`));
+        }
       }
+
+      // A run interrupted around the broadcast has no stored answer. The chain decides from here.
+      entry.send ??= { accepted: null, error: 'no answer to the broadcast was recorded' };
+      const send = entry.send;
+      const receipt = await waitForReceipt(rpc, entry.txHash, send, options);
+      if (!receipt && send.accepted !== false) {
+        return early(
+          pending(
+            `step ${step.index}: ${entry.txHash} is not included after a minute; resume later`,
+          ),
+        );
+      }
+      let note: string | undefined;
+      if (receipt) {
+        const observe = step.willPay ? observeDirect : observeIncluded;
+        entry.observed = await observe(rpc, state.plan, step, entry.txHash);
+      } else {
+        const head = quantity(await rpc.result('eth_blockNumber', []), 'block number');
+        const blocks = { before: BigInt(entry.beforeSigning.block), after: head };
+        const absent = await observeAbsent(rpc, state.plan, step, entry.txHash, blocks);
+        entry.observed = absent.observed;
+        if (absent.listed?.block === null) {
+          note = `the node refused it but still lists it as pending. No block up to ${head} holds it.`;
+        }
+      }
+      if (note !== undefined && !entry.notes?.includes(note))
+        entry.notes = [...(entry.notes ?? []), note];
+      const meant = await meaningOf(rpc, send, state.plan.sponsor, step.maxFeePerGas);
+      if (meant !== undefined && !entry.notes?.includes(meant))
+        entry.notes = [...(entry.notes ?? []), meant];
+      noted.set(step.index, note);
+      options.ledger.save(state);
     }
-    if (note !== undefined && !entry.notes?.includes(note))
-      entry.notes = [...(entry.notes ?? []), note];
-    const meant = await meaningOf(rpc, send, state.plan.sponsor, step.maxFeePerGas);
-    if (meant !== undefined && !entry.notes?.includes(meant))
-      entry.notes = [...(entry.notes ?? []), meant];
-    entry.differences = missed(step, entry.observed);
-    options.ledger.save(state);
-    options.report?.({
-      kind: 'step',
-      index: step.index,
-      name: step.name,
-      txHash: entry.txHash,
-      observed: entry.observed,
-      differences: entry.differences,
-      ...(note === undefined ? {} : { note }),
-    });
-    if (entry.differences.length > 0) return mismatch(step, entry);
-    notBefore = BigInt(entry.observed.blocks.after);
+    const bad = judgeGroup(state, group, held, noted, options);
+    if (bad) return bad;
+    for (const step of group) {
+      const after = state.steps[step.index - 1]?.observed?.blocks.after;
+      if (after !== undefined && BigInt(after) > notBefore) notBefore = BigInt(after);
+    }
+    if (stopped) return stopped;
   }
   return null;
+}
+
+/**
+ * Judges what was observed of a group against the committed predictions and reports the steps
+ * observed in this call. Steps the chain included in one block are judged together: the quota and
+ * balances over that block are compared with the sum of what those steps committed to. Each step's
+ * outcome and payer are always its own. Returns the first mismatch.
+ */
+function judgeGroup(
+  state: LedgerState,
+  group: PlanStep[],
+  held: ReadonlySet<number>,
+  noted: ReadonlyMap<number, string | undefined>,
+  options: RunOptions,
+): Stop | null {
+  const seen = new Map<number, Observation>();
+  for (const step of group) {
+    const observed = state.steps[step.index - 1]?.observed;
+    if (observed && !held.has(step.index)) seen.set(step.index, observed);
+  }
+  const groups = blockGroups(state.plan, seen);
+  const shared = sharedSteps(groups);
+  let first: Stop | null = null;
+  for (const step of group) {
+    const entry = state.steps[step.index - 1];
+    const observed = seen.get(step.index);
+    if (!entry || !observed) continue;
+    const extra = groups.find((g) => g.members.some((m) => m.index === step.index));
+    entry.differences = [
+      ...missed(step, observed, shared.has(step.index)),
+      ...(extra?.differences ?? []),
+    ];
+    if (noted.has(step.index)) {
+      const note = noted.get(step.index);
+      options.report?.({
+        kind: 'step',
+        index: step.index,
+        name: step.name,
+        txHash: entry.txHash,
+        observed,
+        differences: entry.differences,
+        ...(note === undefined ? {} : { note }),
+      });
+    }
+    if (entry.differences.length > 0 && first === null) first = mismatch(step, entry);
+  }
+  options.ledger.save(state);
+  if (noted.size > 0) {
+    for (const g of groups) options.report?.({ kind: 'block', text: groupSentences(g) });
+  }
+  return first;
 }
 
 const mismatch = (step: PlanStep, entry: LedgerStep): Stop => ({

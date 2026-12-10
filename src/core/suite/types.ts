@@ -72,6 +72,13 @@ export interface SuiteStep {
   maxPriorityFeePerGas: Fee;
   /** Set for a direct call; then `to`, `value`, `data` and `payerData` are those of the claim. */
   willPay: ClaimedRequest | null;
+  /** Sign and send right after the previous step, without waiting for its inclusion. */
+  together?: boolean;
+  /**
+   * The guard is expected to hold this step: nothing is signed or sent for it. Written
+   * `outcome: held`; `expect.outcome` then says what the chain would do if it were sent.
+   */
+  held?: boolean;
   expect: {
     outcome: Outcome;
     payer: Payer | null;
@@ -98,5 +105,7 @@ export interface Suite {
   /** Account names whose quota must not move on a step that is not theirs (suite/watch.ts). */
   watch: string[];
   accounts: Record<string, Address>;
+  /** Each step is judged by the guard before it is sent (`guard: true`). */
+  guard?: boolean;
   steps: SuiteStep[];
 }

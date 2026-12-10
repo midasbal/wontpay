@@ -10,6 +10,9 @@
  *   node scripts/record-fixtures.ts demo-field-order=demo           a demonstration (or demo-identity)
  *   node scripts/record-fixtures.ts probe-<name>=<scenario.yaml>[#step]  one `probe`
  *   node scripts/record-fixtures.ts monitor-<name>='["monitor", ...]'  one `monitor` run (argv as JSON)
+ *   node scripts/record-fixtures.ts guard-<name>='{"from":"0x..","gas":"6000000","inFlight":1}'
+ *       one guard judgement of a FaucetSponsor request, behind `inFlight` requests of the same size
+ *       that the ledger holds as sent (CONSTRUCTED ledger entries; every chain read is real)
  *   node scripts/record-fixtures.ts --extend <name> [...]           add requests a newer version makes
  *
  * It runs the command against the endpoint and stores every request and response, with provenance.
@@ -27,14 +30,17 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { numberToHex } from 'viem';
+import { getAddress, numberToHex } from 'viem';
 import { run } from '../src/cli/run.ts';
 import {
   ATLANTIC,
   check,
+  createGuard,
   createRpc,
+  emptyGuardLedger,
   explain,
   httpTransport,
+  memoryGuardLedger,
   parseSuite,
   type RpcResponse,
   snapshot,
@@ -42,7 +48,9 @@ import {
   why,
 } from '../src/core/index.ts';
 import { limitError } from '../src/core/rpc/limit.ts';
+import { quantity } from '../src/core/rpc/parse.ts';
 import { loadPolicy } from '../src/node/policy.ts';
+import { constructedInFlight } from '../test/helpers/guard.ts';
 import { runContract } from './contract-check.ts';
 import { demonstrate as fieldOrder } from './field-order.ts';
 import { SCENARIO as IDENTITY, demonstrate as identity } from './identity.ts';
@@ -65,6 +73,18 @@ interface Subject {
   why?: boolean;
   /** `monitor`: the whole command line; {root} and {tmp} are replaced. */
   argv?: string[];
+  /** `guard`: the request, the requests the (constructed) ledger holds as in flight, and the clock. */
+  guard?: GuardSubject;
+}
+
+interface GuardSubject {
+  from: string;
+  gas: string;
+  /** Set by the recorder: the clock the judgement ran at. */
+  now?: string;
+  /** Set by the recorder: the sender's nonce when it was recorded; the in-flight entries use it and the ones after. */
+  nonce?: string;
+  inFlight: number;
 }
 
 const root = join(import.meta.dirname, '..');
@@ -84,6 +104,37 @@ async function blockProvenance(number: bigint) {
   return { number: number.toString(), hash: block.hash };
 }
 
+/**
+ * One guard judgement of a request of FaucetSponsor. The ledger is built here and says the requests
+ * "in flight" were sent: they are constructed entries, no transaction exists for them. Every chain
+ * read the judgement makes is real, so what it says about the quota is the node's own.
+ */
+async function judgeRecorded(rpc: ReturnType<typeof createRpc>, subject: GuardSubject) {
+  const from = getAddress(subject.from);
+  subject.now = '2026-12-10T12:00:00.000Z';
+  const nonce = quantity(await plain.result('eth_getTransactionCount', [from, 'latest']), 'nonce');
+  subject.nonce = `${nonce}`;
+  const gas = BigInt(subject.gas);
+  const price = 1_000_000_000n;
+  const sponsor = getAddress(ATLANTIC.faucetSponsor);
+  const state = emptyGuardLedger(ATLANTIC.chainId, sponsor, subject.now);
+  for (let i = 0; i < subject.inFlight; i += 1) {
+    state.entries.push(
+      constructedInFlight(state, from, gas, price, nonce + BigInt(i), subject.now),
+    );
+  }
+  const guard = createGuard({
+    rpc,
+    sponsor,
+    ledger: memoryGuardLedger(state),
+    now: () => Date.parse(subject.now as string),
+    sleep: async () => {},
+  });
+  const decision = await guard.judge({ from, to: from, gas, maxFeePerGas: price });
+  process.stdout.write(`${decision.text.join('\n')}\n`);
+  return `guard ${decision.action}${decision.action === 'send' ? '' : ` (${decision.reason})`}, ${decision.requests} requests`;
+}
+
 async function perform(subject: Subject, transport: Transport): Promise<string> {
   const rpc = createRpc({ transport });
   try {
@@ -97,6 +148,7 @@ async function perform(subject: Subject, transport: Transport): Promise<string> 
       const ok = await demo.demonstrate(rpc, (line) => process.stdout.write(`${line}\n`));
       return ok ? 'reproduced' : 'NOT reproduced';
     }
+    if (subject.guard) return await judgeRecorded(rpc, subject.guard);
     if (subject.argv) {
       // The tests run the same command line; {root} is the repository, {tmp} a folder for output.
       const dir = mkdtempSync(join(tmpdir(), 'wontpay-monitor-'));
@@ -207,6 +259,7 @@ function subjectOf(argument: string): Subject {
   const [name, target] = [argument.slice(0, split), argument.slice(split + 1)];
   if (!name || !target) throw new Error(`expected <name>=<txHash or scenario>, got ${argument}`);
   if (name.startsWith('monitor-')) return { name, argv: JSON.parse(target) as string[] };
+  if (name.startsWith('guard-')) return { name, guard: JSON.parse(target) as GuardSubject };
   if (target.startsWith('0x'))
     return { name, txHash: target, ...(name.startsWith('why-') ? { why: true } : {}) };
   if (name.startsWith('contract-')) return { name, contract: target };

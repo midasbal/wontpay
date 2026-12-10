@@ -1,6 +1,6 @@
 # wontpay architecture
 
-Status: built are `explain`, `check` (deployed sponsors and undeployed policies), `probe`,
+Status: built are `explain` (and `explain --why`), `check` (deployed sponsors and undeployed policies), `probe`,
 `snapshot`, `prove`, `verify` and `key new`.
 Protocol statements come from read-only experiments on Pharos Atlantic (chain 688689); anything not
 yet confirmed is marked **unverified**.
@@ -74,10 +74,11 @@ Plain functions over an `Rpc` value, so a browser bundle keeps only what it impo
 are plain data. Chain quantities are `bigint`.
 
 ```ts
-import { createRpc, explain, parseSuite, check, preflight, probe, snapshot, prove, resume, verify } from 'wontpay';
+import { createRpc, explain, why, parseSuite, check, preflight, probe, snapshot, prove, resume, verify } from 'wontpay';
 
 const rpc = createRpc({ url });
 const story = await explain(rpc, txHash);
+const cause = await why(rpc, txHash); // the same, and the cause of a refusal or failure
 const suite = parseSuite(yamlText, { accounts });
 const report = await check(rpc, suite, { selfTestPayer, block });
 const before = await snapshot(rpc, suite);
@@ -111,7 +112,7 @@ is not an importable API.
 ## CLI
 
 ```
-node dist/cli/main.js explain <txHash> [--payer <address>]
+node dist/cli/main.js explain <txHash> [--why] [--payer <address>]
 node dist/cli/main.js check <suite>... [--account <name=address>]... [--block <number>] [--payer <address>]
 node dist/cli/main.js probe <suite> [--step <n>] [--account <name=address>]... [--out <file>] [--payer <address>]
 node dist/cli/main.js size <suite> [--step <n>] | --from <a> --to <a> --sponsor <a> [--data <hex>]
@@ -149,6 +150,18 @@ and evidence in [PROVE.md](PROVE.md).
 4. Replay at N-1 in both fee forms and a body-only call. Say so when replay is inexact because the
    transaction was not first in its block. When the `gasPrice` form and the body-only call both
    revert, `willPay` is asked directly to tell an app revert from a refusal.
+
+**explain --why** ([EXPLAIN.md](EXPLAIN.md))
+
+1. Load the transaction once and run `explain` on it.
+2. Build a one-step suite from the mined transaction (its own fee fields, payer data and gas
+   limit) and run `check` on it at block N-1: the same reasoning, with the sponsor's preview, the
+   quota and the gas diagnosis. The app's revert data is read once, where the sponsor approved and
+   the call reverted.
+3. Compare the replay with the receipt and the balances. Disagreement gives `undetermined`, with
+   what disagreed. Agreement names one cause (`why.ts`, `nameCause`).
+4. List the earlier transactions of the block that touch the sender, the sponsor or the registry;
+   if any, the cause is "possibly affected". They are not replayed.
 
 **check**
 

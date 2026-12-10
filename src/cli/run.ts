@@ -27,6 +27,7 @@ import {
   spent,
   verify,
   WontpayError,
+  why,
 } from '../core/index.ts';
 import {
   createKeyFile,
@@ -56,6 +57,7 @@ import {
 } from './render-prove.ts';
 import { type Current, renderSize } from './render-size.ts';
 import { renderVerify, verdictOf } from './render-verify.ts';
+import { renderWhy } from './render-why.ts';
 
 const REPRODUCE_KEYS = '.env.reproduce';
 
@@ -78,7 +80,8 @@ const EXIT_FOR: Record<ErrorKind, number> = {
 const HELP = `wontpay: willPay? Find out before you do.
 
 Usage
-  wontpay explain <txHash>        what happened to a sponsored transaction, and who paid
+  wontpay explain <txHash>        what happened to a sponsored transaction, and who paid;
+                                  with --why, the cause of a refusal or failure
   wontpay check <file>...         judge scenario steps against their expectations (sends nothing);
                                   the sponsor may be deployed, or a policy that is not yet
   wontpay probe <file>            change one thing at a time in a request the file expects to be
@@ -95,6 +98,7 @@ Options
   --account <name=0x..>   address for a scenario account (or WONTPAY_ACCOUNT_<NAME>); repeatable
   --payer <address>       funded sponsor the endpoint self-test borrows; default FaucetSponsor
   --block <number>        check: at a past block
+  --why                   explain: replay the request at the block before it and name the cause
   --out <file>            snapshot: write the JSON document to a new file
                           probe: write the lines as a new scenario file
   --json                  one JSON document on stdout
@@ -212,6 +216,7 @@ function parse(argv: string[]) {
         'max-fee': { type: 'string' },
         margin: { type: 'string' },
         'no-window': { type: 'boolean' },
+        why: { type: 'boolean' },
         json: { type: 'boolean' },
         'no-color': { type: 'boolean' },
         help: { type: 'boolean' },
@@ -228,7 +233,7 @@ function parse(argv: string[]) {
 type Values = ReturnType<typeof parse>['values'];
 
 const FLAGS_FOR = {
-  explain: ['payer'],
+  explain: ['payer', 'why'],
   check: ['payer', 'account', 'block'],
   size: [
     'payer',
@@ -367,10 +372,19 @@ function pairs(given: string[] | undefined, message: string): Map<string, string
 async function runExplain(args: string[], values: Values, io: Io): Promise<number> {
   const [txHash, ...extra] = args;
   if (txHash === undefined || extra.length > 0) {
-    throw new InputError('Usage: wontpay explain <txHash>');
+    throw new InputError('Usage: wontpay explain <txHash> [--why]');
   }
   const options = selfTestPayer(values);
   const rpc = endpoint(values, io);
+  if (values.why) {
+    const answer = await why(rpc, txHash, options);
+    io.out(
+      values.json
+        ? toJson({ schemaVersion: 1, command: 'explain', endpointHost: rpc.host, ...answer })
+        : renderWhy(answer, io.color && !values['no-color']),
+    );
+    return answer.certainty === 'undetermined' ? EXIT.cannotJudge : EXIT.ok;
+  }
   const story = await explain(rpc, txHash, options);
   io.out(
     values.json

@@ -41,6 +41,7 @@ export {
   type ExplainOptions,
   type Explanation,
   explain,
+  explainLoaded,
   formatAmount,
   formatRounded,
   formatRoundedUp,
@@ -164,3 +165,15 @@ export {
   serializeSponsoredTx,
   sponsoredTxHash,
 } from './tx/sponsored.ts';
+export {
+  type AppError,
+  type Cause,
+  type CauseKind,
+  causeCode,
+  decodeAppError,
+  type EarlierInBlock,
+  KNOWN_ERRORS,
+  type Why,
+  type WhyOptions,
+  why,
+} from './why.ts';

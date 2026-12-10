@@ -1,7 +1,7 @@
 import { type Address, formatUnits, type Hex, isHex } from 'viem';
 import { ATLANTIC } from './chain.ts';
 import { CannotJudgeError, InputError } from './errors.ts';
-import { attempt, attribute, loadSponsored } from './outcome/attribute.ts';
+import { attempt, attribute, type Loaded, loadSponsored } from './outcome/attribute.ts';
 import type { Classification } from './outcome/classify.ts';
 import type { Outcome, Payer } from './outcome/types.ts';
 import type { VaultCheck } from './outcome/vault.ts';
@@ -55,9 +55,17 @@ export async function explain(
   if (!isHex(txHash) || txHash.length !== 66) {
     throw new InputError('A transaction hash is 0x followed by 64 hex characters.');
   }
-  const hash = txHash.toLowerCase() as Hex;
-  const loaded = await loadSponsored(rpc, hash);
-  const { tx, number, receipt, block, subject } = loaded;
+  const loaded = await loadSponsored(rpc, txHash.toLowerCase() as Hex);
+  return explainLoaded(rpc, loaded, options);
+}
+
+/** `explain` for a transaction that is already loaded (`--why` loads it once and uses it twice). */
+export async function explainLoaded(
+  rpc: Rpc,
+  loaded: Loaded,
+  options: ExplainOptions = {},
+): Promise<Explanation> {
+  const { tx, number, receipt, block, subject, hash } = loaded;
 
   const chainId = options.chainId ?? ATLANTIC.chainId;
   // The self-test decides what may be believed. It never decides whether there is a verdict.

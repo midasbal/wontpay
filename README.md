@@ -150,6 +150,7 @@ What the Pharos node answers about a request, at a block, in a read-only call. N
 | The same on a policy that is **not deployed** | the node, with the policy's code and storage laid over a funded sponsor's address and vault (the *overlay*) |
 | The [field order](docs/FIELD-ORDER.md) and [identity](docs/IDENTITY.md) demos, and the [reference policy](contracts/README.md)'s scenarios | the overlay |
 | The [contract checks](contracts/README.md#run-the-contract-checks) | one `eth_call` that deploys and exercises the policy |
+| `explain --why`: the cause of a refusal or failure, from a hash alone ([docs/EXPLAIN.md](docs/EXPLAIN.md)) | the request rebuilt from the mined transaction and judged at the block before it, compared with the receipt and the balances; it named the declared cause for all eleven transactions of our run ([why.json](evidence/challenge/why.json)), and says "possibly affected" when an earlier transaction of the block touches the same accounts |
 | A sponsor's **own preview** (`checkPayment`) and quota getter, where it has them | one read-only `eth_call` each, printed next to the node's answer, never in its place |
 
 **How far the overlay can be trusted** was checked once against a real deployment of the reference
@@ -193,6 +194,7 @@ it was refused, and the sender paid 0.000031 PROS.
 
 ```
 node dist/cli/main.js explain 0xdd2aea0a44432a63107145f0564b77591e64a7a71dd486b53ffee969a76055ea
+node dist/cli/main.js explain 0x4729761c30193b80c30d20891d739fa78bf557e592e003e329d6feb65baab384 --why   # and why: the cause, from the hash alone
 node dist/cli/main.js check scenarios/faucet-sponsor.yaml       # would the node accept this?
 node dist/cli/main.js snapshot scenarios/faucet-sponsor.yaml    # starting state of accounts and sponsor
 node dist/cli/main.js verify evidence/rehearsal/faucet-sponsor  # re-derive a real run from the chain

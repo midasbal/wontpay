@@ -1,0 +1,250 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "scripts/why.ts, from the recordings test/fixtures/why-*.json",
+  "chainId": "688689",
+  "endpointHost": "atlantic.dplabs-internal.com",
+  "entries": [
+    {
+      "pack": "02-control-b",
+      "step": 1,
+      "name": "B: a successful call at the starter kit size",
+      "hash": "0x05f02b1c154be03e7c59815c2dc332bc3d21e24153dcb1370077ee4cb141529c",
+      "block": "34313241",
+      "replayedAt": "34313240",
+      "declared": "none",
+      "note": "B, the control: served",
+      "named": "none",
+      "certainty": "replayed",
+      "agree": true,
+      "cause": "It succeeded: there is nothing to explain (replayed at block 34313240, the request was approved and the call succeeded).",
+      "receipt": {
+        "status": 1,
+        "gasUsed": "34266",
+        "gasLimit": "53477",
+        "paidBy": "sponsor"
+      },
+      "earlierInBlock": 0,
+      "fixture": "why-challenge-control-b"
+    },
+    {
+      "pack": "03-identity",
+      "step": 1,
+      "name": "C names A in payerData",
+      "hash": "0xbd1cef113bf61af31306deb36e3fe0680a161535d507397a6bbce29b82def131",
+      "block": "34313490",
+      "replayedAt": "34313489",
+      "declared": "sponsor-refused:InsufficientBudget",
+      "note": "C has no budget, and the payerData naming A changes nothing",
+      "named": "sponsor-refused:InsufficientBudget",
+      "certainty": "replayed",
+      "agree": true,
+      "cause": "The sponsor refused: the sponsor's own preview names it: InsufficientBudget (replayed at block 34313489). The sender paid and no quota was used.",
+      "receipt": {
+        "status": 0,
+        "gasUsed": "28980",
+        "gasLimit": "53477",
+        "paidBy": "sender"
+      },
+      "earlierInBlock": 0,
+      "fixture": "why-challenge-identity"
+    },
+    {
+      "pack": "04-isolation",
+      "step": 1,
+      "name": "A: a target that is not allowed",
+      "hash": "0xaf5041ee7e8a9c9ed51d06c7732a57feeaec8586bcd16b59eb18103aa29e04d9",
+      "block": "34313837",
+      "replayedAt": "34313836",
+      "declared": "sponsor-refused:WrongTarget",
+      "note": "a target that is not allowed",
+      "named": "sponsor-refused:WrongTarget",
+      "certainty": "replayed",
+      "agree": true,
+      "cause": "The sponsor refused: the sponsor's own preview names it: WrongTarget (replayed at block 34313836). The sender paid and no quota was used.",
+      "receipt": {
+        "status": 0,
+        "gasUsed": "27370",
+        "gasLimit": "53477",
+        "paidBy": "sender"
+      },
+      "earlierInBlock": 0,
+      "fixture": "why-challenge-isolation-target"
+    },
+    {
+      "pack": "04-isolation",
+      "step": 2,
+      "name": "A: another function of the app, ping()",
+      "hash": "0x0b424635f03ec6341a6ae356f3a25b2fad237295d1c3bdb75eafda24c4c998db",
+      "block": "34313850",
+      "replayedAt": "34313849",
+      "declared": "sponsor-refused:WrongSelector",
+      "note": "another function of the app",
+      "named": "sponsor-refused:WrongSelector",
+      "certainty": "replayed",
+      "agree": true,
+      "cause": "The sponsor refused: the sponsor's own preview names it: WrongSelector (replayed at block 34313849). The sender paid and no quota was used.",
+      "receipt": {
+        "status": 0,
+        "gasUsed": "27983",
+        "gasLimit": "53477",
+        "paidBy": "sender"
+      },
+      "earlierInBlock": 1,
+      "fixture": "why-challenge-isolation-selector"
+    },
+    {
+      "pack": "04-isolation",
+      "step": 3,
+      "name": "A: attaches 1 wei",
+      "hash": "0x5f36a6058fe65fdfe7eeab66de8a2a28b96a581d7a5220708aa4bd9083243645",
+      "block": "34313866",
+      "replayedAt": "34313865",
+      "declared": "sponsor-refused:NonZeroValue",
+      "note": "attaches 1 wei",
+      "named": "sponsor-refused:NonZeroValue",
+      "certainty": "replayed",
+      "agree": true,
+      "cause": "The sponsor refused: the sponsor's own preview names it: NonZeroValue (replayed at block 34313865). The sender paid and no quota was used.",
+      "receipt": {
+        "status": 0,
+        "gasUsed": "27399",
+        "gasLimit": "53477",
+        "paidBy": "sender"
+      },
+      "earlierInBlock": 0,
+      "fixture": "why-challenge-isolation-value"
+    },
+    {
+      "pack": "04-isolation",
+      "step": 4,
+      "name": "A: a gas limit one above the cap",
+      "hash": "0x405a54900a0b13e731903b5450678309b32434cf0fcc96a2c1d425577c92a724",
+      "block": "34313880",
+      "replayedAt": "34313879",
+      "declared": "sponsor-refused:GasLimitTooHigh",
+      "note": "a gas limit one above the cap",
+      "named": "sponsor-refused:GasLimitTooHigh",
+      "certainty": "replayed",
+      "agree": true,
+      "cause": "The sponsor refused: the sponsor's own preview names it: GasLimitTooHigh (replayed at block 34313879). The sender paid and no quota was used.",
+      "receipt": {
+        "status": 0,
+        "gasUsed": "28318",
+        "gasLimit": "300001",
+        "paidBy": "sender"
+      },
+      "earlierInBlock": 0,
+      "fixture": "why-challenge-isolation-gas-cap"
+    },
+    {
+      "pack": "05-gas",
+      "step": 1,
+      "name": "A: run(1) at a gas limit too low for willPay",
+      "hash": "0x8717bcd2dca63ac15398170d3090883af2971146aa8a2780917f5f69aa20ce82",
+      "block": "34314373",
+      "replayedAt": "34314372",
+      "declared": "will-pay-out-of-gas",
+      "note": "willPay runs out of gas at 30,000",
+      "named": "will-pay-out-of-gas",
+      "certainty": "replayed",
+      "agree": true,
+      "cause": "The gas limit 30,000 covers the transaction but not the sponsor's willPay, which ran out of gas and so refused (replayed at block 34314372), although the sponsor's own preview says Approved: a preview is a view and cannot know how much gas willPay needs. The sender paid and no quota was used. Asked again at 49,020, the node says the sponsor approves and the call succeeds.",
+      "receipt": {
+        "status": 0,
+        "gasUsed": "30000",
+        "gasLimit": "30000",
+        "paidBy": "sender"
+      },
+      "earlierInBlock": 0,
+      "fixture": "why-challenge-gas-refused"
+    },
+    {
+      "pack": "06-accounting",
+      "step": 1,
+      "name": "A: the app reverts (0), the sponsor still pays",
+      "hash": "0x4942e1d9270fc267d7e4e51cbbd5bbda806e1a70c0f403afb792442d487e8f55",
+      "block": "34314861",
+      "replayedAt": "34314860",
+      "declared": "app-revert:ZeroInput",
+      "note": "the app reverts (ZeroInput)",
+      "named": "app-revert:ZeroInput",
+      "certainty": "replayed",
+      "agree": true,
+      "cause": "The sponsor approved and the app's call reverted with ZeroInput() (0xaf458c07) (replayed at block 34314860). The sponsor paid and the quota was used.",
+      "receipt": {
+        "status": 0,
+        "gasUsed": "34233",
+        "gasLimit": "150000",
+        "paidBy": "sponsor"
+      },
+      "earlierInBlock": 0,
+      "fixture": "why-challenge-accounting-revert"
+    },
+    {
+      "pack": "08c-sizing-out-of-gas",
+      "step": 1,
+      "name": "A: one gas below it, where willPay approves and the call runs out of gas",
+      "hash": "0x0ee46b6fd7f3316c5bcc6124797bff8adf559a60d9c8a2d62aff17bbdc1a9e8a",
+      "block": "34332890",
+      "replayedAt": "34332889",
+      "declared": "call-out-of-gas",
+      "note": "one gas below where the call succeeds",
+      "named": "call-out-of-gas",
+      "certainty": "replayed",
+      "agree": true,
+      "cause": "The sponsor approved and willPay fitted, but the gas limit 34,265 does not cover the call, which ran out of gas (replayed at block 34332889); the sponsor paid and the quota was used. Asked again at 49,020, the node says it succeeds.",
+      "receipt": {
+        "status": 0,
+        "gasUsed": "34265",
+        "gasLimit": "34265",
+        "paidBy": "sponsor"
+      },
+      "earlierInBlock": 0,
+      "fixture": "why-challenge-sizing-out-of-gas"
+    },
+    {
+      "pack": "08d-sizing-refused",
+      "step": 1,
+      "name": "A: one gas below where willPay approves",
+      "hash": "0x4729761c30193b80c30d20891d739fa78bf557e592e003e329d6feb65baab384",
+      "block": "34333239",
+      "replayedAt": "34333238",
+      "declared": "will-pay-out-of-gas",
+      "note": "below where willPay approves",
+      "named": "will-pay-out-of-gas",
+      "certainty": "replayed",
+      "agree": true,
+      "cause": "The gas limit 33,956 covers the transaction but not the sponsor's willPay, which ran out of gas and so refused (replayed at block 34333238), although the sponsor's own preview says Approved: a preview is a view and cannot know how much gas willPay needs. The sender paid and no quota was used. Asked again at 49,020, the node says the sponsor approves and the call succeeds.",
+      "receipt": {
+        "status": 0,
+        "gasUsed": "33956",
+        "gasLimit": "33956",
+        "paidBy": "sender"
+      },
+      "earlierInBlock": 0,
+      "fixture": "why-challenge-sizing-refused"
+    },
+    {
+      "pack": "08a-sizing-advice",
+      "step": 1,
+      "name": "A: at the advice of wontpay size",
+      "hash": "0x0c6216241547c0bbff15f5ff882a7635d23ff864b859ee75190a6d544c2109b9",
+      "block": "34332048",
+      "replayedAt": "34332047",
+      "declared": "none",
+      "note": "at the advice of wontpay size: succeeds",
+      "named": "none",
+      "certainty": "replayed",
+      "agree": true,
+      "cause": "It succeeded: there is nothing to explain (replayed at block 34332047, the request was approved and the call succeeded).",
+      "receipt": {
+        "status": 1,
+        "gasUsed": "34266",
+        "gasLimit": "36866",
+        "paidBy": "sponsor"
+      },
+      "earlierInBlock": 0,
+      "fixture": "why-challenge-sizing-advice"
+    }
+  ]
+}

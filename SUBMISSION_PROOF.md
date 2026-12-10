@@ -288,6 +288,26 @@ The four rows, with the kit-size row of pack 05 beside them:
 What this does not show: the boundary was measured for this one call on this sponsor at one time, with a spread of 0 gas over two conditions; another call or another state can have another boundary, which is why `size` is run for the request and why `prove` asks the node again before it signs. The four rows are one run each.
 
 
+## Why each refusal happened, from the hash alone
+
+`explain --why` ([`docs/EXPLAIN.md`](docs/EXPLAIN.md)) is given only a transaction hash. It rebuilds the request from the mined transaction, reads the state at the block before it, and asks what the sponsor would have said: willPay asked directly, the node's sponsored simulation with the transaction's own fee fields, the sponsor's own preview where it has one (ChallengeSponsor's `checkPayment` names the decision), the gas diagnosis, the sender's quota, and the app's revert reason. It then compares that with the receipt and with who paid by the balances, and names one cause, or says undetermined with what disagreed. Run on the 11 transactions of this run, it named each cause below, and the cause the scenario was written to provoke is the one it named. The table is [`why.json`](evidence/challenge/why.json), written by `scripts/why.ts` from recorded node answers (`test/fixtures/why-*.json`); this file's generator stops if any row disagrees. Every row was replayed at the block before the transaction's, and no other transaction shared a block with these except one ordinary transfer by another account before 04.2, which touches none of our accounts.
+
+| Step | Transaction | What the scenario provokes | `explain --why` named | Declared | Agree |
+|---|---|---|---|---|---|
+| [02.1](#pack-02-step-1) | [0x05f0…529c](https://atlantic.pharosscan.xyz/tx/0x05f02b1c154be03e7c59815c2dc332bc3d21e24153dcb1370077ee4cb141529c) | B, the control: served | `none` | `none` | yes |
+| [03.1](#pack-03-step-1) | [0xbd1c…f131](https://atlantic.pharosscan.xyz/tx/0xbd1cef113bf61af31306deb36e3fe0680a161535d507397a6bbce29b82def131) | C has no budget, and the payerData naming A changes nothing | `sponsor-refused:InsufficientBudget` | `sponsor-refused:InsufficientBudget` | yes |
+| [04.1](#pack-04-step-1) | [0xaf50…04d9](https://atlantic.pharosscan.xyz/tx/0xaf5041ee7e8a9c9ed51d06c7732a57feeaec8586bcd16b59eb18103aa29e04d9) | a target that is not allowed | `sponsor-refused:WrongTarget` | `sponsor-refused:WrongTarget` | yes |
+| [04.2](#pack-04-step-2) | [0x0b42…98db](https://atlantic.pharosscan.xyz/tx/0x0b424635f03ec6341a6ae356f3a25b2fad237295d1c3bdb75eafda24c4c998db) | another function of the app | `sponsor-refused:WrongSelector` | `sponsor-refused:WrongSelector` | yes |
+| [04.3](#pack-04-step-3) | [0x5f36…3645](https://atlantic.pharosscan.xyz/tx/0x5f36a6058fe65fdfe7eeab66de8a2a28b96a581d7a5220708aa4bd9083243645) | attaches 1 wei | `sponsor-refused:NonZeroValue` | `sponsor-refused:NonZeroValue` | yes |
+| [04.4](#pack-04-step-4) | [0x405a…a724](https://atlantic.pharosscan.xyz/tx/0x405a54900a0b13e731903b5450678309b32434cf0fcc96a2c1d425577c92a724) | a gas limit one above the cap | `sponsor-refused:GasLimitTooHigh` | `sponsor-refused:GasLimitTooHigh` | yes |
+| [05.1](#pack-05-step-1) | [0x8717…ce82](https://atlantic.pharosscan.xyz/tx/0x8717bcd2dca63ac15398170d3090883af2971146aa8a2780917f5f69aa20ce82) | willPay runs out of gas at 30,000 | `will-pay-out-of-gas` | `will-pay-out-of-gas` | yes |
+| [06.1](#pack-06-step-1) | [0x4942…8f55](https://atlantic.pharosscan.xyz/tx/0x4942e1d9270fc267d7e4e51cbbd5bbda806e1a70c0f403afb792442d487e8f55) | the app reverts (ZeroInput) | `app-revert:ZeroInput` | `app-revert:ZeroInput` | yes |
+| [08c.1](#pack-08c-step-1) | [0x0ee4…9e8a](https://atlantic.pharosscan.xyz/tx/0x0ee46b6fd7f3316c5bcc6124797bff8adf559a60d9c8a2d62aff17bbdc1a9e8a) | one gas below where the call succeeds | `call-out-of-gas` | `call-out-of-gas` | yes |
+| [08d.1](#pack-08d-step-1) | [0x4729…b384](https://atlantic.pharosscan.xyz/tx/0x4729761c30193b80c30d20891d739fa78bf557e592e003e329d6feb65baab384) | below where willPay approves | `will-pay-out-of-gas` | `will-pay-out-of-gas` | yes |
+| [08a.1](#pack-08a-step-1) | [0x0c62…09b9](https://atlantic.pharosscan.xyz/tx/0x0c6216241547c0bbff15f5ff882a7635d23ff864b859ee75190a6d544c2109b9) | at the advice of wontpay size: succeeds | `none` | `none` | yes |
+
+What this does not show: that `--why` is right about a transaction whose block holds earlier transactions of the same sender or sponsor (it then says "possibly affected" and does not replay them), or about a sponsor with no preview (it then says only that willPay refused). The declared causes were written down before the runs were explained; they are in `scripts/why.ts`.
+
 ## Fee attribution
 
 Every included transaction, from the pack's receipts and readings. The reservation is the request's gas limit times its max fee per gas.

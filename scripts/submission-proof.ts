@@ -376,6 +376,54 @@ export function render(root: string): string {
   const bidPlan = rejection.plan.steps[0] as PlanStep;
   const bidWatched = (bid.observed.watched ?? []).map((w) => letter(w.name)).join(' and ');
 
+  // --- `explain --why` on our own transactions: the cause named from the hash alone.
+  const whyFile = JSON.parse(read(root, `${FOLDER}/why.json`)) as {
+    entries: {
+      pack: string;
+      step: number;
+      hash: string;
+      block: string;
+      replayedAt: string;
+      declared: string;
+      note: string;
+      named: string;
+      certainty: string;
+      agree: boolean;
+      cause: string;
+      earlierInBlock: number;
+    }[];
+  };
+  const inPacks = new Map<string, string>(
+    all.flatMap((pack) => pack.steps.map((step, i) => [step.txHash, `${pack.name}.${i + 1}`])),
+  );
+  for (const entry of whyFile.entries) {
+    // The hash, its place in the packs, and what was named against what was declared.
+    if (inPacks.get(entry.hash) !== `${entry.pack}.${entry.step}`) {
+      throw new Error(`why.json: ${entry.hash} is not step ${entry.step} of ${entry.pack}`);
+    }
+    if (entry.named !== entry.declared || !entry.agree) {
+      throw new Error(
+        `why.json: ${entry.pack} step ${entry.step} was named ${entry.named}, declared ${entry.declared}`,
+      );
+    }
+    if (BigInt(entry.replayedAt) !== BigInt(entry.block) - 1n || entry.certainty !== 'replayed') {
+      throw new Error(
+        `why.json: ${entry.pack} step ${entry.step} was not replayed at the parent block`,
+      );
+    }
+  }
+  if (whyFile.entries.length !== 11) throw new Error('why.json: expected the eleven transactions');
+  const shared = whyFile.entries.filter((e) => e.earlierInBlock > 0);
+  if (shared.length !== 1 || `${shared[0]?.pack}.${shared[0]?.step}` !== '04-isolation.2') {
+    throw new Error('why.json: the sentence on shared blocks is about 04.2 only');
+  }
+  const whyRows = whyFile.entries
+    .map(
+      (e) =>
+        `| [${idOf(e.pack)}.${e.step}](#${anchor(e.pack, e.step)}) | ${link(e.hash)} | ${e.note} | \`${e.named}\` | \`${e.declared}\` | yes |`,
+    )
+    .join('\n');
+
   // --- Pack 08, the sizing: what `wontpay size` said before sending, and what the chain did.
   const sizeReport = (
     JSON.parse(read(root, `${FOLDER}/size-before-08.json`)) as {
@@ -715,6 +763,16 @@ The four rows, with the kit-size row of pack 05 beside them:
 
 What this does not show: the boundary was measured for this one call on this sponsor at one time, with a spread of ${sizeReport.margin.observed} gas over two conditions; another call or another state can have another boundary, which is why \`size\` is run for the request and why \`prove\` asks the node again before it signs. The four rows are one run each.
 
+
+## Why each refusal happened, from the hash alone
+
+\`explain --why\` ([\`docs/EXPLAIN.md\`](docs/EXPLAIN.md)) is given only a transaction hash. It rebuilds the request from the mined transaction, reads the state at the block before it, and asks what the sponsor would have said: willPay asked directly, the node's sponsored simulation with the transaction's own fee fields, the sponsor's own preview where it has one (ChallengeSponsor's \`checkPayment\` names the decision), the gas diagnosis, the sender's quota, and the app's revert reason. It then compares that with the receipt and with who paid by the balances, and names one cause, or says undetermined with what disagreed. Run on the ${whyFile.entries.length} transactions of this run, it named each cause below, and the cause the scenario was written to provoke is the one it named. The table is [\`why.json\`](${FOLDER}/why.json), written by \`scripts/why.ts\` from recorded node answers (\`test/fixtures/why-*.json\`); this file's generator stops if any row disagrees. Every row was replayed at the block before the transaction's, and no other transaction shared a block with these except one ordinary transfer by another account before 04.2, which touches none of our accounts.
+
+| Step | Transaction | What the scenario provokes | \`explain --why\` named | Declared | Agree |
+|---|---|---|---|---|---|
+${whyRows}
+
+What this does not show: that \`--why\` is right about a transaction whose block holds earlier transactions of the same sender or sponsor (it then says "possibly affected" and does not replay them), or about a sponsor with no preview (it then says only that willPay refused). The declared causes were written down before the runs were explained; they are in \`scripts/why.ts\`.
 
 ## Fee attribution
 

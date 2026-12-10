@@ -2,6 +2,7 @@
  * Records real chain data as test fixtures. This is the only way a fixture is created.
  *
  *   node scripts/record-fixtures.ts <name>=<txHash> [...]          one `explain`
+ *   node scripts/record-fixtures.ts why-<name>=<txHash> [...]       one `explain --why`
  *   node scripts/record-fixtures.ts <name>=<scenario.yaml>[@block]  one `check`
  *   node scripts/record-fixtures.ts snapshot-<name>=<scenario.yaml> one `snapshot`
  *   node scripts/record-fixtures.ts verify-<name>=<packDir>         one `verify`, printed as the CLI does
@@ -29,7 +30,9 @@ import {
   type RpcResponse,
   snapshot,
   type Transport,
+  why,
 } from '../src/core/index.ts';
+import { limitError } from '../src/core/rpc/limit.ts';
 import { loadPolicy } from '../src/node/policy.ts';
 import { runContract } from './contract-check.ts';
 import { demonstrate as fieldOrder } from './field-order.ts';
@@ -49,6 +52,8 @@ interface Subject {
   step?: string;
   pack?: string;
   contract?: string;
+  /** `explain --why` and not `explain`. */
+  why?: boolean;
 }
 
 const root = join(import.meta.dirname, '..');
@@ -90,6 +95,10 @@ async function perform(subject: Subject, transport: Transport): Promise<string> 
         rpc,
       });
       return `verify exit ${code}`;
+    }
+    if (subject.txHash && subject.why) {
+      const answer = await why(rpc, subject.txHash);
+      return `${answer.code} (${answer.certainty}), ${answer.agreement.agrees ? 'replay and chain agree' : 'DISAGREE'}`;
     }
     if (subject.txHash) {
       const story = await explain(rpc, subject.txHash);
@@ -162,7 +171,8 @@ async function provenance(exchanges: Exchange[]) {
 function subjectOf(argument: string): Subject {
   const [name, target] = argument.split('=');
   if (!name || !target) throw new Error(`expected <name>=<txHash or scenario>, got ${argument}`);
-  if (target.startsWith('0x')) return { name, txHash: target };
+  if (target.startsWith('0x'))
+    return { name, txHash: target, ...(name.startsWith('why-') ? { why: true } : {}) };
   if (name.startsWith('contract-')) return { name, contract: target };
   const demo = DEMOS[name];
   if (demo) return { name, scenario: demo.scenario };
@@ -205,6 +215,9 @@ for (const argument of extending ? args.slice(1) : args) {
       const probing = subject.name.startsWith('probe-');
       const seen = probing ? shared.get(asked) : undefined;
       const response = seen ?? (await live.send(method, params));
+      // "Too fast" says nothing about the chain: the rpc layer waits and asks again, and the
+      // answer that is kept is the one that follows.
+      if ('error' in response && limitError(response.error)) return response;
       if (probing) shared.set(asked, response);
       exchanges.push({ method, params, response });
       known.set(asked, response);

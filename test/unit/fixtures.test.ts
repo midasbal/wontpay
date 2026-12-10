@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { fixtureNames, loadFixture } from '../helpers/fixtures.ts';
 
 test('every fixture is recorded chain data with provenance', () => {
-  assert.equal(fixtureNames.length, 61);
+  assert.equal(fixtureNames.length, 72);
   for (const name of fixtureNames) {
     const fixture = loadFixture(name);
     assert.equal(fixture.label, 'recorded chain data', name);

@@ -27,6 +27,8 @@ export interface Fixture {
     step?: string;
     pack?: string;
     contract?: string;
+    /** `explain --why` and not `explain`. */
+    why?: boolean;
   };
   exchanges: { method: string; params: unknown[]; response: RpcResponse }[];
 }
@@ -41,7 +43,7 @@ export function loadFixture(name: string): Fixture {
 }
 
 export const transactionFixtures: string[] = fixtureNames.filter(
-  (name) => !/^(check|snapshot|verify|contract|demo|probe|size)-|^ordinary-tx$/.test(name),
+  (name) => !/^(check|snapshot|verify|contract|demo|probe|size|why)-|^ordinary-tx$/.test(name),
 );
 
 export function loadSuite(path: string): Suite {

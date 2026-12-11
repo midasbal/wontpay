@@ -64,9 +64,8 @@ npm run reproduce -- --quick
 ```
 
 It checks the two [race packs](evidence/rehearsal/), two other rehearsal packs, packs 02 and 05 of the
-[challenge evidence](evidence/challenge/) and the demos against the chain: 8 items, 380 requests by the
-recordings the tests replay. Its time and live request count are to be measured by the owner (the run
-before the race packs, with other packs, was 407 requests in 331 s without a pause).
+[challenge evidence](evidence/challenge/) and the demos against the chain: 8 items, 402 requests in 193 s,
+about 3 minutes, without a pause (our measurement, 2026-12-11, Node v26.14.0, no request logger).
 
 Then, as the complete check:
 
@@ -83,11 +82,10 @@ with the block and what the node says now. It ends with one table of what passed
 shows. The exit code is non-zero if anything did not hold. One row reads `PASS (fails as designed)`: a
 deliberately flawed policy has to fail there.
 
-The full run is 43 items. Its request count and time are to be measured by the owner (the run with 41
-items, before the race packs, measured 1,741 requests in 1,405 s, about 23 and a half minutes, with no pause
-needed). Both earlier times were measured through a request logger of ours that waits 0.8 s between
-requests; we did not time a run without it. The public endpoint allows 500 requests per 5 minutes, and if
-a run reaches that it says so, waits a couple of minutes and goes on.
+The full run is 43 items, 1,834 requests in 1,223 s, about 20 minutes, of which about 9 are the four
+pauses it takes to stay inside the endpoint's limit (our measurement, 2026-12-11, Node v26.14.0, no request
+logger). The public endpoint allows 500 requests per 5 minutes, and if a run reaches that it says so, waits
+a couple of minutes and goes on.
 
 **No key, no funds, nothing is sent**, in either run.
 

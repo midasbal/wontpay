@@ -70,6 +70,7 @@ import { renderCheck, renderSnapshot } from './render-check.ts';
 import { renderBaseline, renderMonitor, renderWindow } from './render-monitor.ts';
 import { renderProbe, type Written } from './render-probe.ts';
 import {
+  confirmQuestion,
   renderDryRun,
   renderEvent,
   renderPlan,
@@ -961,8 +962,7 @@ async function runProve(files: string[], values: Values, io: Io): Promise<number
                 `An earlier run is not finished (${run.open} of ${run.total} steps open). Continuing it needs no new commitment:\n  ${resumeCommand(run.dir, values, io)}\n`,
               );
             }
-            const question = `Type yes to send ${summary.plan.steps.length + 1} transactions: `;
-            const answer = await confirm(question, values, io);
+            const answer = await confirm(confirmQuestion(summary), values, io);
             say('\n');
             return answer;
           },

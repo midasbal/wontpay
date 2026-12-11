@@ -127,6 +127,35 @@ test('constructed: the guard holds the second request, nothing is signed for it,
   assert.match(checked.out, /held by the guard, nothing sent/);
 });
 
+test('constructed: the confirmation counts what can be sent, and names the step the guard holds', async (t) => {
+  const space = workspace(t);
+  const file = join(space.dir, 'guarded.yaml');
+  writeFileSync(file, GUARDED);
+  const chain = constructedChain(FUNDED, { queue: true });
+  const asked = await space.cli(
+    ['prove', file, ...space.keys, '--allow-charged', '--pack', space.pack],
+    chain.rpc,
+    'no',
+  );
+  assert.equal(asked.code, 5, asked.out);
+  assert.match(asked.out, /Transactions: 2\./);
+  assert.match(
+    asked.out,
+    /Type yes to send 2 transactions \(step 2 is judged by the guard and held: never signed or sent\): /,
+  );
+  assert.doesNotMatch(asked.out, /send 3 transactions/);
+  assert.equal(chain.sent.length, 0);
+  // Without a held step the count is the commitment and every step, as before.
+  const plain = join(space.dir, 'unguarded.yaml');
+  writeFileSync(plain, UNGUARDED);
+  const other = await space.cli(
+    ['prove', plain, ...space.keys, '--allow-charged', '--pack', space.pack],
+    chain.rpc,
+    'no',
+  );
+  assert.match(other.out, /Type yes to send 3 transactions: /);
+});
+
 test('constructed: verify reads the guard decisions again, and an edit of any of them fails the pack', async (t) => {
   const { chain, pack, cli } = await run(t, GUARDED, 'guarded');
   const path = join(pack, 'guard.json');

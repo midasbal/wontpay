@@ -35,6 +35,20 @@ function neverFund(summary: PlanSummary, name: string): string {
     : '';
 }
 
+/**
+ * What the confirmation asks. A step the plan expects the guard to hold is judged and never signed
+ * or sent, whatever the guard says (a different answer stops the run), so it is not counted.
+ */
+export function confirmQuestion(summary: PlanSummary): string {
+  const held = summary.plan.steps.filter((step) => step.held);
+  const sent = summary.plan.steps.length - held.length + 1;
+  const noun = sent === 1 ? 'transaction' : 'transactions';
+  if (held.length === 0) return `Type yes to send ${sent} ${noun}: `;
+  const which = held.map((step) => step.index).join(', ');
+  const steps = held.length === 1 ? `step ${which} is` : `steps ${which} are`;
+  return `Type yes to send ${sent} ${noun} (${steps} judged by the guard and held: never signed or sent): `;
+}
+
 export function renderPlan(
   summary: PlanSummary,
   cap: bigint | undefined,

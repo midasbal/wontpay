@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { sign } from 'viem/accounts';
 import {
   createGuard,
+  type GuardFile,
   type GuardRecord,
   type PackFiles,
   type PackStep,
@@ -414,24 +415,34 @@ const packDirs = (): string[] =>
 
 test('a run without the new flags is what it was: every committed pack comes back byte for byte through the code that writes one', () => {
   const dirs = packDirs();
-  assert.ok(dirs.length >= 14, `${dirs.length} packs found`);
+  assert.ok(dirs.length >= 16, `${dirs.length} packs found`);
   for (const dir of dirs) {
     const files: PackFiles = readPack(dir);
-    assert.equal(files['guard.json'], undefined, dir);
     const read = <T>(path: string) => JSON.parse(files[path] as string) as T;
     const plan = read<Plan>('plan.json');
-    assert.ok(
-      plan.guard === undefined &&
-        plan.steps.every((s) => s.together === undefined && s.held === undefined),
-      dir,
-    );
+    // The two race packs are the only ones run with `together` or `guard`; the rest have neither.
+    const race = dir.includes('faucet-race-');
+    if (!race) {
+      assert.equal(files['guard.json'], undefined, dir);
+      assert.ok(
+        plan.guard === undefined &&
+          plan.steps.every((s) => s.together === undefined && s.held === undefined),
+        dir,
+      );
+    } else {
+      assert.equal(files['guard.json'] !== undefined, plan.guard === true, dir);
+    }
     const steps = Object.keys(files)
       .filter((path) => path.startsWith('steps/'))
       .sort()
       .map((path) => read<PackStep>(path));
-    const index = read<{ runId: string; endpointHost: string; stoppedBecause: string | null }>(
-      'pack.json',
-    );
+    const index = read<{
+      runId: string;
+      endpointHost: string;
+      stoppedBecause: string | null;
+      steps: { index: number; result: string }[];
+    }>('pack.json');
+    const held = index.steps.filter((s) => s.result === 'held').map((s) => s.index);
     const made = packFiles({
       runId: index.runId,
       endpointHost: index.endpointHost,
@@ -441,6 +452,8 @@ test('a run without the new flags is what it was: every committed pack comes bac
       commitment: read('commitment.json'),
       steps,
       stoppedBecause: index.stoppedBecause,
+      ...(held.length > 0 ? { held } : {}),
+      ...(files['guard.json'] ? { guard: read<GuardFile>('guard.json') } : {}),
     });
     for (const [path, text] of Object.entries(files)) {
       // Packs made while the token was called PHRS keep that name in their write-up.

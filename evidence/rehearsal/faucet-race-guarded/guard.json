@@ -1,0 +1,103 @@
+{
+  "kind": "wontpay-guard-decisions",
+  "schemaVersion": 1,
+  "assumed": "worst-order",
+  "settings": {
+    "maxInFlight": 4,
+    "settleAfter": 2,
+    "quarantine": 600
+  },
+  "decisions": [
+    {
+      "block": "34395946",
+      "action": "send",
+      "reason": null,
+      "cause": null,
+      "assumed": "worst-order",
+      "inFlight": 0,
+      "waitingFor": [],
+      "alone": "success",
+      "ordered": null,
+      "inputs": {
+        "quota": "10000000000000000",
+        "thisReservation": "6000000000000000",
+        "gasBound": "6000000000000000",
+        "inFlight": [],
+        "held": null,
+        "foreignPending": "0",
+        "maxInFlight": 4
+      },
+      "numbers": {
+        "quota": "10000000000000000",
+        "reservedInFlight": "0",
+        "thisReservation": "6000000000000000",
+        "available": "10000000000000000",
+        "after": "4000000000000000"
+      },
+      "requests": 24,
+      "text": [
+        "Send. In flight: 0, assuming the worst order (every request in flight is taken to run before this one and to reserve its full bound). Predicted approved at block 34,395,946: the account has 0.01 PROS and this request would reserve 0.006 PROS. A prediction at one block, not a guarantee.",
+        "Other senders and other processes are not seen.",
+        "First look at this account: anything in flight that this ledger did not send is invisible unless it is still pending."
+      ],
+      "burst": {
+        "block": "34395946",
+        "earlier": []
+      },
+      "step": 1
+    },
+    {
+      "block": "34395946",
+      "action": "hold",
+      "reason": "in-flight",
+      "cause": "ledger",
+      "assumed": "worst-order",
+      "inFlight": 1,
+      "waitingFor": [
+        "0x83a8f16b956fbdcba99f7168a80565bdbebace60d39eee57732510dc948a39b3"
+      ],
+      "alone": "success",
+      "ordered": "refused",
+      "inputs": {
+        "quota": "10000000000000000",
+        "thisReservation": "6000000000000000",
+        "gasBound": "6000000000000000",
+        "inFlight": [
+          {
+            "id": "g-0001",
+            "hash": "0x83a8f16b956fbdcba99f7168a80565bdbebace60d39eee57732510dc948a39b3",
+            "nonce": "37",
+            "bound": "6000000000000000"
+          }
+        ],
+        "held": null,
+        "foreignPending": "0",
+        "maxInFlight": 4
+      },
+      "numbers": {
+        "quota": "10000000000000000",
+        "reservedInFlight": "6000000000000000",
+        "thisReservation": "6000000000000000",
+        "available": "4000000000000000",
+        "after": "-2000000000000000"
+      },
+      "requests": 35,
+      "text": [
+        "Hold. In flight: 1, assuming the worst order (every request in flight is taken to run before this one and to reserve its full bound). Not sent. At block 34,395,946 the account has 0.01 PROS; the request in flight may reserve up to 0.006 PROS, which leaves 0.004 PROS; this request needs 0.006 PROS. Alone it would be approved. It is judged again when the one in flight settles. Replayed behind it the node says refused.",
+        "Waiting for: 0x83a8...39b3 (nonce 37).",
+        "Other senders and other processes are not seen."
+      ],
+      "burst": {
+        "block": "34395946",
+        "earlier": [
+          {
+            "step": 1,
+            "hash": "0x83a8f16b956fbdcba99f7168a80565bdbebace60d39eee57732510dc948a39b3",
+            "inFlight": true
+          }
+        ]
+      },
+      "step": 2
+    }
+  ]
+}

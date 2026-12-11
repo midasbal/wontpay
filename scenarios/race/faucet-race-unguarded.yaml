@@ -1,0 +1,36 @@
+# Two requests of one sender, sent back to back, before the first is included. Each is approved
+# alone; together they reserve more than the account's daily allowance of FaucetSponsor.
+# The first reserves 6,000,000 gas x 1 gwei = 0.006 PROS of the 0.01 PROS allowance, and the
+# second then finds only 0.004 PROS: it is included, refused, and its sender pays for the refusal.
+# The allowance renews at 00:00 UTC; run this on a day when the account has all of it.
+# The 6,000,000 gas limits are chosen for the race, not advice: `size` advises far less for this
+# request. The guarded file asks the same two requests of the same account on another day.
+version: 1
+name: FaucetSponsor race, two requests in flight, no guard
+
+sponsor:
+  address: 0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356
+
+quota:
+  view: allowanceOf(address) returns (uint256 remaining, uint256 period)
+  field: remaining
+
+accounts:
+  rehearsal: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+
+steps:
+  - name: first request
+    from: rehearsal
+    to: rehearsal
+    gas: 6_000_000
+    maxFeePerGas: 1 gwei
+    expect: { outcome: success, payer: sponsor, quota: reserved }
+
+  # Signed and sent right after the first, without waiting for it to be included.
+  - name: the same request, in flight with the first
+    from: rehearsal
+    to: rehearsal
+    gas: 6_000_000
+    maxFeePerGas: 1 gwei
+    together: true
+    expect: { outcome: refused, payer: sender, quota: unchanged }

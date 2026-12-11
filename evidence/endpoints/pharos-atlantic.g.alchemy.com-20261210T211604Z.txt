@@ -1,0 +1,54 @@
+wontpay endpoint battery
+host:     pharos-atlantic.g.alchemy.com
+date:     2026-12-10T21:16:04Z
+node:     v26.14.0
+read only: nothing is sent, no account key is read
+
+## self-test
+expected: every check of the endpoint self-test passes
+result:   PASS, exit 0, 1990 ms
+host pharos-atlantic.g.alchemy.com
+pass  chain
+pass  refusing sponsor, gasPrice form
+pass  approving sponsor, gasPrice form
+pass  refusing sponsor, maxFeePerGas form
+pass  approving sponsor, maxFeePerGas form
+pass  storage override
+self-test passed
+
+## verify 02-control-b
+expected: exit 0: the pack matches the chain
+result:   PASS, exit 0, 6873 ms
+
+## verify 05-gas
+expected: exit 0: the pack matches the chain
+result:   PASS, exit 0, 7824 ms
+
+## check challenge-sponsor-gas
+expected: exit 0: every step as the file expects
+result:   PASS, exit 0, 13700 ms
+
+## explain --why (05-gas step 1)
+expected: exit 0, and the cause saved in evidence/challenge/why.json
+result:   PASS, exit 0, 7034 ms
+named will-pay-out-of-gas (replayed), saved will-pay-out-of-gas (replayed)
+
+## size challenge-sponsor-size
+expected: exit 0, and the boundaries pack 08 was made from (33957, 34266, advice 36866)
+result:   PASS, exit 0, 13358 ms
+willPay approves from 33957, the call succeeds from 34266, advice 36866 (saved 33957, 34266, 36866)
+
+## monitor ChallengeSponsor
+expected: exit 0: endpoint, admission not run, vault and floor, forecast not run
+result:   PASS, exit 0, 1649 ms
+
+## Summary
+self-test                          PASS          exit 0    1990 ms
+verify 02-control-b                PASS          exit 0    6873 ms
+verify 05-gas                      PASS          exit 0    7824 ms
+check challenge-sponsor-gas        PASS          exit 0   13700 ms
+explain --why (05-gas step 1)      PASS          exit 0    7034 ms
+size challenge-sponsor-size        PASS          exit 0   13358 ms
+monitor ChallengeSponsor           PASS          exit 0    1649 ms
+
+All steps as expected.

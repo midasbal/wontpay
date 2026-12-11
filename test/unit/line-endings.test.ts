@@ -11,6 +11,8 @@ import { loadFixture, replayRpc, root } from '../helpers/fixtures.ts';
 const PACKS = [
   ['rehearsal', 'faucet-sponsor', 'verify-faucet'],
   ['rehearsal', 'faucet-quota-order', 'verify-order'],
+  ['rehearsal', 'faucet-race-unguarded', 'verify-race-unguarded'],
+  ['rehearsal', 'faucet-race-guarded', 'verify-race-guarded'],
   ['rehearsal', 'faucet-direct-calls', 'verify-direct'],
   ['rehearsal', 'faucet-direct-calls-watch', 'verify-watch'],
   ['challenge', '02-control-b', 'verify-challenge-control-b'],

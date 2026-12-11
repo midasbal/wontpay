@@ -2,7 +2,9 @@
 
 **Track 2, Preflight Guard.** On the organizers' ChallengeSponsor, our accounts A, B and C sent 16 transactions in 10 runs, each after publishing a hash of its plan on chain; 15 are on chain, 1 was turned away by the node, and `verify` re-derives every result from the chain without a key. The headline: at 30,000 gas the sponsor's own preview said Approved, wontpay said before sending that `willPay` runs out of gas and the sender pays, and the chain agreed (status 0, all 30,000 gas used, A's balance down 0.00003 PROS, A's quota unchanged). B's control was sponsored cleanly; the refusals, the app revert, the reservation and the bid above the vault cap behaved as described below; and the same call sized by `wontpay size` (36,866 gas at 2 gwei) reserved 7.25 times less quota than the kit's size (0.000073732 PROS against 0.00053477 PROS) and was sponsored just the same; nothing here is claimed as a vulnerability.
 
-Nothing in this file is typed in by hand: `scripts/submission-proof.ts` in the repository writes it from the evidence packs in [`evidence/challenge`](evidence/challenge/), and a test fails if the file and the packs disagree. Network: Pharos Atlantic testnet, chain 688689; blocks 34313232 to 34333239.
+Nothing in this file is typed in by hand: `scripts/submission-proof.ts` in the repository writes it from the evidence packs in [`evidence/challenge`](evidence/challenge/) and the two race packs in [`evidence/rehearsal`](evidence/rehearsal/), and a test fails if the file and the packs disagree. Network: Pharos Atlantic testnet, chain 688689; blocks 34313232 to 34333239.
+
+The clearest Track 2 result is not on the ChallengeSponsor: with the same two requests, one run sent both and the second was refused and cost its sender; the other had the guard hold it and cost nothing. It is on FaucetSponsor with our own rehearsal account, and it is [the race](#the-race), after the three required items.
 
 | | Address |
 |---|---|
@@ -33,6 +35,30 @@ Nothing in this file is typed in by hand: `scripts/submission-proof.ts` in the r
 ```
 node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 node dist/cli/main.js verify evidence/challenge/05-gas
+```
+
+## The race: the same two requests, without the guard and with it
+
+<a id="the-race"></a>
+
+**Two requests, each fine alone, that do not fit together.** [FaucetSponsor](https://atlantic.pharosscan.xyz/address/0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356) gives each account an allowance of 0.01 PROS a day and sets aside the gas limit times the max fee of it for every request it sponsors. The request here, a sponsored transaction from the account to itself, at 6,000,000 gas and 1 gwei, sets aside 0.006 PROS, so one fits and a second does not. The account is our own rehearsal account `0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479`, not A, B or C; the gas limit was chosen for the race, not as advice ([`wontpay size`](docs/SIZING.md) advises far less for such a request). Each run started with the whole allowance (0.01 PROS, read in its snapshot): 2026-12-10 without the guard, 2026-12-11 with it.
+
+| | Without the guard | With the guard |
+|---|---|---|
+| Pack | [`evidence/rehearsal/faucet-race-unguarded`](evidence/rehearsal/faucet-race-unguarded/attribution.md) | [`evidence/rehearsal/faucet-race-guarded`](evidence/rehearsal/faucet-race-guarded/attribution.md) |
+| Scenario file | [`scenarios/race/faucet-race-unguarded.yaml`](scenarios/race/faucet-race-unguarded.yaml) | [`scenarios/race/faucet-race-guarded.yaml`](scenarios/race/faucet-race-guarded.yaml) |
+| Commitment, sent first | [0xcfe0…0507](https://atlantic.pharosscan.xyz/tx/0xcfe035b1b7d98cc8aa52e3ebacf3b7baad966367c46151a09c4dc2a045f70507), block 34352943 | [0x0f73…7c64](https://atlantic.pharosscan.xyz/tx/0x0f73cc8d4833f9ebcc715ead56f46bbb183f7ad7ea2c198dbc7c394cf3f17c64), block 34395944 |
+| Step 1, the first request | [0xbf39…dda1](https://atlantic.pharosscan.xyz/tx/0xbf39fc4bce5190862a751470688c80ce9781283b76771e624831c5778a46dda1), block 34352951, status 1: **sponsored**, the sender paid nothing, the allowance fell by 0.006 PROS | [0x83a8…39b3](https://atlantic.pharosscan.xyz/tx/0x83a8f16b956fbdcba99f7168a80565bdbebace60d39eee57732510dc948a39b3), block 34395968, status 1: **sponsored**, the sender paid nothing, the allowance fell by 0.006 PROS |
+| Step 2, the same request | [0xae8b…c6ec](https://atlantic.pharosscan.xyz/tx/0xae8b696d57340eb4564f64ec1b6182ce1f86fc49a5b884294351607cd496c6ec), signed after a read at block 34352949, with step 1 still in flight, included in block 34352956, status 0: **refused, its sender paid 0.000034872 PROS**, the allowance unchanged | **held by the guard** at block 34395946: nothing was signed or sent, no transaction exists, the sender paid nothing for it |
+| Paid by the sender in the run | 0.000057152 PROS: the commitment 0.00002228 PROS and the refused request 0.000034872 PROS | 0.00002228 PROS: the commitment 0.00002228 PROS, and nothing for the second request |
+
+**Why the guard held it.** At block 34395946 the allowance read 0.01 PROS, which covers the second request alone (it needs 0.006 PROS; the node called it approved when asked alone). But step 1 had been sent and was not yet included at that block (it was included at block 34395968), and the guard counts a request in flight as reserving its full bound, so it may set aside 0.006 PROS. That leaves 0.004 PROS, below the 0.006 PROS this request needs, so the guard held it: the hold came from the guard's record of what is in flight, not from the allowance read, which alone would have let it through. Without the guard the same request was sent; when it was included, the allowance read at block 34352955 was 0.004 PROS, below the 0.006 PROS it needs, and the sponsor refused it. `verify` reads the allowance, the receipts and the nonces at those blocks again from the chain and decides again; the decision is in [`guard.json`](evidence/rehearsal/faucet-race-guarded/guard.json) and in the pack's [`attribution.md`](evidence/rehearsal/faucet-race-guarded/attribution.md).
+
+What this shows, and what it does not. It shows that the same request that the node approves alone, sent behind one in flight, was refused on chain and cost its sender 0.000034872 PROS, and that the guard, given the same two requests, said so before sending and spent nothing on it. It does not show how often this happens: it is one pair of runs on two days, for a request sized to collide, and requests of other senders are not seen by the guard. Blocks on Pharos Atlantic come less than a second apart, so the window in which a request is in flight is short; the race the guard prevents is a burst of sends, as in [docs/GUARD.md](docs/GUARD.md#timing-the-window-is-about-one-block), which also says what that means for an app.
+
+```
+node dist/cli/main.js verify evidence/rehearsal/faucet-race-unguarded
+node dist/cli/main.js verify evidence/rehearsal/faucet-race-guarded
 ```
 
 ## Expected behaviour and discrepancies
@@ -407,12 +433,14 @@ node dist/cli/main.js verify evidence/challenge/08a-sizing-advice
 node dist/cli/main.js verify evidence/challenge/08b-sizing-boundary
 node dist/cli/main.js verify evidence/challenge/08c-sizing-out-of-gas
 node dist/cli/main.js verify evidence/challenge/08d-sizing-refused
+node dist/cli/main.js verify evidence/rehearsal/faucet-race-unguarded
+node dist/cli/main.js verify evidence/rehearsal/faucet-race-guarded
 node dist/cli/main.js check scenarios/challenge-sponsor.yaml
 node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 npm run reproduce
 ```
 
-`npm run reproduce` does all of this for every pack and bundled file in one run, and asks the node for the boundaries of [`scenarios/challenge-sponsor-size.yaml`](scenarios/challenge-sponsor-size.yaml) again, failing with the block and the numbers if the chain has moved; `npm run reproduce -- --quick` runs the rehearsal packs, the demos, and packs 02 and 05.
+`npm run reproduce` does all of this for every pack and bundled file in one run, and asks the node for the boundaries of [`scenarios/challenge-sponsor-size.yaml`](scenarios/challenge-sponsor-size.yaml) again, failing with the block and the numbers if the chain has moved; `npm run reproduce -- --quick` runs the two race packs, two other rehearsal packs, the demos, and packs 02 and 05.
 
 ## What is and is not in this repository
 

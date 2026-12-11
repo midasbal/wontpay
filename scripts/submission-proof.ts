@@ -304,6 +304,210 @@ function line(text: string, needle: string | RegExp): string {
   return found;
 }
 
+const RACE_FOLDER = 'evidence/rehearsal';
+const RACE = { unguarded: 'faucet-race-unguarded', guarded: 'faucet-race-guarded' } as const;
+
+/** One run of the race: the two packs share the account, the sponsor and the two requests. */
+interface RacePack {
+  name: string;
+  runId: string;
+  plan: Plan;
+  steps: (PackStep | null)[];
+  commitment: CommitmentRecord;
+  before: RaceSnapshot;
+  after: RaceSnapshot;
+  guard: GuardFile | null;
+}
+
+interface RaceSnapshot {
+  block: { number: string };
+  accounts: Record<string, { address: string; balance: string; nonce: string; quota: string }>;
+}
+
+/** The part of guard.json this document reads. */
+interface GuardFile {
+  decisions: {
+    step: number;
+    block: string;
+    action: string;
+    cause: string | null;
+    alone: string;
+    numbers: {
+      quota: string;
+      reservedInFlight: string;
+      thisReservation: string;
+      available: string;
+    };
+    burst?: { block: string; earlier: { step: number; hash: string; inFlight: boolean }[] };
+  }[];
+}
+
+function loadRace(root: string, name: string): RacePack {
+  const files = readPack(join(root, RACE_FOLDER, name));
+  const plan = JSON.parse(files['plan.json'] as string) as Plan;
+  const index = JSON.parse(files['pack.json'] as string) as {
+    runId: string;
+    steps: { index: number; file: string | null }[];
+  };
+  return {
+    name,
+    runId: index.runId,
+    plan,
+    steps: plan.steps.map((_, i) => {
+      const file = index.steps[i]?.file;
+      return file ? (JSON.parse(files[file] as string) as PackStep) : null;
+    }),
+    commitment: JSON.parse(files['commitment.json'] as string) as CommitmentRecord,
+    before: JSON.parse(files['snapshot-before.json'] as string) as RaceSnapshot,
+    after: JSON.parse(files['snapshot-after.json'] as string) as RaceSnapshot,
+    guard: files['guard.json'] ? (JSON.parse(files['guard.json']) as GuardFile) : null,
+  };
+}
+
+/**
+ * "The race": the same two requests of one account, once with both sent and once with the guard.
+ * Every figure is read from the two packs, and what the prose says is asserted against them first.
+ */
+function fail(what: string): never {
+  throw new Error(`the race packs: ${what}`);
+}
+
+function raceSection(root: string): string {
+  const [open, kept] = [loadRace(root, RACE.unguarded), loadRace(root, RACE.guarded)];
+  const account = open.plan.accounts.rehearsal as string;
+  const reserve = (pack: RacePack) => {
+    const step = pack.plan.steps[0] as PlanStep;
+    return wei(step.gas) * wei(step.maxFeePerGas);
+  };
+  for (const pack of [open, kept]) {
+    if (pack.plan.accounts.rehearsal !== account || pack.plan.steps.length !== 2)
+      fail('not the same account and two steps');
+    for (const step of pack.plan.steps) {
+      if (step.gas !== '6000000' || step.sender !== account) fail('the requests are not the same');
+    }
+  }
+  if (open.plan.sponsor !== kept.plan.sponsor) fail('not the same sponsor');
+  const sponsorAddress = open.plan.sponsor;
+  const allowance = wei(open.before.accounts.rehearsal?.quota ?? '0');
+  const need = reserve(open);
+  if (allowance !== wei(kept.before.accounts.rehearsal?.quota ?? '0'))
+    fail('the starting allowance differs');
+  if (need >= allowance || need * 2n <= allowance)
+    fail('one request must fit the allowance and two must not');
+
+  const [first, second] = open.steps as [PackStep, PackStep];
+  const [firstKept, secondKept] = kept.steps;
+  if (!firstKept || secondKept !== null) fail('the guarded pack must hold step 2');
+  if (
+    first.observed.outcome !== 'success' ||
+    first.observed.paidBy !== 'sponsor' ||
+    !first.observed.receipt
+  )
+    fail('step 1 of the open run');
+  if (
+    second.observed.outcome !== 'refused' ||
+    second.observed.paidBy !== 'sender' ||
+    !second.observed.receipt
+  )
+    fail('step 2 of the open run');
+  if (
+    !first.observed.quota ||
+    first.observed.quota === 'unreadable' ||
+    !second.observed.quota ||
+    second.observed.quota === 'unreadable'
+  )
+    fail('quota not read');
+  if (
+    wei(first.observed.quota.before) !== allowance ||
+    wei(first.observed.quota.after) !== allowance - need
+  )
+    fail('step 1 did not reserve the request');
+  if (
+    wei(second.observed.quota.before) !== allowance - need ||
+    wei(second.observed.quota.after) !== allowance - need
+  )
+    fail('step 2 changed the allowance');
+  if (
+    !firstKept.observed.receipt ||
+    firstKept.observed.paidBy !== 'sponsor' ||
+    firstKept.observed.outcome !== 'success'
+  )
+    fail('step 1 of the guarded run');
+  const hold = kept.guard?.decisions.find((d) => d.step === 2);
+  if (hold?.action !== 'hold' || hold.cause !== 'ledger' || hold.alone !== 'success')
+    fail('the hold is not a ledger hold of a request that is fine alone');
+  const earlier = hold.burst?.earlier[0];
+  if (!earlier || earlier.hash !== firstKept.txHash || !earlier.inFlight)
+    fail('step 1 was not in flight at the hold');
+  if (BigInt(hold.block) >= BigInt(firstKept.observed.receipt.blockNumber))
+    fail('the hold was not decided before step 1 was included');
+  const n = hold.numbers;
+  if (
+    wei(n.quota) !== allowance ||
+    wei(n.thisReservation) !== need ||
+    wei(n.reservedInFlight) !== need ||
+    wei(n.available) !== allowance - need ||
+    wei(n.available) >= need
+  )
+    fail('the numbers of the hold');
+
+  // What each run cost its sender: the commitment and the steps that were sent, from the receipts,
+  // against the account's balance in the snapshots before and after the run.
+  const cost = (pack: RacePack) => {
+    const commitment = wei(pack.commitment.gasUsed) * wei(pack.commitment.effectiveGasPrice);
+    const steps = pack.steps.flatMap((step) => {
+      const receipt = step?.observed.receipt;
+      return step && receipt && step.observed.paidBy === 'sender' ? [fee(receipt)] : [];
+    });
+    const total = steps.reduce((sum, value) => sum + value, commitment);
+    const spent =
+      wei(pack.before.accounts.rehearsal?.balance ?? '0') -
+      wei(pack.after.accounts.rehearsal?.balance ?? '0');
+    if (total !== spent)
+      fail(`${pack.name}: the receipts say ${total} wei and the balances ${spent} wei`);
+    return { commitment, steps: steps.reduce((sum, value) => sum + value, 0n), total };
+  };
+  const [costOpen, costKept] = [cost(open), cost(kept)];
+
+  const day = (pack: RacePack) => pack.runId.slice(0, 10);
+  const path = (pack: RacePack) => `${RACE_FOLDER}/${pack.name}`;
+  const receipt = (step: PackStep) =>
+    step.observed.receipt as NonNullable<PackStep['observed']['receipt']>;
+  const explorer = (step: PackStep) => link(step.txHash);
+  const gasLimit = count(open.plan.steps[0]?.gas ?? '0');
+  const maxFee = gwei(wei(open.plan.steps[0]?.maxFeePerGas ?? '0'));
+  const heldAt = hold.block;
+  const includedAt = receipt(firstKept).blockNumber;
+  const signedAt = open.steps[1]?.beforeSigning?.block;
+  if (!signedAt || BigInt(signedAt) >= BigInt(receipt(first).blockNumber))
+    fail('step 2 of the open run was not signed before step 1 was included');
+
+  return `## The race: the same two requests, without the guard and with it
+
+<a id="the-race"></a>
+
+**Two requests, each fine alone, that do not fit together.** [FaucetSponsor](https://atlantic.pharosscan.xyz/address/${sponsorAddress}) gives each account an allowance of ${pros(allowance)} a day and sets aside the gas limit times the max fee of it for every request it sponsors. The request here, a sponsored transaction from the account to itself, at ${gasLimit} gas and ${maxFee}, sets aside ${pros(need)}, so one fits and a second does not. The account is our own rehearsal account \`${account}\`, not A, B or C; the gas limit was chosen for the race, not as advice ([\`wontpay size\`](docs/SIZING.md) advises far less for such a request). Each run started with the whole allowance (${pros(allowance)}, read in its snapshot): ${day(open)} without the guard, ${day(kept)} with it.
+
+| | Without the guard | With the guard |
+|---|---|---|
+| Pack | [\`${path(open)}\`](${path(open)}/attribution.md) | [\`${path(kept)}\`](${path(kept)}/attribution.md) |
+| Scenario file | [\`scenarios/race/${RACE.unguarded}.yaml\`](scenarios/race/${RACE.unguarded}.yaml) | [\`scenarios/race/${RACE.guarded}.yaml\`](scenarios/race/${RACE.guarded}.yaml) |
+| Commitment, sent first | ${link(open.commitment.txHash)}, block ${open.commitment.blockNumber} | ${link(kept.commitment.txHash)}, block ${kept.commitment.blockNumber} |
+| Step 1, the first request | ${explorer(first)}, block ${receipt(first).blockNumber}, status ${receipt(first).status}: **sponsored**, the sender paid nothing, the allowance fell by ${pros(need)} | ${explorer(firstKept)}, block ${receipt(firstKept).blockNumber}, status ${receipt(firstKept).status}: **sponsored**, the sender paid nothing, the allowance fell by ${pros(need)} |
+| Step 2, the same request | ${explorer(second)}, signed after a read at block ${signedAt}, with step 1 still in flight, included in block ${receipt(second).blockNumber}, status ${receipt(second).status}: **refused, its sender paid ${pros(fee(receipt(second)))}**, the allowance unchanged | **held by the guard** at block ${heldAt}: nothing was signed or sent, no transaction exists, the sender paid nothing for it |
+| Paid by the sender in the run | ${pros(costOpen.total)}: the commitment ${pros(costOpen.commitment)} and the refused request ${pros(costOpen.steps)} | ${pros(costKept.total)}: the commitment ${pros(costKept.commitment)}, and nothing for the second request |
+
+**Why the guard held it.** At block ${heldAt} the allowance read ${pros(wei(n.quota))}, which covers the second request alone (it needs ${pros(need)}; the node called it approved when asked alone). But step 1 had been sent and was not yet included at that block (it was included at block ${includedAt}), and the guard counts a request in flight as reserving its full bound, so it may set aside ${pros(wei(n.reservedInFlight))}. That leaves ${pros(wei(n.available))}, below the ${pros(need)} this request needs, so the guard held it: the hold came from the guard's record of what is in flight, not from the allowance read, which alone would have let it through. Without the guard the same request was sent; when it was included, the allowance read at block ${second.observed.blocks.before} was ${pros(allowance - need)}, below the ${pros(need)} it needs, and the sponsor refused it. \`verify\` reads the allowance, the receipts and the nonces at those blocks again from the chain and decides again; the decision is in [\`guard.json\`](${path(kept)}/guard.json) and in the pack's [\`attribution.md\`](${path(kept)}/attribution.md).
+
+What this shows, and what it does not. It shows that the same request that the node approves alone, sent behind one in flight, was refused on chain and cost its sender ${pros(fee(receipt(second)))}, and that the guard, given the same two requests, said so before sending and spent nothing on it. It does not show how often this happens: it is one pair of runs on two days, for a request sized to collide, and requests of other senders are not seen by the guard. Blocks on Pharos Atlantic come less than a second apart, so the window in which a request is in flight is short; the race the guard prevents is a burst of sends, as in [docs/GUARD.md](docs/GUARD.md#timing-the-window-is-about-one-block), which also says what that means for an app.
+
+\`\`\`
+node dist/cli/main.js verify ${path(open)}
+node dist/cli/main.js verify ${path(kept)}
+\`\`\`
+`;
+}
+
 export function render(root: string): string {
   const packs = PACKS.map((name) => load(root, name));
   const [control, identity, isolation, gas, accounting, rejection] = packs as [
@@ -732,7 +936,9 @@ export function render(root: string): string {
 
 **Track 2, Preflight Guard.** On the organizers' ChallengeSponsor, our accounts A, B and C sent ${sent} transactions in ${all.length} runs, each after publishing a hash of its plan on chain; ${included} are on chain, ${sent - included} was turned away by the node, and \`verify\` re-derives every result from the chain without a key. The headline: at ${count(lowPlan.gas)} gas the sponsor's own preview said Approved, wontpay said before sending that \`willPay\` runs out of gas and the sender pays, and the chain agreed (status ${lowReceipt.status}, all ${count(lowReceipt.gasUsed)} gas used, A's balance down ${pros(fee(lowReceipt))}, A's quota unchanged). B's control was sponsored cleanly; the refusals, the app revert, the reservation and the bid above the vault cap behaved as described below; and the same call sized by \`wontpay size\` (${count(rowA.planned.gas)} gas at ${gwei(wei(rowA.planned.maxFeePerGas))}) reserved ${ratioText} times less quota than the kit's size (${pros(adviceReserved)} against ${pros(kitReserved)}) and was sponsored just the same; nothing here is claimed as a vulnerability.
 
-Nothing in this file is typed in by hand: \`scripts/submission-proof.ts\` in the repository writes it from the evidence packs in [\`evidence/challenge\`](evidence/challenge/), and a test fails if the file and the packs disagree. Network: Pharos Atlantic testnet, chain 688689; blocks ${firstBlock} to ${lastBlock}.
+Nothing in this file is typed in by hand: \`scripts/submission-proof.ts\` in the repository writes it from the evidence packs in [\`evidence/challenge\`](evidence/challenge/) and the two race packs in [\`evidence/rehearsal\`](evidence/rehearsal/), and a test fails if the file and the packs disagree. Network: Pharos Atlantic testnet, chain 688689; blocks ${firstBlock} to ${lastBlock}.
+
+The clearest Track 2 result is not on the ChallengeSponsor: with the same two requests, one run sent both and the second was refused and cost its sender; the other had the guard hold it and cost nothing. It is on FaucetSponsor with our own rehearsal account, and it is [the race](#the-race), after the three required items.
 
 | | Address |
 |---|---|
@@ -762,6 +968,7 @@ node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 node dist/cli/main.js verify ${FOLDER}/05-gas
 \`\`\`
 
+${raceSection(root)}
 ## Expected behaviour and discrepancies
 
 **Expected protocol behaviour.** Each of these is how the protocol and this sponsor are meant to work, and the packs show it:
@@ -933,12 +1140,14 @@ Nothing below needs a key or funds, and nothing is sent. From a fresh clone: \`n
 
 \`\`\`
 ${all.map((p) => `node dist/cli/main.js verify ${FOLDER}/${p.name}`).join('\n')}
+node dist/cli/main.js verify ${RACE_FOLDER}/${RACE.unguarded}
+node dist/cli/main.js verify ${RACE_FOLDER}/${RACE.guarded}
 node dist/cli/main.js check scenarios/challenge-sponsor.yaml
 node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml
 npm run reproduce
 \`\`\`
 
-\`npm run reproduce\` does all of this for every pack and bundled file in one run, and asks the node for the boundaries of [\`scenarios/challenge-sponsor-size.yaml\`](scenarios/challenge-sponsor-size.yaml) again, failing with the block and the numbers if the chain has moved; \`npm run reproduce -- --quick\` runs the rehearsal packs, the demos, and packs 02 and 05.
+\`npm run reproduce\` does all of this for every pack and bundled file in one run, and asks the node for the boundaries of [\`scenarios/challenge-sponsor-size.yaml\`](scenarios/challenge-sponsor-size.yaml) again, failing with the block and the numbers if the chain has moved; \`npm run reproduce -- --quick\` runs the two race packs, two other rehearsal packs, the demos, and packs 02 and 05.
 
 ## What is and is not in this repository
 

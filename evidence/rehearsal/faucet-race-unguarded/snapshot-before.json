@@ -1,0 +1,35 @@
+{
+  "source": "/root/pharos-gasless/m4/guard/faucet-race-unguarded.yaml",
+  "name": "FaucetSponsor race, two requests in flight, no guard",
+  "chainId": "688689",
+  "block": {
+    "number": "34352919",
+    "hash": "0xe15a70690c6e8c567fd85ce1aa68d87151f9a359b32440ad4ea272630cbc5112",
+    "timestamp": "1796936555",
+    "baseFee": "1000000000"
+  },
+  "sponsor": {
+    "address": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+    "codeHash": "0xf63f2ab87d2d87abee67ac97aee26a1a5b16d47d5768a936dda02a6330bde564",
+    "implementation": "0x00000000000000000000000026851c8d750ba93156cde8c84c5aabe46e45f585",
+    "vault": {
+      "payer": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+      "locked": "999969240031000000000",
+      "maxGasPrice": "20000000000",
+      "pendingWithdrawal": {
+        "amount": "0",
+        "claimableAtBlock": "0"
+      }
+    }
+  },
+  "accounts": {
+    "rehearsal": {
+      "address": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "exists": true,
+      "balance": "15527567000000000",
+      "nonce": "33",
+      "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+      "quota": "10000000000000000"
+    }
+  }
+}

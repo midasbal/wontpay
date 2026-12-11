@@ -251,6 +251,16 @@ not a failure. A pack with a `guard` plan and no `guard.json`, or the reverse, d
 The guarded hold depends on the first step not being included at the head the guard reads: a hold is
 a statement about that block.
 
+The two files [`scenarios/race/faucet-race-unguarded.yaml`](../scenarios/race/faucet-race-unguarded.yaml)
+and [`scenarios/race/faucet-race-guarded.yaml`](../scenarios/race/faucet-race-guarded.yaml) are the
+same two requests without and with `guard: true`; their packs are
+[`faucet-race-unguarded`](../evidence/rehearsal/faucet-race-unguarded/attribution.md) (the second
+request refused, its sender paid) and
+[`faucet-race-guarded`](../evidence/rehearsal/faucet-race-guarded/attribution.md) (the second held, nothing
+sent, the hold from the ledger). Each needs the account's whole daily allowance (0.01 PROS, 0.006 PROS
+per request), so they were run on different UTC days; `check` is not run on them, because it would read
+today's allowance of that account. The result is in [GUARD.md](GUARD.md#proving-the-guard-prove).
+
 ### Steps included in one block
 
 Steps sent together may be included in one block, or in consecutive blocks; the chain decides. A

@@ -75,12 +75,15 @@ const IN_DEMOS = new Set(['scenarios/field-order/mutant.yaml', 'scenarios/identi
 
 /**
  * Packs that `--quick` leaves out. The quick run has to stay inside one request window (450) so
- * that it never pauses: the rehearsal packs and demos use about 290, and the control and the gas
- * pack of the challenge evidence, the two that carry the control and the preflight decision, about
- * 115 more. Each other challenge pack costs 50 to 90, so any one of them would push it over.
+ * that it never pauses. It carries the two race packs (the headline, 90 recorded requests), the
+ * control and the gas pack of the challenge evidence, the rehearsal pack with the approval and the
+ * paid refusals, and the demos: about 380 recorded requests. Each other pack costs 45 to 90, so
+ * any one of them would push it over. The quota-order pack (the second equal request refused) is
+ * what the unguarded race pack shows with the second request in flight, and the first
+ * direct-calls pack is what the watch pack shows with one reading more.
  */
-const NOT_IN_QUICK = new Set(
-  [
+const NOT_IN_QUICK = new Set([
+  ...[
     '03-identity',
     '04-isolation',
     '06-accounting',
@@ -90,12 +93,15 @@ const NOT_IN_QUICK = new Set(
     '08c-sizing-out-of-gas',
     '08d-sizing-refused',
   ].map((name) => `evidence/challenge/${name}`),
-);
+  'evidence/rehearsal/faucet-quota-order',
+  'evidence/rehearsal/faucet-direct-calls',
+]);
 /**
- * The files the challenge packs were run from. Each ran once and its pack is the evidence: a check
- * now would test today's chain, not that run, and `challenge-sponsor.yaml` and `challenge-sponsor-gas.yaml` already do that.
+ * The files the packs were run from. Each ran once and its pack is the evidence: a check now would
+ * test today's chain (and, for the race files, today's allowance of one account), not that run.
+ * `challenge-sponsor.yaml` and `challenge-sponsor-gas.yaml` already test the chain.
  */
-const RUN_ONCE = 'scenarios/challenge/';
+const RUN_ONCE = ['scenarios/challenge/', 'scenarios/race/'];
 
 /** The sizing of run(1) that pack 08 was made from, saved before anything was sent. */
 export const SIZING_EVIDENCE = 'evidence/challenge/size-before-08.json';
@@ -319,6 +325,10 @@ const SHOWS: Record<string, string> = {
     'our run: below where willPay approves the request is refused and the sender pays',
   'evidence/rehearsal/faucet-sponsor': 'our run: approval, paid refusals, no account',
   'evidence/rehearsal/faucet-quota-order': 'our run: the second equal request is refused',
+  'evidence/rehearsal/faucet-race-unguarded':
+    'our run: two requests in flight, the second is refused and its sender pays',
+  'evidence/rehearsal/faucet-race-guarded':
+    'our run: the guard holds the second request, nothing is signed or sent for it',
   'evidence/rehearsal/faucet-direct-calls': 'our run: calling willPay spends your quota',
   'evidence/rehearsal/faucet-direct-calls-watch': "our run: another account's quota did not move",
   'scenarios/faucet-sponsor.yaml': 'approval, refusals, a missing account predicted',
@@ -396,7 +406,7 @@ function items(context: Context, quick: boolean): Item[] {
     demo('demo:identity', "a flaw lets a stranger spend a user's quota", identity),
   ];
   const checks: Item[] = bundledScenarios()
-    .filter((file) => !IN_DEMOS.has(file) && !file.startsWith(RUN_ONCE))
+    .filter((file) => !IN_DEMOS.has(file) && !RUN_ONCE.some((folder) => file.startsWith(folder)))
     .map((file) => ({
       item: `check ${file}`,
       shows: SHOWS[file] ?? 'the node answers as the file expects',
@@ -523,8 +533,9 @@ const HELP = `Reproduce what this repository claims. Run it from the repository 
   npm run reproduce [-- options]        read only: no key, no funds, nothing is sent
   npm run reproduce:send [-- options]   your own testnet account sends the bundled proofs
 
-  --quick                 evidence packs and demos only, and of the challenge packs only the
-                          control and the gas pack (not the four sizing packs, nor the live size)
+  --quick                 evidence packs and demos only: the two race packs, the control and the
+                          gas pack of the challenge, two rehearsal packs (not the other packs,
+                          the scenario files, nor the live size)
   --rpc <url>             endpoint; or set WONTPAY_RPC_URL, which keeps a URL holding an API key
                           out of your shell history. Default: the public Pharos Atlantic RPC
   --help
@@ -622,7 +633,7 @@ export async function reproduce(argv: string[], io: ReproduceIo): Promise<number
   io.out(
     values.send
       ? '\n'
-      : ` Output of each item: ${folder}\n${closing(rows, code, rpc.host)}${code === 0 && values.quick ? ' Quick run: the scenario files, and four of the six challenge packs, were not checked.' : ''}${code === 0 ? ' To send the proofs with your own account: npm run reproduce:send' : ''}\n`,
+      : ` Output of each item: ${folder}\n${closing(rows, code, rpc.host)}${code === 0 && values.quick ? ' Quick run: the scenario files, eight of the ten challenge packs and two rehearsal packs were not checked.' : ''}${code === 0 ? ' To send the proofs with your own account: npm run reproduce:send' : ''}\n`,
   );
   return code;
 }

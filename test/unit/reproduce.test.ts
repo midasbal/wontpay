@@ -59,6 +59,8 @@ const RECORDED: Record<string, string> = {
   'verify evidence/rehearsal/faucet-direct-calls': 'verify-direct',
   'verify evidence/rehearsal/faucet-direct-calls-watch': 'verify-watch',
   'verify evidence/rehearsal/faucet-quota-order': 'verify-order',
+  'verify evidence/rehearsal/faucet-race-guarded': 'verify-race-guarded',
+  'verify evidence/rehearsal/faucet-race-unguarded': 'verify-race-unguarded',
   'verify evidence/rehearsal/faucet-sponsor': 'verify-faucet',
   'demo:field-order': 'demo-field-order',
   'demo:identity': 'demo-identity',
@@ -97,9 +99,11 @@ const SKIPPED_BY_QUICK = [
   'verify evidence/challenge/08b-sizing-boundary',
   'verify evidence/challenge/08c-sizing-out-of-gas',
   'verify evidence/challenge/08d-sizing-refused',
+  'verify evidence/rehearsal/faucet-direct-calls',
+  'verify evidence/rehearsal/faucet-quota-order',
 ];
 
-test('stage 1, quick: the rehearsal packs, the challenge control and gas packs, both demos', async (t) => {
+test('stage 1, quick: the two race packs, two rehearsal packs, the challenge control and gas packs, both demos', async (t) => {
   const { code, out } = await ran(['--quick'], { dir: temp(t), ...recordings() });
   assert.equal(code, 0, out);
   assert.match(out, /no key is read and nothing is sent/);
@@ -136,9 +140,9 @@ test('every bundled pack and scenario is an item', () => {
       .filter((item) => item.startsWith('verify '))
       .map((item) => item.slice(7)),
   );
-  // 29: the two sizing scenarios (size), and the four files pack 08 was run from, which are not
-  // checked (each ran once; its pack is the evidence).
-  assert.equal(bundledScenarios().length, 29);
+  // 31: the two sizing scenarios (size), and the four files pack 08 was run from, which are not
+  // checked (each ran once; its pack is the evidence), and the two race files, likewise.
+  assert.equal(bundledScenarios().length, 31);
   for (const proof of PROOFS) {
     assert.ok(bundledScenarios().includes(proof.file));
     // The likely cost shown before sending is read from our recorded run.

@@ -1,0 +1,35 @@
+# The same two requests of the same account as faucet-race-unguarded.yaml, with the guard.
+# The guard judges each request against the ones in flight, assuming the worst order. It sends the
+# first. The second would be approved alone, but not behind the first (0.01 PROS - 0.006 PROS =
+# 0.004 PROS is below the 0.006 PROS it needs), so the guard holds it: nothing is signed or sent
+# for it. The plan records that hold before anything is sent; `verify` reads the decision again.
+# Run this on another UTC day than the unguarded file, when the account has the whole allowance.
+version: 1
+name: FaucetSponsor race, two requests in flight, with the guard
+guard: true
+
+sponsor:
+  address: 0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356
+
+quota:
+  view: allowanceOf(address) returns (uint256 remaining, uint256 period)
+  field: remaining
+
+accounts:
+  rehearsal: 0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479
+
+steps:
+  - name: first request
+    from: rehearsal
+    to: rehearsal
+    gas: 6_000_000
+    maxFeePerGas: 1 gwei
+    expect: { outcome: success, payer: sponsor, quota: reserved }
+
+  # What the chain would say if it were sent: refused, and its sender would pay.
+  - name: the same request, held by the guard
+    from: rehearsal
+    to: rehearsal
+    gas: 6_000_000
+    maxFeePerGas: 1 gwei
+    expect: { outcome: held, payer: sender, quota: unchanged }

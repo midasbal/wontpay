@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "kind": "wontpay-plan",
+  "guard": true,
+  "name": "FaucetSponsor race, two requests in flight, with the guard",
+  "source": "/root/pharos-gasless/m4/guard/faucet-race-guarded.yaml",
+  "chainId": "688689",
+  "sponsor": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+  "usesNonce": false,
+  "quota": {
+    "target": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+    "abi": [
+      {
+        "name": "allowanceOf",
+        "type": "function",
+        "stateMutability": "view",
+        "inputs": [
+          {
+            "type": "address"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "uint256",
+            "name": "remaining"
+          },
+          {
+            "type": "uint256",
+            "name": "period"
+          }
+        ]
+      }
+    ],
+    "functionName": "allowanceOf",
+    "field": 0,
+    "words": 2
+  },
+  "waterLevel": null,
+  "accounts": {
+    "rehearsal": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479"
+  },
+  "committer": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+  "committerNonce": "36",
+  "predictedAtBlock": "34395910",
+  "steps": [
+    {
+      "index": 1,
+      "name": "first request",
+      "from": "rehearsal",
+      "sender": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "to": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "value": "0",
+      "data": "0x",
+      "payerData": "0x",
+      "gas": "6000000",
+      "maxFeePerGas": "1000000000",
+      "maxPriorityFeePerGas": "0",
+      "nonce": "37",
+      "expect": {
+        "outcome": "success",
+        "payer": "sponsor",
+        "quota": "-6000000000000000"
+      },
+      "prediction": {
+        "outcome": "success",
+        "payer": "sponsor",
+        "method": "sponsored-gas-price",
+        "quotaChange": "-6000000000000000"
+      }
+    },
+    {
+      "index": 2,
+      "name": "the same request, held by the guard",
+      "from": "rehearsal",
+      "sender": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "to": "0xdDB104E537a4A5Ed29d302E55a3ABE7F9Ff8f479",
+      "value": "0",
+      "data": "0x",
+      "payerData": "0x",
+      "gas": "6000000",
+      "maxFeePerGas": "1000000000",
+      "maxPriorityFeePerGas": "0",
+      "nonce": "38",
+      "held": true,
+      "expect": {
+        "outcome": "refused",
+        "payer": "sender",
+        "quota": "0"
+      },
+      "prediction": {
+        "outcome": "refused",
+        "payer": "sender",
+        "method": "ordered-will-pay",
+        "quotaChange": "0"
+      }
+    }
+  ]
+}

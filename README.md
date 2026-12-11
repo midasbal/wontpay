@@ -63,9 +63,10 @@ npm ci
 npm run reproduce -- --quick
 ```
 
-It checks the rehearsal packs, packs 02 and 05 of the [challenge evidence](evidence/challenge/) and
-the demos against the chain: 407 requests in 331 s, about 5 and a half minutes, without a pause (our
-measurement, 2026-12-10).
+It checks the two [race packs](evidence/rehearsal/), two other rehearsal packs, packs 02 and 05 of the
+[challenge evidence](evidence/challenge/) and the demos against the chain: 8 items, 380 requests by the
+recordings the tests replay. Its time and live request count are to be measured by the owner (the run
+before the race packs, with other packs, was 407 requests in 331 s without a pause).
 
 Then, as the complete check:
 
@@ -82,10 +83,11 @@ with the block and what the node says now. It ends with one table of what passed
 shows. The exit code is non-zero if anything did not hold. One row reads `PASS (fails as designed)`: a
 deliberately flawed policy has to fail there.
 
-The full run is 41 items, 1,741 requests in 1,405 s, about 23 and a half minutes (our measurement,
-2026-12-10; no pause was needed). Both times were measured through a request logger of ours that waits
-0.8 s between requests; we did not time a run without it. The public endpoint allows 500 requests per
-5 minutes, and if a run reaches that it says so, waits a couple of minutes and goes on.
+The full run is 43 items. Its request count and time are to be measured by the owner (the run with 41
+items, before the race packs, measured 1,741 requests in 1,405 s, about 23 and a half minutes, with no pause
+needed). Both earlier times were measured through a request logger of ours that waits 0.8 s between
+requests; we did not time a run without it. The public endpoint allows 500 requests per 5 minutes, and if
+a run reaches that it says so, waits a couple of minutes and goes on.
 
 **No key, no funds, nothing is sent**, in either run.
 
@@ -376,15 +378,15 @@ minutes. A send is never repeated.
 
 | Command | `atlantic.dplabs-internal.com` (public, 2026-12-10) | Alchemy | ZAN |
 |---|---|---|---|
-| the endpoint self-test (run by every command below, here on its own) | exit 0, 6 s | not run | not run |
-| `node dist/cli/main.js verify evidence/challenge/02-control-b` | exit 0, 41 s | not run | not run |
-| `node dist/cli/main.js verify evidence/challenge/05-gas` | exit 0, 53 s | not run | not run |
-| `node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml` | exit 0, 52 s | not run | not run |
-| `node dist/cli/main.js explain 0x8717bcd2dca63ac15398170d3090883af2971146aa8a2780917f5f69aa20ce82 --why` (pack 05, step 1: the cause saved in `evidence/challenge/why.json`) | exit 0, 33 s | not run | not run |
-| `node dist/cli/main.js size scenarios/challenge-sponsor-size.yaml` (the boundaries pack 08 was made from) | exit 0, 47 s | not run | not run |
-| `node dist/cli/main.js monitor 0xfa219F1493D5ee63cEbC266327E40F0A299D431B --floor "400 PROS"` | exit 0, 6 s | not run | not run |
+| the endpoint self-test (run by every command below, here on its own) | exit 0, 6 s | exit 0, 2 s | not run |
+| `node dist/cli/main.js verify evidence/challenge/02-control-b` | exit 0, 41 s | exit 0, 7 s | not run |
+| `node dist/cli/main.js verify evidence/challenge/05-gas` | exit 0, 53 s | exit 0, 8 s | not run |
+| `node dist/cli/main.js check scenarios/challenge-sponsor-gas.yaml` | exit 0, 52 s | exit 0, 14 s | not run |
+| `node dist/cli/main.js explain 0x8717bcd2dca63ac15398170d3090883af2971146aa8a2780917f5f69aa20ce82 --why` (pack 05, step 1: the cause saved in `evidence/challenge/why.json`) | exit 0, 33 s | exit 0, 7 s | not run |
+| `node dist/cli/main.js size scenarios/challenge-sponsor-size.yaml` (the boundaries pack 08 was made from) | exit 0, 47 s | exit 0, 13 s | not run |
+| `node dist/cli/main.js monitor 0xfa219F1493D5ee63cEbC266327E40F0A299D431B --floor "400 PROS"` | exit 0, 6 s | exit 0, 2 s | not run |
 
-Times include the endpoint's own pacing and are one run each, so they compare endpoints only roughly.
+Times include the endpoint's own pacing and are one run each, so they compare endpoints only roughly. The Alchemy column is one run on 2026-12-10, 7 of 7 as expected; its output, which holds the host only, is [evidence/endpoints](evidence/endpoints/pharos-atlantic.g.alchemy.com-20261210T211604Z.txt).
 
 To use another endpoint, set `WONTPAY_RPC_URL`. Prefer that to `--rpc` for a URL with an API key in
 it, which would end up in your shell history. Reports and evidence packs record the host only. Other

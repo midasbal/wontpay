@@ -220,6 +220,32 @@ own.
 the same two with the guard, so that both runs are on chain with their evidence: the first shows the
 refusal, the second shows the hold, and `verify` reads the guard's decision again.
 
+Both runs were made, on FaucetSponsor with our own rehearsal account and the same two requests (6,000,000
+gas at 1 gwei each, which reserve 0.006 PROS of the account's 0.01 PROS daily allowance, so one fits
+and two do not):
+
+| | [Without the guard](../evidence/rehearsal/faucet-race-unguarded/attribution.md), 2026-12-10 | [With the guard](../evidence/rehearsal/faucet-race-guarded/attribution.md), 2026-12-11 |
+|---|---|---|
+| Step 1 | sponsored, the allowance falls by 0.006 PROS | sponsored, the allowance falls by 0.006 PROS |
+| Step 2 | sent while step 1 was in flight, included, **refused, its sender paid 0.000034872 PROS** | **held** at block 34,395,946 while step 1 was in flight (included at block 34,395,968): nothing signed or sent, no transaction |
+| Paid by the sender in all | 0.000057152 PROS (commitment and the refused request) | 0.00002228 PROS (the commitment) |
+
+The hold came from the ledger: at block 34,395,946 the allowance read 0.01 PROS, which covers the
+request alone, but step 1, in flight at that block, may reserve 0.006 PROS, which leaves 0.004 PROS
+and the request needs 0.006 PROS. Asked alone, the node approves it. The allowance read did not
+decide the hold; the ledger's subtraction did, which is the case `guard.json` and `verify` tell apart
+from a hold the allowance alone would have caused. Check both without a key:
+
+```
+node dist/cli/main.js verify evidence/rehearsal/faucet-race-unguarded
+node dist/cli/main.js verify evidence/rehearsal/faucet-race-guarded
+```
+
+This is one pair of runs, with a gas limit chosen to collide (`wontpay size` advises far less for this
+request), on two different days. It shows the guard stopping a refusal that a preflight of the second
+request alone would not have predicted; it does not measure how often that happens. The side by side
+is also in [SUBMISSION_PROOF.md](../SUBMISSION_PROOF.md#the-race).
+
 ## How it was checked
 
 The offline tests cover: the decision as a pure function (monotone in what is in flight), every
@@ -228,5 +254,6 @@ send error that stays pending, a send error that never lists, a nonce the guard 
 ledger, a ledger of another chain or sponsor, and the request count of a judgement. The two
 judgements above are recorded by `scripts/record-fixtures.ts` (`guard-faucet-alone`,
 `guard-faucet-behind`) and replayed. The rest runs against a constructed chain that queues sends and
-can fail them; its answers are constructed and the tests say so. Nothing was sent to a real chain for
-the guard in its build round.
+can fail them; its answers are constructed and the tests say so. The guard was not sent to a real
+chain in its build round; the two race packs above are its runs on one, and `verify` re-derives
+both from the chain.

@@ -2,13 +2,16 @@
 // and the script stops if they disagree.
 //   node docs/assets/make-gas-zones.mjs docs/assets/gas-zones.svg
 import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const repo = new URL('../../', import.meta.url).pathname;
+// fileURLToPath, not .pathname: on Windows the pathname is "/D:/...", which is not a path there.
+const repo = fileURLToPath(new URL('../../', import.meta.url));
 const size = JSON.parse(
-  readFileSync(`${repo}evidence/challenge/size-before-08.json`, 'utf8'),
+  readFileSync(join(repo, 'evidence', 'challenge', 'size-before-08.json'), 'utf8'),
 ).report;
 const plan = (pack) =>
-  JSON.parse(readFileSync(`${repo}evidence/challenge/${pack}/plan.json`, 'utf8'));
+  JSON.parse(readFileSync(join(repo, 'evidence', 'challenge', pack, 'plan.json'), 'utf8'));
 const gasOf = (pack, i) => Number(plan(pack).steps[i].gas);
 const intrinsic = Number(size.boundary.intrinsic);
 const approved = Number(size.boundary.lowestApproved);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { bundledPacks, reproduce } from '../../scripts/reproduce.ts';
 
@@ -26,17 +26,19 @@ const mentions = (text: string) =>
   assert.ok(readme.includes(text), `the README does not say: ${text}`);
 
 const packOf = (dir: string) => `evidence/${dir}`;
+/** The packs of the repository, written with "/" on every system (bundledPacks joins with "/"; a path from join() would not). */
+const packs = () => bundledPacks().map((path) => path.split(/[\\/]/).join('/'));
 const step = (pack: string, n: number) => json(`${pack}/steps/0${n}.json`);
 const planStep = (pack: string, n: number) => json(`${pack}/plan.json`).steps[n - 1];
 const cost = (receipt: { gasUsed: string; effectiveGasPrice: string }) =>
   BigInt(receipt.gasUsed) * BigInt(receipt.effectiveGasPrice);
 
 test('the pack count is the number of packs in evidence/', () => {
-  const packs = bundledPacks();
-  const challenge = packs.filter((p) => p.split(sep).includes('challenge'));
-  const rehearsal = packs.filter((p) => p.split(sep).includes('rehearsal'));
-  assert.equal(packs.length, challenge.length + rehearsal.length);
-  assert.equal(packs.length, 16);
+  const all = packs();
+  const challenge = all.filter((p) => p.split('/').includes('challenge'));
+  const rehearsal = all.filter((p) => p.split('/').includes('rehearsal'));
+  assert.equal(all.length, challenge.length + rehearsal.length);
+  assert.equal(all.length, 16);
   assert.equal(challenge.length, 10);
   assert.equal(rehearsal.length, 6);
   mentions('evidence%20packs%20verified-16');
@@ -229,7 +231,7 @@ function packNumbers() {
   const addGas = (value: unknown) => {
     if (typeof value === 'string' && /^\d{4,}$/.test(value)) gases.add(grouped(value));
   };
-  for (const pack of bundledPacks()) {
+  for (const pack of packs()) {
     const commitment = join(pack, 'commitment.json');
     let senderPaid = existsSync(join(root, commitment)) ? cost(json(commitment)) : 0n;
     if (senderPaid) addWei(String(senderPaid));
@@ -306,7 +308,7 @@ test('every amount in PROS and every gas figure in the README is a number from a
 
 test('every transaction hash in the README is a transaction in a pack', () => {
   const hashes = new Set<string>();
-  for (const pack of bundledPacks()) {
+  for (const pack of packs()) {
     const commitment = join(pack, 'commitment.json');
     if (existsSync(join(root, commitment))) hashes.add(json(commitment).txHash);
     const steps = join(root, pack, 'steps');

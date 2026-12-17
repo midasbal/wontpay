@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 440" width="1280" height="440" role="img" aria-labelledby="t d">
+  <title id="t">wontpay: willPay? Find out before you do.</title>
+  <desc id="d">The wordmark wontpay, with "pay" in amber, the tagline "willPay? Find out before you do.", and the four stages of a sponsored request: request, preview, guard, then send or hold.</desc>
+  <style>
+    .sans { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace; }
+    .flow { stroke-dasharray: 5 9; animation: move 1.6s linear infinite; }
+    @keyframes move { to { stroke-dashoffset: -14; } }
+    @media (prefers-reduced-motion: reduce) { .flow { animation: none; } }
+  </style>
+  <rect x="6" y="6" width="1268" height="428" rx="20" fill="#0b0f14" stroke="#273244" stroke-width="2"/>
+  <text x="80" y="76" class="mono" font-size="19" fill="#6f7f94" letter-spacing="3">PHAROS ATLANTIC  /  CHAIN 688689  /  TRACK 2, PREFLIGHT GUARD</text>
+  <text x="74" y="228" class="sans" font-size="156" font-weight="800" letter-spacing="-5" fill="#eef2f7">wont<tspan fill="#ffc531">pay</tspan></text>
+  <text x="80" y="292" class="mono" font-size="31" fill="#9aa8ba"><tspan fill="#eef2f7">willPay?</tspan> Find out before you do.</text>
+  <g class="mono" font-size="20" font-weight="700" letter-spacing="2" text-anchor="middle">
+    <rect x="80" y="338" width="176" height="52" rx="10" fill="none" stroke="#4a5a70" stroke-width="2"/>
+    <text x="168" y="371" fill="#c9d3e0">REQUEST</text>
+    <line x1="266" y1="364" x2="320" y2="364" stroke="#4a5a70" stroke-width="3" class="flow"/>
+    <rect x="330" y="338" width="176" height="52" rx="10" fill="none" stroke="#4a5a70" stroke-width="2"/>
+    <text x="418" y="371" fill="#c9d3e0">PREVIEW</text>
+    <line x1="516" y1="364" x2="570" y2="364" stroke="#4a5a70" stroke-width="3" class="flow"/>
+    <rect x="580" y="338" width="176" height="52" rx="10" fill="none" stroke="#4a5a70" stroke-width="2"/>
+    <text x="668" y="371" fill="#c9d3e0">GUARD</text>
+    <line x1="766" y1="364" x2="820" y2="364" stroke="#4a5a70" stroke-width="3" class="flow"/>
+    <rect x="830" y="338" width="176" height="52" rx="10" fill="none" stroke="#4a5a70" stroke-width="2"/>
+    <text x="918" y="371" fill="#c9d3e0">SEND</text>
+    <text x="1054" y="371" font-size="17" font-weight="400" fill="#6f7f94" letter-spacing="1">or</text>
+    <rect x="1102" y="338" width="98" height="52" rx="10" fill="#ffc531"/>
+    <text x="1151" y="371" fill="#0b0f14">HOLD</text>
+  </g>
+  <g class="mono" font-size="15" fill="#6f7f94" text-anchor="middle">
+    <text x="168" y="418">your app signs</text>
+    <text x="418" y="418">who pays, per the node</text>
+    <text x="668" y="418">counted against in flight</text>
+    <text x="1020" y="418">sponsor pays, or nothing is signed</text>
+  </g>
+</svg>

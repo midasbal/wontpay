@@ -13,6 +13,7 @@
       "!limits*.yaml",
       "!before.json",
       "!evidence",
+      "!docs/assets/verify-guarded.svg",
       "!**/*.md"
     ]
   },
